@@ -484,8 +484,13 @@ export function buildQBank(opts: BuildOpts): QBank {
         break
       }
       case 'paper': {
-        // 纸笔：屏幕只给中文，纸上写；写完自评（家长可查照片）
-        for (const w of takeDue(s.words)) {
+        // 纸笔：屏幕只给中文，纸上写；写完拍照，再逐个对照答案自判。
+        // 词池必须给兜底：工作日也会排这一段（3 词），如果哪天到期池刚好清空了，
+        // takeDue 会返回空数组，这一段就变成「0.5 分钟、0 道题」的空壳。
+        let picked = takeDue(s.words)
+        if (!picked.length) picked = nail.slice(0, s.words)
+        if (!picked.length) picked = fresh.slice(0, s.words)
+        for (const w of picked) {
           push({
             kind: 'paper', word: w.word, cn: cn(w.word), file: fileOf(w.word),
             scored: true, must: true,

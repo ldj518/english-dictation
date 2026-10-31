@@ -19,6 +19,8 @@ import {
 } from '../lib/api'
 import { getPlanTrack } from '../lib/data'
 import { todayStr, load, weekStartStr } from '../lib/storage'
+import { fetchShots, auditWord, type ShotRow } from '../lib/paperShot'
+import type { PaperShotWord } from '../types'
 import { reviewSummary } from '../lib/reviewQueue'
 import { sharePoster, weekPoster } from '../lib/poster'
 import { calcWeekReport } from '../lib/weekreport'
@@ -60,6 +62,136 @@ function fmtWhen(ts: number): string {
  *   保存后推到云端，所有设备（孩子的手机/电脑）自动生效。
  * 数据来自 Cloudflare D1（后端），后端不通时降级为本地数据 + 明确提示。
  */
+/* ── 每日纸笔抽检（v9） ──
+ *
+ * 孩子自己拍照、自己判对错，最大的漏洞是他把写错的判成对。
+ * 不用家长全批，每天随机抽 2 个词核对就够——只要存在这道关，
+ * 他就不会习惯性全点「写对了」。
+ *
+ * 抽哪两个必须是「同一天永远一样」：不然家长刷新一次换两个词，
+ * 等于把全卷都批了一遍，孩子也永远不知道会被抽到哪。
+ */
+function pickAudit(words: PaperShotWord[], seed: string, k = 2): PaperShotWord[] {
+  if (!words.length) return []
+  let h = 2166136261
+  for (let i = 0; i < seed.length; i += 1) {
+    h ^= seed.charCodeAt(i)
+    h = Math.imul(h, 16777619) >>> 0
+  }
+  const idx = words.map((_, i) => i)
+  for (let i = idx.length - 1; i > 0; i -= 1) {
+    h = (Math.imul(h, 1103515245) + 12345) >>> 0
+    const j = h % (i + 1)
+    const t = idx[i]; idx[i] = idx[j]; idx[j] = t
+  }
+  return idx.slice(0, Math.min(k, words.length)).map(i => words[i])
+}
+
+function prevDay(d: string): string {
+  const [y, m, dd] = d.split('-').map(Number)
+  const z = new Date(Date.UTC(y, m - 1, dd) - 86400000)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${z.getUTCFullYear()}-${p(z.getUTCMonth() + 1)}-${p(z.getUTCDate())}`
+}
+
+/**
+ * 一次纸笔留底：照片 + 自评 + 逐词结论 + 抽检。
+ *
+ * 抽检只在「孩子判过、家长还没改过」的词里挑——已经改过的再抽一次没有意义，
+ * 而且会让家长觉得系统在反复问他同一件事。
+ */
+function ShotBlock({ row, day, onAudit }: {
+  row: ShotRow
+  day: string
+  onAudit: (word: string, from: boolean | null, to: boolean) => void
+}) {
+  const [zoom, setZoom] = useState(false)
+  const finalOf = (w: PaperShotWord) => (w.parentOk === undefined ? w.ok : w.parentOk)
+  const judged = row.words.filter(w => finalOf(w) !== null)
+  const right = judged.filter(w => finalOf(w) === true).length
+  const pending = row.words.filter(w => finalOf(w) === null).length
+  const picks = pickAudit(row.words.filter(w => w.parentOk === undefined && w.ok !== null), day + row.id)
+
+  return (
+    <div style={{ border: '1px solid var(--line)', borderRadius: 12, padding: 12, marginBottom: 10, background: '#fbfcfe' }}>
+      <div className="between" style={{ marginBottom: 8, gap: 8 }}>
+        <div style={{ fontWeight: 700, fontSize: 14 }}>
+          第 {row.segIndex + 1} 段 · 自评 {right}/{row.words.length}
+          {pending > 0 && <span className="sub small" style={{ marginLeft: 6 }}>还有 {pending} 个没判</span>}
+        </div>
+        {row.photoKey
+          ? <span className="pill p-ok">有照片</span>
+          : <span className="pill p-gold">这次没拍</span>}
+      </div>
+
+      {row.photoKey && (
+        <img src={paperFileUrl(row.photoKey)} alt="孩子写的听写"
+          style={{ width: '100%', maxHeight: 220, objectFit: 'cover', borderRadius: 10, border: '1px solid var(--line)', cursor: 'zoom-in' }}
+          onClick={() => setZoom(true)} />
+      )}
+      {!row.photoKey && (
+        <div className="sub small" style={{ lineHeight: 1.7 }}>
+          这一次没拍照。分数照常记了，但没有笔迹可查——下次让他别跳过拍照。
+        </div>
+      )}
+
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+        {row.words.map(w => {
+          const v = finalOf(w)
+          const changed = w.parentOk !== undefined
+          return (
+            <span key={w.word} className={'pill ' + (v === true ? 'p-ok' : v === false ? 'p-bad' : 'p-blue')}
+              title={w.cn} style={{ fontSize: 12, padding: '4px 9px' }}>
+              {w.word} {v === true ? '✓' : v === false ? '✗' : '·'}
+              {changed && <b style={{ marginLeft: 3 }}>改</b>}
+            </span>
+          )
+        })}
+      </div>
+
+      {picks.length > 0 && (
+        <div style={{ marginTop: 12, padding: 10, borderRadius: 10, background: 'var(--gold-soft)' }}>
+          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>抽检 2 个（随手看一眼纸上就行）</div>
+          {picks.map(w => (
+            <div key={w.word} className="between" style={{ gap: 8, marginTop: 6 }}>
+              <div style={{ fontSize: 13, lineHeight: 1.5, minWidth: 0 }}>
+                <b>{w.word}</b>
+                <span className="sub small" style={{ marginLeft: 6 }}>{w.cn}</span>
+                <span className="sub small" style={{ marginLeft: 6, whiteSpace: 'nowrap' }}>他判{w.ok ? '对' : '错'}</span>
+              </div>
+              <div style={{ display: 'flex', gap: 6, flex: 'none' }}>
+                <button className="btn sm" style={{ fontSize: 12, padding: '5px 10px' }}
+                  onClick={() => onAudit(w.word, w.ok, !!w.ok)}>判得对</button>
+                <button className="btn ghost sm" style={{ fontSize: 12, padding: '5px 10px' }}
+                  onClick={() => onAudit(w.word, w.ok, !w.ok)}>判错了</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {row.audit && row.audit.length > 0 && (
+        <div className="sub small" style={{ marginTop: 10, lineHeight: 1.7 }}>
+          改判记录：
+          {row.audit.map((a, i) => (
+            <span key={i}>
+              {i > 0 && '，'}
+              {a.word} 从「{a.from ? '对' : '错'}」改成「{a.to ? '对' : '错'}」
+            </span>
+          ))}
+        </div>
+      )}
+
+      {zoom && row.photoKey && (
+        <div onClick={() => setZoom(false)}
+          style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(0,0,0,.86)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 12 }}>
+          <img src={paperFileUrl(row.photoKey)} alt="听写本大图" style={{ maxWidth: '100%', maxHeight: '100%', borderRadius: 8 }} />
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function Parent() {
   const nav = useNavigate()
   const { profiles, profile, progress, switchProfile, updateSettings } = useStore()
@@ -95,6 +227,14 @@ export default function Parent() {
   const [photos, setPhotos] = useState<PhotoItem[] | null>(null)
   // v3.2：默认展开「今天」的组（家长最关心的就是当天的卷子）；点其他天时覆盖
   const [openDay, setOpenDay] = useState<string | null>(() => todayStr())
+
+  /* ── 每日纸笔段的照片 + 孩子自评（v9）──
+     和上面「纸质卷照片」不是一回事：那些是整卷批改时拍的，
+     这些是每天计划里「纸笔 3–8 词」那一段拍的自评留底。 */
+  const [shots, setShots] = useState<{ day: string; rows: ShotRow[] }[] | null>(null)
+  const [auditMsg, setAuditMsg] = useState('')
+  /** 改判成功后 +1 触发重拉（比直接把整份 rows 改在本地更省事，也不会跟服务端算不一致） */
+  const [shotsRev, setShotsRev] = useState(0)
 
   /* ── 会话逐题明细（v3.2：最近听写点开看对错） ── */
   const [detailId, setDetailId] = useState<string | null>(null)
@@ -154,6 +294,39 @@ export default function Parent() {
     fetchRecordings(profile.id).then(list => { if (!cancel) setRecs(list) })
     return () => { cancel = true }
   }, [online, profile.id])
+
+  // 每日纸笔留底：今天和昨天各拉一次。
+  // 拉两天是因为他常常晚上做完、家长第二天早上才看，
+  // 只看今天会显示「还没有记录」，看着像系统坏了。
+  useEffect(() => {
+    if (online !== true) return
+    let cancel = false
+    const days = [todayStr(), prevDay(todayStr())]
+    Promise.all(days.map(d => fetchShots(profile.id, d))).then(res => {
+      if (cancel) return
+      const out = days
+        .map((d, i) => ({ day: d, rows: res[i] || [] }))
+        .filter(x => x.rows.length > 0)
+      // 接口没通（res 全是 null）时保持 null，让 UI 说「读不到」而不是「没记录」
+      setShots(res.some(x => x === null) && out.length === 0 ? null : out)
+    })
+    return () => { cancel = true }
+  }, [online, profile.id, shotsRev])
+
+  /**
+   * 家长抽检：改判会同步修正当天 answers 里那一条的 correct，
+   * 所以家长页的「纸笔正确率」和这里的自评数会对上。
+   *
+   * 不改 word_state（记忆强度）：那是孩子手机上算的，下次同步会把它推回来，
+   * 服务端改了也留不住。所以改判影响的是「记录准不准」，不是「明天复习哪些词」。
+   */
+  const doAudit = async (shotId: string, word: string, from: boolean | null, to: boolean) => {
+    setAuditMsg('')
+    const okRes = await auditWord({ shotId, word, from, to })
+    if (!okRes) { setAuditMsg('没连上云端，这次核对没保存'); return }
+    setAuditMsg('已记录，当天的纸笔正确率跟着改了。')
+    setShotsRev(v => v + 1)
+  }
 
   // 本周速览：独立拉一周统计，看板档位切到「今天/本月」也看得见本周大盘
   useEffect(() => {
@@ -703,6 +876,33 @@ export default function Parent() {
                 </div>
               )
             })}
+          </div>
+
+          {/* 每日纸笔：孩子自己拍、自己判（v9） */}
+          <div className="card pad">
+            <div style={{ fontWeight: 800, marginBottom: 6 }}>✍️ 每天纸笔（孩子自己拍的）</div>
+            <div className="sub small" style={{ marginBottom: 10, lineHeight: 1.7 }}>
+              流程是「一口气写完 → 拍照 → 对着纸自己判」。照片先传上来才给答案，所以判完之后改不了纸上写的东西。
+            </div>
+            {online !== true && <div className="sub small">云端未连接，纸笔留底看不了</div>}
+            {online === true && shots === null && <div className="sub small">读不到留底（接口没通）。</div>}
+            {shots && shots.length === 0 && (
+              <div className="sub small">最近两天还没有纸笔记录。孩子做到「纸笔」那一段时会自动让他拍照。</div>
+            )}
+            {(shots || []).map(({ day, rows }) => (
+              <div key={day} style={{ marginBottom: 14 }}>
+                <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8 }}>
+                  {day}
+                  {day === todayStr() && <span className="pill p-ok" style={{ marginLeft: 6, fontSize: 11 }}>今天</span>}
+                  <span className="sub small" style={{ marginLeft: 6 }}>· {rows.length} 次</span>
+                </div>
+                {rows.map(r => (
+                  <ShotBlock key={r.id} row={r} day={day}
+                    onAudit={(w, from, to) => void doAudit(r.id, w, from, to)} />
+                ))}
+              </div>
+            ))}
+            {auditMsg && <div className="sub small" style={{ marginTop: 4 }}>{auditMsg}</div>}
           </div>
 
           {/* 跟读录音 */}

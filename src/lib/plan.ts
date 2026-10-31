@@ -414,6 +414,16 @@ export function buildPlan(inp: PlanInput): DayPlan {
     segs.push(seg('spell', '巩固', Math.max(5, Math.min(dueToday, 10)), Math.max(5, Math.min(dueToday, 10))))
     segs.push(seg('mean', '读懂 3 句', 3, 3))
     segs.push(seg('sent', '拼出 3 句', 3, 3))
+    /*
+     * 工作日也要动笔（v9）。
+     *
+     * 他的主要症状是「纸上提笔写不出来」，而改之前纸笔段只在周末和清账/重启档出现——
+     * 一周动笔 2–3 次、每次 2–8 个词，工作日一个都不写。光靠选择题提不上书写。
+     *
+     * 放最后，不打断前面的认词和拼句节奏；3 个词连写带拍照判分约 2 分钟。
+     * 到期池空的时候不排这一段——没有词可写，qbank 会产出一个空段。
+     */
+    if (dueToday > 0) segs.push(seg('paper', '纸笔 3 词', 3, 3))
   }
 
   // ── 缺口填充（顺序不能反）：还堆着到期词就先清到期，队列空了才做变式重复 ──

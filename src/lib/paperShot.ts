@@ -1,0 +1,152 @@
+/**
+ * 纸笔段留底：照片上传 + paper_shots 读写（v9）。
+ *
+ * 三件事：把手机拍的原图压到 300KB 左右、把「这次考了哪些词」先落到服务端、
+ * 判完分再把结论回写。中间任何一步失败都不能卡住孩子——照片丢了可以补拍，
+ * 判分卡住他今天就不做了。
+ */
+
+import { uploadPhoto } from './api'
+import type { PaperShotWord } from '../types'
+
+/** 照片上传超时给宽一点：走 VPS 反代回 CF，300KB 在晚高峰要 2–5 秒 */
+const UP_MS = 25000
+
+/**
+ * 手机原图压到长边 1600 / JPEG 0.82。
+ *
+ * 为什么必须压：VPS 的 nginx 现在 `client_max_body_size 4m`，手机一张原图
+ * 3–5MB 会直接 413；就算调大了，孩子站在客厅用流量上传也不合适。
+ * 1600 长边够看清手写笔迹（A4 摊平拍，一行字约 40 像素高），再大只是浪费。
+ */
+export async function compressImage(file: File, maxEdge = 1600, quality = 0.82): Promise<File> {
+  if (!file.type.startsWith('image/')) return file
+  // 小图不动：本来就不到 400KB，重编码只会更糊
+  if (file.size < 400 * 1024) return file
+  try {
+    const bmp = await createImageBitmap(file)
+    const scale = Math.min(1, maxEdge / Math.max(bmp.width, bmp.height))
+    const w = Math.round(bmp.width * scale)
+    const h = Math.round(bmp.height * scale)
+    const cv = document.createElement('canvas')
+    cv.width = w
+    cv.height = h
+    const ctx = cv.getContext('2d')
+    if (!ctx) return file
+    ctx.drawImage(bmp, 0, 0, w, h)
+    bmp.close()
+    const blob = await new Promise<Blob | null>(res => cv.toBlob(res, 'image/jpeg', quality))
+    if (!blob || blob.size >= file.size) return file
+    return new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' })
+  } catch {
+    // createImageBitmap 在部分老 WebView 上没有；压不了就传原图，让服务端拒了大不了重拍
+    return file
+  }
+}
+
+async function post<T>(path: string, body: unknown, method = 'POST'): Promise<T | null> {
+  const ac = new AbortController()
+  const t = setTimeout(() => ac.abort(), UP_MS)
+  try {
+    const r = await fetch('/api' + path, {
+      method,
+      signal: ac.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    if (!r.ok) return null
+    const j = await r.json() as { ok: boolean } & T
+    return j.ok ? j : null
+  } catch {
+    return null
+  } finally {
+    clearTimeout(t)
+  }
+}
+
+/** 上传照片，返回 R2 key；失败返回空串（不抛，调用方按「没拍照」处理） */
+export async function uploadPaperPhoto(file: File, studentId: string): Promise<string> {
+  const small = await compressImage(file)
+  const key = await uploadPhoto(small, studentId)
+  return key || ''
+}
+
+/**
+ * 先落「这次考了哪些词」。
+ *
+ * 顺序不能反：必须照片先落地、词表先落地，判分页才打开。
+ * 反过来的话（先判后拍）他可以看完答案改本子再拍，照片就成了摆设。
+ */
+export async function createShot(args: {
+  studentId: string
+  dayKey: string
+  photoKey: string
+  segIndex: number
+  words: { word: string; cn: string }[]
+}): Promise<string> {
+  const r = await post<{ shotId: string }>('/paper-shots', args)
+  return r?.shotId || ''
+}
+
+/** 判完分回写结论。shotId 为空就跳过（离线时服务端没落上，本地账照走） */
+export async function saveMarks(shotId: string, words: PaperShotWord[]): Promise<boolean> {
+  if (!shotId) return false
+  const rightN = words.filter(w => w.ok === true).length
+  const r = await post('/paper-shots', {
+    shotId,
+    action: 'marks',
+    marks: words.map(w => ({ word: w.word, ok: w.ok })),
+    rightN,
+    totalN: words.length,
+  })
+  return !!r
+}
+
+/** 家长改判：一条一条改，每条都留痕，不覆盖孩子的原始判断 */
+export async function auditWord(args: {
+  shotId: string
+  word: string
+  from: boolean | null
+  to: boolean
+}): Promise<boolean> {
+  const r = await post('/paper-shots', {
+    shotId: args.shotId,
+    action: 'audit',
+    word: args.word,
+    from: args.from,
+    to: args.to,
+  })
+  return !!r
+}
+
+/** 按天取纸笔留底（家长页抽检用） */
+export interface ShotRow {
+  id: string
+  photoKey: string
+  segIndex: number
+  words: PaperShotWord[]
+  judgedAt: number
+  uploadedAt: number
+  audit: { at: number; word: string; from: boolean | null; to: boolean | null }[]
+}
+
+export async function fetchShots(studentId: string, day: string): Promise<ShotRow[] | null> {
+  const ac = new AbortController()
+  const t = setTimeout(() => ac.abort(), 15000)
+  try {
+    const r = await fetch(`/api/paper-shots?studentId=${encodeURIComponent(studentId)}&day=${encodeURIComponent(day)}`, { signal: ac.signal })
+    if (!r.ok) return null
+    const j = await r.json() as { ok: boolean; shots?: ShotRow[] }
+    return j.ok ? (j.shots || []) : null
+  } catch {
+    return null
+  } finally {
+    clearTimeout(t)
+  }
+}
+
+/** 照片地址（走服务端代理，不直连 R2） */
+export function photoUrl(key: string, studentId: string): string {
+  if (!key) return ''
+  return `/api/paper-file?key=${encodeURIComponent(key)}&studentId=${encodeURIComponent(studentId)}`
+}

@@ -166,6 +166,30 @@ export interface ResumeState {
    */
   effSec?: number
   idleSec?: number
+  /**
+   * 纸笔段的中间状态（v9）。
+   *
+   * 纸笔段改成「一口气写完 → 拍照 → 逐词自判」之后，中间多了两个不能重来的点：
+   * 照片已经拍好传上去了，判分还没做完；或者 iOS 调完相机回来页面被回收了。
+   * 不存这一段，他就得回去把本子上已经写完的 8 个词再写一遍。
+   *
+   * 存的是「属于哪一段、走到哪一步、照片 key、已判了哪几个词」，
+   * 词表本身从 plan+bank 里按段号筛得出来，不重复存。
+   */
+  paper?: ResumePaper
+}
+
+export interface ResumePaper {
+  /** 段下标 */
+  seg: number
+  /** write 写完 / photo 拍照 / judge 判分 */
+  phase: 'write' | 'photo' | 'judge'
+  /** paper_shots 行 id；空串 = 服务端没落上（离线） */
+  shotId: string
+  /** R2 对象键；空串 = 没拍照 */
+  photoKey: string
+  /** 词 → 自评结论 */
+  marks: Record<string, boolean>
 }
 
 const resumeKey = (profileId: string) => `eng-dict-resume:${profileId}`

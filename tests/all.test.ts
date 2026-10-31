@@ -10,6 +10,7 @@ import {
   type WordState,
 } from '../src/lib/memory'
 import { BATCH, QUEUE_MAX, capQueue, shouldFlush } from '../src/lib/answerQueue'
+import { readHintOf } from '../src/lib/readHint'
 import {
   buildPlan, tierOf, gateCheck, mustTotalOf, mergeCfg, newAllowOf,
   rampWeekOf, rampMinOf, perItemSecOf, capHit, settleDaysLeft,
@@ -39,8 +40,7 @@ function planIn(o: Partial<PlanInput> & { dayKey: string }): PlanInput {
   } as PlanInput
 }
 
-interface R { name: string; ok: boolean; msgs: string[] }
-const results: R[] = []
+interface R { name: string; ok: boolean; msgs: string[] }const results: R[] = []
 
 function t(name: string, fn: () => void) {
   const msgs: string[] = []
@@ -1200,6 +1200,41 @@ t('作答队列：容量边界不会把新数据挤掉', (x: T) => {
   x.eq(push.length, QUEUE_MAX, '满了还是 QUEUE_MAX')
   x.eq(push[push.length - 1], QUEUE_MAX, '刚进来的那条必须留着')
   x.ck(!push.includes(0), '最旧的那条被丢掉')
+})
+
+/* ══════════ 纸笔段（v9）：读法提示 + 工作日也要动笔 ══════════ */
+
+t('读法提示：拆音节 + 命中拼读规则', (x: T) => {
+  const wea = readHintOf('weather')
+  x.ck(wea.syll.includes('·'), 'weather 能拆出音节')
+  const ea = wea.hits.find(h => h.chunk === 'ea')
+  x.ck(!!ea, 'weather 要命中 ea 这条规则')
+  x.ck(!!ea && ea.hint.includes('短 e'), '提示要说清这里读短 e，不是长「衣」')
+
+  const push = readHintOf('push')
+  x.ck(push.hits.some(h => h.chunk === 'sh'), 'push 命中 sh')
+  x.ck(push.hits[0].sound === '/ʃ/', 'sh 的音标是 /ʃ/')
+
+  // 一条规则都不命中的词不能报错，也不能硬凑
+  const hold = readHintOf('hold on')
+  x.ck(Array.isArray(hold.hits), '没有命中也要返回空数组而不是抛错')
+  x.eq(hold.syll.length > 0, true, '音节拆分至少要把词原样带回来')
+})
+
+t('工作日也要排纸笔段（他的主要问题是纸上写不出）', (x: T) => {
+  // 改之前纸笔段只在周末和清账/重启档出现，工作日一个动笔的题都没有
+  const p = buildPlan(planIn({ dayKey: '2026-10-29', gapDays: 1, dueN: 30, weakN: 40, nailN: 3 }))
+  x.eq(p.tier, 'normal', '这是工作日档')
+  const paper = p.segs.find(s => s.k === 'paper')
+  x.ck(!!paper, '工作日必须有纸笔段')
+  x.eq(paper?.words, 3, '3 个词')
+  x.eq(paper?.q, 3, '3 道题')
+})
+
+t('到期池空的时候不排纸笔段（否则会多出一个空壳段）', (x: T) => {
+  const p = buildPlan(planIn({ dayKey: '2026-10-29', gapDays: 1, dueN: 0, weakN: 0, nailN: 0 }))
+  const paper = p.segs.find(s => s.k === 'paper')
+  x.ck(!paper, '没有词可写就不排这一段')
 })
 
 export default { results }

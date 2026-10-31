@@ -42,7 +42,9 @@ import { enqueueAnswer } from '../lib/answerQueue'
 import { warmAudio } from '../lib/warmAudio'
 import { judge, judgeWithFirst } from '../lib/storage'
 import { syllableText } from '../lib/syllables'
-import type { DayLog } from '../types'
+import { readHintOf } from '../lib/readHint'
+import { uploadPaperPhoto, createShot, saveMarks, photoUrl } from '../lib/paperShot'
+import type { DayLog, PaperShotWord } from '../types'
 
 /** 单题结果（首答计入分数） */
 interface Rec {
@@ -139,6 +141,26 @@ export default function Today() {
   const [taught, setTaught] = useState(false)              // 教学卡是否已看中文
   const [picked, setPicked] = useState<{ idx: number; text: string }[]>([])  // 句子已选词块
   const [pool, setPool] = useState<number[]>([])           // 句子剩余词块下标
+
+  /* ── 纸笔段（v9）：一口气写完 → 拍照 → 逐词自判 ──
+   * 原来是一题一屏，屏幕上给中文和发音，孩子点「写对了/没写出来」——
+   * 但整段下来屏幕一次都没显示过答案，那个「判分」其实是凭感觉点的。
+   * 现在改成一屏列出整段词条、写完一起拍、拍完才放答案逐个对。 */
+  const [paperPhase, setPaperPhase] = useState<'write' | 'photo' | 'judge'>('write')
+  /** 词 → 孩子自评（true 写对） */
+  const [paperMarks, setPaperMarks] = useState<Record<string, boolean>>({})
+  /** 当前展开答案的词；同一时刻只开一个，判完自动收起 */
+  const [paperOpen, setPaperOpen] = useState('')
+  const [paperBusy, setPaperBusy] = useState(false)
+  const [paperErr, setPaperErr] = useState('')
+  /** 本地预览（objectURL），上传成功后显示缩略图 */
+  const [shotPreview, setShotPreview] = useState('')
+  const [shotKey, setShotKey] = useState('')
+  /** 当前纸笔段绑定到哪一段；变了就把上面那堆重置 */
+  const paperSegRef = useRef<number>(-2)
+  /** 落 paper_shots 的请求。判分不等它——网络慢的时候不能让孩子干等 */
+  const shotReqRef = useRef<Promise<string> | null>(null)
+  const shotIdRef = useRef('')
 
   // 计时
   const timer = useRef<EffTimer | null>(null)
@@ -296,6 +318,15 @@ export default function Today() {
     // 已经答到第 qi 题，说明前面这些都判过了，不能再判一次
     gradedQRef.current = new Set(bank.qs.slice(0, resume.qi).map(x => x.id))
     sidRef.current = resume.sid
+    // 纸笔段恢复到断点那一步。paperSegRef 必须先占住，否则「换段重置」那个 effect
+    // 会把刚恢复的照片和自评清掉。
+    if (resume.paper) {
+      paperSegRef.current = resume.paper.seg
+      setPaperPhase(resume.paper.phase)
+      setPaperMarks(resume.paper.marks || {})
+      setShotKey(resume.paper.photoKey || '')
+      shotIdRef.current = resume.paper.shotId || ''
+    }
     // 续做之后结算必须重写：退出时那份 dayLog 是半截的，不重置 savedRef 就永远改不回来
     savedRef.current = ''
     setPhase('run')
@@ -334,6 +365,16 @@ export default function Today() {
   useEffect(() => {
     if (phase !== 'run' || !bank || !plan) return
     if (qi === 0 && recs.length === 0) return
+    // 纸笔段的中间态必须一起存：照片拍完传上去了、判分还没做完，
+    // 这时候 iOS 把页面回收，回来重做等于让他把本子上写好的 8 个词再写一遍。
+    // 这里不能引用 q（它在这个 effect 之后才声明），直接从 bank 取当前题。
+    const cur = bank.qs[qi]
+    const paper = cur && cur.kind === 'paper'
+      ? {
+        seg: cur.seg, phase: paperPhase, shotId: shotIdRef.current,
+        photoKey: shotKey, marks: paperMarks,
+      }
+      : undefined
     saveResume(profile.id, {
       day, qi, recs, plan, bank,
       graded: Array.from(gradedRef.current.entries()),
@@ -341,8 +382,9 @@ export default function Today() {
       // 时间跟着断点一起存：刷新后 EffTimer 要接着这个数往下累
       effSec: timer.current?.snap().effSec || 0,
       idleSec: timer.current?.snap().idleSec || 0,
+      paper,
     })
-  }, [phase, qi, recs, bank, plan, day, profile.id])
+  }, [phase, qi, recs, bank, plan, day, profile.id, paperPhase, paperMarks, shotKey])
 
   /* ── 计时器：启动 + 每秒刷新 + 切后台暂停 ── */
   useEffect(() => {
@@ -553,6 +595,148 @@ export default function Today() {
     qiRef.current = qi + 1
     setQi(i => i + 1)
   }, [bank, qi])
+
+  /* ══════════ 纸笔段：写完 → 拍照 → 逐个判 ══════════ */
+
+  /** 本段的全部纸笔题。纸笔段是连续的，按 seg 筛就得到整段 */
+  const paperQs = useMemo(() => {
+    if (!bank || !q || q.kind !== 'paper') return [] as Q[]
+    return bank.qs.filter(x => x.seg === q.seg)
+  }, [bank, q])
+
+  /** 判分页已经判了几个（必须有这个数才能挡住「没判完就提交」） */
+  const paperDone = useMemo(
+    () => paperQs.filter(x => Object.prototype.hasOwnProperty.call(paperMarks, x.word)).length,
+    [paperQs, paperMarks],
+  )
+
+  /** 跳到指定题（纸笔段整段判完要一次跨过去，不能一题一题 next） */
+  const jumpTo = useCallback((idx: number) => {
+    if (!bank) return
+    if (idx < 0 || idx >= bank.qs.length) { setPhase('wrap'); return }
+    qiRef.current = idx
+    setQi(idx)
+  }, [bank])
+
+  /** 换到另一段就把纸笔中间态清干净，免得上一段的照片/结论串到这一段 */
+  useEffect(() => {
+    if (!q || q.kind !== 'paper') return
+    if (paperSegRef.current === q.seg) return
+    paperSegRef.current = q.seg
+    setPaperPhase('write')
+    setPaperMarks({})
+    setPaperOpen('')
+    setPaperErr('')
+    setShotPreview('')
+    setShotKey('')
+    shotIdRef.current = ''
+    shotReqRef.current = null
+  }, [q])
+
+  /** 先把「这次考了哪些词」落服务端。不 await：网络慢也要让判分照常进行 */
+  const startShot = useCallback((photoKey: string) => {
+    shotReqRef.current = createShot({
+      studentId: profile.id,
+      dayKey: day,
+      photoKey,
+      segIndex: q?.seg ?? 0,
+      words: paperQs.map(x => ({ word: x.word, cn: x.cn })),
+    }).then(id => { shotIdRef.current = id; return id })
+    return shotReqRef.current
+  }, [profile.id, day, q, paperQs])
+
+  /** 拍照：压缩 → 传 R2 → 落词表 → 进判分页 */
+  const onPickPhoto = useCallback(async (file: File | null) => {
+    if (!file) return
+    setPaperBusy(true); setPaperErr('')
+    try {
+      const key = await uploadPaperPhoto(file, profile.id)
+      if (!key) {
+        setPaperErr('照片没传上去（可能是网络）。可以先判分，明天再补拍也行。')
+        return
+      }
+      setShotKey(key)
+      try { setShotPreview(URL.createObjectURL(file)) } catch { /* 老浏览器不支持就算了 */ }
+      void startShot(key)
+      setPaperPhase('judge')
+    } finally {
+      setPaperBusy(false)
+    }
+  }, [profile.id, startShot])
+
+  /** 这次不拍，直接判。仍然落一条 shot（photo_key 空），家长页会标「缺凭证」 */
+  const skipPhoto = useCallback(() => {
+    setPaperErr('')
+    setShotPreview('')
+    void startShot('')
+    setPaperPhase('judge')
+  }, [startShot])
+
+  /**
+   * 整段判完：一次写账。
+   *
+   * 三条口径和普通题不一样：
+   *  1. fast 一律 false —— 纸笔本来就要写几十秒，按「快答」算等于白扣分
+   *  2. channel='paper' 走 ×2（写的时候没看答案，是独立产出）
+   *  3. 一天只判一次，不进补救池 —— 否则他能「判错→看到答案→再判对」把 S 刷上去
+   */
+  const submitPaper = useCallback(() => {
+    if (!bank || !paperQs.length) return
+    const seg = paperQs[0].seg
+    const now = Date.now()
+    const perMs = Math.max(800, Math.round((now - qStart.current) / Math.max(1, paperQs.length)))
+    const newRecs: Rec[] = []
+    const words: PaperShotWord[] = []
+
+    for (const x of paperQs) {
+      const ok = !!paperMarks[x.word]
+      words.push({ word: x.word, cn: x.cn, ok })
+      if (gradedQRef.current.has(x.id)) continue
+      gradedQRef.current.add(x.id)
+      newRecs.push({
+        word: x.word, kind: 'paper', correct: ok, peek: false, fast: false,
+        hinted: false, ms: perMs, input: '', seg: x.seg, must: x.must,
+      })
+      enqueueAnswer({
+        studentId: profile.id,
+        sessionId: sidRef.current,
+        dayKey: day,
+        word: x.word,
+        cn: x.cn,
+        correct: ok,
+        kind: 'paper',
+        seq: bank.qs.indexOf(x) + 1,
+        ms: perMs,
+        attempts: 1,
+        peek: false,
+        fast: false,
+      })
+      if (x.scored && !gradedRef.current.has(x.word)) {
+        gradedRef.current.set(x.word, { first: 'prod', bad: !ok, retry: 0 })
+        gradeOne(x.word, ok, { channel: 'paper' })
+      }
+    }
+
+    if (newRecs.length) {
+      setRecs(p => [...p, ...newRecs])
+      const st = segStats.current[seg]
+      if (st) {
+        st.qN += newRecs.length
+        st.rightN += newRecs.filter(r => r.correct).length
+      }
+    }
+    timer.current?.tap()
+
+    // 回写结论。shotReq 可能还没回来（网络慢），等它一下但不阻塞跳转
+    const sid = shotReqRef.current
+    if (sid) {
+      void sid.then(id => (id ? saveMarks(id, words) : false)).catch(() => false)
+    }
+
+    const nxt = bank.qs.findIndex(x => x.seg > seg)
+    jumpTo(nxt === -1 ? bank.qs.length : nxt)
+  }, [bank, paperQs, paperMarks, profile.id, day, gradeOne, jumpTo])
+
 
   /** 结算落库 */
   useEffect(() => {
@@ -1236,19 +1420,125 @@ export default function Today() {
         )}
 
         {q?.kind === 'paper' && (
-          <div className="v4center">
-            <div className="v4prompt">写在听写本上（这题要动笔）</div>
-            <div className="v4play" onClick={() => void play(q)} style={{ cursor: 'pointer' }}>🔊 听发音</div>
-            <div className="v4teachcn">{q.cn}</div>
-            <div className="sub small" style={{ marginTop: 6 }}>写完再点下面，别偷看手机</div>
-            <div className="row" style={{ gap: 8, marginTop: 14 }}>
-              <button className="btn" style={{ flex: 1 }} onClick={() => {
-                timer.current?.tap(); grade(true); next()
-              }}>写对了</button>
-              <button className="btn ghost" style={{ flex: 1 }} onClick={() => {
-                timer.current?.tap(); grade(false); next()
-              }}>没写出来</button>
-            </div>
+          <div>
+            {/* ── 第一步：一口气写完 ── */}
+            {paperPhase === 'write' && (
+              <>
+                <div className="v4prompt" style={{ textAlign: 'center' }}>在听写本上按题号写</div>
+                <div className="sub small" style={{ textAlign: 'center', marginTop: 4 }}>
+                  一共 {paperQs.length} 个。一个一个点着听，全写完了再去拍照
+                </div>
+                <div className="v4papers">
+                  {paperQs.map((x, i) => (
+                    <div className="v4paperrow write" key={x.id}>
+                      <span className="v4paperno">{i + 1}</span>
+                      <span className="v4papercn">{x.cn}</span>
+                      <button className="v4papersnd" onClick={() => void play(x)} aria-label="听发音">🔊</button>
+                    </div>
+                  ))}
+                </div>
+                <button className="btn" style={{ marginTop: 16, width: '100%' }}
+                  onClick={() => { timer.current?.tap(); setPaperPhase('photo') }}>
+                  写完了，去拍照 →
+                </button>
+              </>
+            )}
+
+            {/* ── 第二步：拍照。拍完就不能改了，这是唯一的对账凭证 ── */}
+            {paperPhase === 'photo' && (
+              <>
+                <div className="v4prompt" style={{ textAlign: 'center' }}>把本子摊平，拍一张</div>
+                <div className="sub small" style={{ textAlign: 'center', marginTop: 4, lineHeight: 1.7 }}>
+                  整页拍进去，别歪、别逆光<br />
+                  拍完才给你看答案，所以先拍
+                </div>
+                {shotPreview && (
+                  <img src={shotPreview} alt="刚拍的听写本" className="v4shot" />
+                )}
+                {/* 断点恢复回来时本地预览已经没了，但 R2 上的照片还在 */}
+                {!shotPreview && shotKey && (
+                  <img src={photoUrl(shotKey, profile.id)} alt="这次拍的听写本" className="v4shot" />
+                )}
+                <label className={'btn' + (paperBusy ? ' ghost' : '')}
+                  style={{ marginTop: 14, width: '100%', display: 'block', textAlign: 'center' }}>
+                  {paperBusy ? '正在上传…' : shotPreview ? '重拍一张' : '📷 拍照'}
+                  <input type="file" accept="image/*" capture="environment"
+                    style={{ display: 'none' }} disabled={paperBusy}
+                    onChange={e => {
+                      const f = e.target.files && e.target.files[0]
+                      e.currentTarget.value = ''
+                      void onPickPhoto(f || null)
+                    }} />
+                </label>
+                {paperErr && <div className="v4note bad" style={{ marginTop: 10 }}>{paperErr}</div>}
+                <button className="btn ghost" style={{ marginTop: 8, width: '100%' }}
+                  onClick={skipPhoto} disabled={paperBusy}>
+                  这次不拍，直接判
+                </button>
+              </>
+            )}
+
+            {/* ── 第三步：对着纸逐个判。答案默认收着，点开一个判一个 ── */}
+            {paperPhase === 'judge' && (
+              <>
+                <div className="v4prompt" style={{ textAlign: 'center' }}>
+                  对着本子看，第 {paperDone}/{paperQs.length} 个已判
+                </div>
+                <div className="v4papers" style={{ marginTop: 10 }}>
+                  {paperQs.map((x, i) => {
+                    const has = Object.prototype.hasOwnProperty.call(paperMarks, x.word)
+                    const open = paperOpen === x.word
+                    const hint = open ? readHintOf(x.word) : null
+                    return (
+                      <div className={'v4paperrow judge' + (has ? (paperMarks[x.word] ? ' ok' : ' bad') : '')} key={x.id}>
+                        <div className="v4paperline">
+                          <span className="v4paperno">{i + 1}</span>
+                          <span className="v4papercn">{x.cn}</span>
+                          {has && <b className="v4papermark">{paperMarks[x.word] ? '✓' : '✗'}</b>}
+                        </div>
+                        {!open && (
+                          <button className="v4paperbtn" onClick={() => setPaperOpen(x.word)}>
+                            {has ? '再看答案' : '看答案'}
+                          </button>
+                        )}
+                        {open && hint && (
+                          <div className="v4paperans">
+                            <b className="v4ans">{x.word}</b>
+                            <div className="sub small" style={{ marginTop: 4 }}>
+                              读作 {hint.syll}
+                            </div>
+                            {hint.hits.map(h => (
+                              <div className="sub small" key={h.chunk}>
+                                <b>{h.chunk}</b> → {h.sound}　{h.hint}
+                              </div>
+                            ))}
+                            <div className="row" style={{ gap: 8, marginTop: 10 }}>
+                              <button className="btn" style={{ flex: 1 }}
+                                onClick={() => {
+                                  timer.current?.tap()
+                                  setPaperMarks(m => ({ ...m, [x.word]: true }))
+                                  setPaperOpen('')
+                                }}>写对了</button>
+                              <button className="btn ghost" style={{ flex: 1 }}
+                                onClick={() => {
+                                  timer.current?.tap()
+                                  setPaperMarks(m => ({ ...m, [x.word]: false }))
+                                  setPaperOpen('')
+                                }}>写错了</button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+                <button className="btn" style={{ marginTop: 16, width: '100%' }}
+                  disabled={paperDone < paperQs.length}
+                  onClick={submitPaper}>
+                  {paperDone < paperQs.length ? `还有 ${paperQs.length - paperDone} 个没判` : '提交判分'}
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>

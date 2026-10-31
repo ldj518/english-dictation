@@ -320,9 +320,16 @@ export async function fetchPapers(studentId: string): Promise<PhotoItem[] | null
   return r ? r.photos : null
 }
 
-/** 照片取图地址（走 Functions 代理，不放公开桶） */
-export function paperFileUrl(key: string): string {
-  return `${BASE}/paper-file?key=${encodeURIComponent(key)}`
+/**
+ * 照片取图地址（走 Functions 代理，不放公开桶）。
+ *
+ * studentId 从 key 里取（格式 papers/{sid}/{dayKey}/{uid}.ext），
+ * 因为服务端现在要求「key 必须落在 papers/{studentId}/ 下」，
+ * 从 key 反推能保证这两者永远一致，调用方也不用多传一个参数。
+ */
+export function paperFileUrl(key: string, studentId?: string): string {
+  const sid = studentId || (key.split('/')[1] || '')
+  return `${BASE}/paper-file?key=${encodeURIComponent(key)}&studentId=${encodeURIComponent(sid)}`
 }
 
 /* ── 只读分享 ───────────────────────────────────────── */

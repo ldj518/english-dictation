@@ -618,3 +618,31 @@ button.fg:active{transform:scale(.96)}
 .tx{border:0;background:transparent;color:var(--sub);font-size:15px;
   padding:4px 2px;cursor:pointer;line-height:1}
 .tfoot{margin:4px 0 14px;font-size:12px;color:#9aa3b2;text-align:center}
+
+/* ── 纸笔段：写完 → 拍照 → 逐个判（v9） ─────────────────────────
+   一屏列整段词条，行高按手指点得准来定（44px 是触摸下限）。
+   判分页每一行底色跟着结论走，扫一眼就知道哪几个错了。 */
+.v4papers{margin-top:12px;display:flex;flex-direction:column;gap:8px}
+.v4paperrow{display:flex;flex-direction:column;gap:8px;padding:10px 12px;
+  background:#f8fafd;border:1px solid var(--line);border-radius:12px}
+.v4paperrow.write{flex-direction:row;align-items:center}
+.v4paperrow.ok{background:var(--ok-soft);border-color:#bfe6cf}
+.v4paperrow.bad{background:var(--bad-soft);border-color:#f6c9c4}
+.v4paperline{display:flex;align-items:center;gap:10px}
+.v4paperno{width:24px;height:24px;flex:none;border-radius:8px;background:var(--blue-soft);
+  color:var(--blue);font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.v4papercn{flex:1;font-size:16px;font-weight:600;line-height:1.5}
+.v4papermark{font-size:17px;flex:none}
+.v4paperrow.ok .v4papermark{color:var(--ok)}
+.v4paperrow.bad .v4papermark{color:var(--bad)}
+.v4papersnd{flex:none;width:40px;height:40px;border-radius:12px;background:var(--blue-soft);
+  font-size:18px;display:flex;align-items:center;justify-content:center}
+.v4paperbtn{align-self:flex-start;font-size:13px;font-weight:600;color:var(--blue);
+  padding:8px 12px;border-radius:10px;background:var(--blue-soft)}
+.v4paperans{margin-top:2px;padding:10px 12px;background:var(--card);
+  border:1px dashed var(--line);border-radius:10px}
+.v4paperans .sub{line-height:1.9}
+/* 判分页的答案是「标准答案」，不是「错的那个」；红字会读成判错，改成正文色 */
+.v4paperans .v4ans{color:var(--ink)}
+.v4shot{display:block;width:100%;max-height:230px;object-fit:cover;margin-top:12px;
+  border-radius:12px;border:1px solid var(--line)}

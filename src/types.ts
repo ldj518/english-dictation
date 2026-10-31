@@ -282,3 +282,49 @@ export interface Progress {
     examDate?: string
   }
 }
+
+/* ══════════════ 纸笔段留底（v9） ══════════════ */
+
+/**
+ * 一次纸笔段的照片＋自评记录。
+ *
+ * 为什么单独一张表：一张照片对应一组词（周末 6–8 个），是一对多，
+ * 塞进 answers 会把同一张照片的 key 复制 8 份，改判时也没法一次改全。
+ *
+ * photoKey 为空 = 这次没拍照（孩子点了跳过），家长页会标「缺凭证」。
+ * 不给空值留口子的话，网络差的时候他就卡在拍照这一步做不下去了。
+ */
+export interface PaperShot {
+  id: string
+  studentId: string
+  dayKey: string
+  /** R2 对象键；空串 = 没拍照 */
+  photoKey: string
+  /** 属于第几段（对应 DayPlan.segs 下标） */
+  segIndex: number
+  /** 这次考了哪些词，按题号顺序 */
+  words: PaperShotWord[]
+  /** 判分时间；0 = 还没判 */
+  judgedAt: number
+  uploadedAt: number
+  /** 家长改判记录（append-only，一条都不删） */
+  audit?: PaperAudit[]
+}
+
+export interface PaperShotWord {
+  word: string
+  cn: string
+  /** 孩子自评：true 写对 / false 写错 / null 还没判 */
+  ok: boolean | null
+  /** 家长改判后的结论。缺省 = 没改过 */
+  parentOk?: boolean | null
+}
+
+export interface PaperAudit {
+  at: number
+  word: string
+  /** 孩子原来判的 */
+  from: boolean | null
+  /** 家长改成的 */
+  to: boolean | null
+}

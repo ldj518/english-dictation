@@ -112,13 +112,21 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
      * 快照本来就每 15 秒推一次全量 JSON，顺手把今天动过的词写一遍，
      * 成本是几十条 upsert（D1 免费额度远够）。只写「at 是今天」的词，
      * 避免每次快照把 300 多个历史词全刷一遍。
+     *
+     * 两条硬约束（2026-10-31 踩过）：
+     *  ① 必须按 at 从新到旧取，不能简单 slice(0,120)——词一多就会漏掉一半，
+     *     漏掉的词留在表里是旧值，看起来像「数据没同步」。
+     *  ② 必须带 WHERE excluded.updated_at >= word_state.updated_at。
+     *     每台设备的快照进度不一样，旧设备一推就等于把表回退；
+     *     加了这条件之后只有「更新的快照」能覆盖，晚到的旧快照自动作废。
      */
     const ws = (body.data as { wordState?: Record<string, WordRow> }).wordState
     if (ws) {
       const today = bjDay(Date.now())
       const rows = Object.entries(ws)
         .filter(([, v]) => v && v.due && Number(v.at) > 0 && bjDay(Number(v.at)) === today)
-        .slice(0, 120)
+        .sort((a, b) => Number(b[1].at) - Number(a[1].at))
+        .slice(0, 300)
       for (let i = 0; i < rows.length; i += 90) {
         const stmts = rows.slice(i, i + 90).map(([word, v]) =>
           env.DB.prepare(
@@ -129,7 +137,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
                s = excluded.s, due_day = excluded.due_day, lapses = excluded.lapses,
                streak = excluded.streak, master = excluded.master,
                ok_n = excluded.ok_n, all_n = excluded.all_n,
-               updated_at = MAX(word_state.updated_at, excluded.updated_at)`
+               updated_at = excluded.updated_at
+             WHERE excluded.updated_at >= word_state.updated_at`
           ).bind(
             sid, word,
             Number.isFinite(v.S) ? Number(v.S) : 1, v.due,

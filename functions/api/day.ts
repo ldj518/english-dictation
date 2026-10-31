@@ -229,6 +229,46 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
       })
     }
 
+    // 诚信指标（v10）：家长看「这一天有没有刷第二遍 / 纸笔有没有凭证」。
+    //
+    // 背景：答案在一轮里就全暴露了（答错即显示正确写法），所以「做完一轮
+    // 退出、再进来做第二遍」等于照着答案抄。纸笔段更直接——跳过拍照就能
+    // 自己判全对。这两件事以前在数据里完全看不出来。
+    //
+    //  重做率 = (总题数 - 不重复词数) / 总题数
+    //    正常学习一天一个词答 1~2 次（错一次再改对），重做率大概 10~30%；
+    //    超过 50% 基本就是「整轮重来」。
+    const honest = (u.searchParams.get('honest') || '').trim()
+    if (honest) {
+      const a = await env.DB.prepare(
+        `SELECT COUNT(*) AS total,
+                COUNT(DISTINCT word) AS uniq,
+                SUM(CASE WHEN peek = 1 THEN 1 ELSE 0 END) AS peeks,
+                SUM(CASE WHEN correct = 1 THEN 1 ELSE 0 END) AS right
+         FROM answers WHERE student_id = ? AND day_key = ?`
+      ).bind(studentId, honest).first() as
+        { total?: number; uniq?: number; peeks?: number; right?: number } | null
+      const p = await env.DB.prepare(
+        `SELECT COUNT(*) AS shots,
+                SUM(CASE WHEN photo_key IS NULL OR photo_key = '' THEN 1 ELSE 0 END) AS no_photo
+         FROM paper_shots WHERE student_id = ? AND day_key = ?`
+      ).bind(studentId, honest).first() as
+        { shots?: number; no_photo?: number } | null
+      const total = Number(a?.total || 0)
+      const uniq = Number(a?.uniq || 0)
+      return ok({
+        dayKey: honest,
+        total,
+        uniq,
+        redoN: Math.max(0, total - uniq),
+        redoRate: total > 0 ? Math.round((Math.max(0, total - uniq) / total) * 100) : 0,
+        peekN: Number(a?.peeks || 0),
+        rightN: Number(a?.right || 0),
+        shots: Number(p?.shots || 0),
+        shotsNoPhoto: Number(p?.no_photo || 0),
+      })
+    }
+
     // 分型正确率（v7）：家长后台看「拼写 32% / 选义 78%」。
     //
     // 为什么不复用上面那个 wantDay 分支让前端自己 groupBy：

@@ -685,6 +685,16 @@ export default function Today() {
     const seg = paperQs[0].seg
     const now = Date.now()
     const perMs = Math.max(800, Math.round((now - qStart.current) / Math.max(1, paperQs.length)))
+    /*
+     * 有没有照片，决定这一整段算不算数（v10）。
+     *
+     * 改之前：跳过拍照照样进判分页，判定全靠孩子自己点，还按产出档翻倍给分。
+     * 2026-10-31 晚上他以 0 张照片换到 8 个词全对，纸笔段等于白送分。
+     * 现在没照片：流水照记（家长能看到他判了什么），但
+     *   ① 不进 word_state（不影响记忆强度和明天的题）
+     *   ② must 一律 false → 必做没清空 → 今天不算完成
+     */
+    const hasPhoto = !!shotKey
     const newRecs: Rec[] = []
     const words: PaperShotWord[] = []
 
@@ -695,7 +705,7 @@ export default function Today() {
       gradedQRef.current.add(x.id)
       newRecs.push({
         word: x.word, kind: 'paper', correct: ok, peek: false, fast: false,
-        hinted: false, ms: perMs, input: '', seg: x.seg, must: x.must,
+        hinted: false, ms: perMs, input: '', seg: x.seg, must: hasPhoto ? x.must : false,
       })
       enqueueAnswer({
         studentId: profile.id,
@@ -711,7 +721,7 @@ export default function Today() {
         peek: false,
         fast: false,
       })
-      if (x.scored && !gradedRef.current.has(x.word)) {
+      if (hasPhoto && x.scored && !gradedRef.current.has(x.word)) {
         gradedRef.current.set(x.word, { first: 'prod', bad: !ok, retry: 0 })
         gradeOne(x.word, ok, { channel: 'paper' })
       }
@@ -720,7 +730,8 @@ export default function Today() {
     if (newRecs.length) {
       setRecs(p => [...p, ...newRecs])
       const st = segStats.current[seg]
-      if (st) {
+      // 没照片的段不计进段统计，结算页才会显示「纸笔 0/3」而不是假装做完了
+      if (st && hasPhoto) {
         st.qN += newRecs.length
         st.rightN += newRecs.filter(r => r.correct).length
       }
@@ -735,7 +746,7 @@ export default function Today() {
 
     const nxt = bank.qs.findIndex(x => x.seg > seg)
     jumpTo(nxt === -1 ? bank.qs.length : nxt)
-  }, [bank, paperQs, paperMarks, profile.id, day, gradeOne, jumpTo])
+  }, [bank, paperQs, paperMarks, profile.id, day, gradeOne, jumpTo, shotKey])
 
 
   /** 结算落库 */
@@ -1484,6 +1495,12 @@ export default function Today() {
                 <div className="v4prompt" style={{ textAlign: 'center' }}>
                   对着本子看，第 {paperDone}/{paperQs.length} 个已判
                 </div>
+                {/* 没拍照要说清楚后果，别让他判完才发现今天白做 */}
+                {!shotKey && (
+                  <div className="v4paperwarn">
+                    这次没拍照，这几个词不算成绩，今天也不算完成。
+                  </div>
+                )}
                 <div className="v4papers" style={{ marginTop: 10 }}>
                   {paperQs.map((x, i) => {
                     const has = Object.prototype.hasOwnProperty.call(paperMarks, x.word)

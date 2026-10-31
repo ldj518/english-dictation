@@ -11,11 +11,11 @@ import { markRevertOwner, clearRevertOwner } from '../lib/storage'
 import {
   fetchStats, checkBackend, fetchPinStatus, setParentPin, fetchPapers, paperFileUrl,
   createShare, rotateShuffleSalt, pushShuffleMode, currentShuffleMode, fetchShuffleSalt,
-  fetchRecordings, recordFileUrl, fetchSessionDetail,
+  fetchRecordings, recordFileUrl, fetchSessionDetail, fetchHonest,
   fetchWordbooks, currentBooks, pushActiveBook, pushDailyWords, createWordbook, deleteWordbook,
   fetchParentRules, pushParentRules,
   type StatsResp, type PhotoItem, type RecItem, type BooksResp, type ParentRules,
-  type SessionDetail,
+  type SessionDetail, type HonestRow,
 } from '../lib/api'
 import { getPlanTrack } from '../lib/data'
 import { todayStr, load, weekStartStr } from '../lib/storage'
@@ -235,6 +235,8 @@ export default function Parent() {
   const [auditMsg, setAuditMsg] = useState('')
   /** 改判成功后 +1 触发重拉（比直接把整份 rows 改在本地更省事，也不会跟服务端算不一致） */
   const [shotsRev, setShotsRev] = useState(0)
+  /** 诚信指标（v10）：重做率 / 看答案率 / 纸笔无照片数 */
+  const [honest, setHonest] = useState<{ day: string; row: HonestRow }[] | null>(null)
 
   /* ── 会话逐题明细（v3.2：最近听写点开看对错） ── */
   const [detailId, setDetailId] = useState<string | null>(null)
@@ -309,6 +311,13 @@ export default function Parent() {
         .filter(x => x.rows.length > 0)
       // 接口没通（res 全是 null）时保持 null，让 UI 说「读不到」而不是「没记录」
       setShots(res.some(x => x === null) && out.length === 0 ? null : out)
+    })
+    // 诚信指标和纸笔一起拉：同一天同一份数据，多一次请求不值得单开 effect
+    Promise.all(days.map(d => fetchHonest(profile.id, d))).then(res => {
+      if (cancel) return
+      const rows: { day: string; row: HonestRow }[] = []
+      res.forEach((r, i) => { if (r && r.total > 0) rows.push({ day: days[i], row: r }) })
+      setHonest(rows)
     })
     return () => { cancel = true }
   }, [online, profile.id, shotsRev])
@@ -884,6 +893,30 @@ export default function Parent() {
             <div className="sub small" style={{ marginBottom: 10, lineHeight: 1.7 }}>
               流程是「一口气写完 → 拍照 → 对着纸自己判」。照片先传上来才给答案，所以判完之后改不了纸上写的东西。
             </div>
+            {/* 诚信指标（v10）：答案在一轮里就全暴露了，所以「退出重做第二遍」和
+                「纸笔不拍照自己判全对」这两件事必须在家长这边看得见 */}
+            {honest && honest.length > 0 && (
+              <div className="v4honest">
+                {honest.map(({ day, row }) => (
+                  <div className="v4honestrow" key={day}>
+                    <b className="v4honestday">{day}</b>
+                    <span className={row.redoRate >= 50 ? 'v4honestwarn' : ''}>
+                      重做 {row.redoRate}%（{row.redoN}/{row.total} 题）
+                    </span>
+                    <span className={row.peekN > row.total * 0.4 ? 'v4honestwarn' : ''}>
+                      看答案 {row.peekN}
+                    </span>
+                    <span className={row.shotsNoPhoto > 0 ? 'v4honestwarn' : ''}>
+                      {row.shots === 0
+                        ? '纸笔没做'
+                        : row.shotsNoPhoto > 0
+                          ? `纸笔 ${row.shots} 组，${row.shotsNoPhoto} 组没拍照`
+                          : `纸笔 ${row.shots} 组都有照片`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
             {online !== true && <div className="sub small">云端未连接，纸笔留底看不了</div>}
             {online === true && shots === null && <div className="sub small">读不到留底（接口没通）。</div>}
             {shots && shots.length === 0 && (

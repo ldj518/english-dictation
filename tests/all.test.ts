@@ -837,7 +837,15 @@ t('句子判分：撇号必须保留（its ≠ it\'s）', (x: T) => {
 
 t('记忆通道：选择题答对推不到毕业线', (x: T) => {
   let cur = newState()
-  for (let i = 0; i < 20; i++) cur = gradeWord(cur, true, { channel: 'pick' })
+  // 跨天判 20 次：要验的是「认得档封顶 4、不能靠选择题毕业」，
+  // 不能用同一天连点 20 次——那现在会被 v10 的当日计分上限截断，
+  // 测的就变成上限本身了。
+  for (let i = 0; i < 20; i++) {
+    cur = gradeWord(cur, true, {
+      channel: 'pick',
+      now: Date.parse('2026-10-01T20:00:00+08:00') + i * 86400000,
+    })
+  }
   x.eq(cur.S, 4, 'S 封顶 4')
   x.ck(cur.master !== 2, '连答 20 次选择题也不毕业')
   x.eq(cur.streak, 0, '选择题不计连续答对')
@@ -869,6 +877,30 @@ t('记忆通道：句子关答错照样归 1（认得也不是免死金牌）', 
   x.eq(after.S, 1, '错就是错')
   x.eq(after.lapses, 1, '记一次失误')
   x.eq(after.streak, 0, '连续答对清零')
+})
+
+t('防刷分：同一天同一个词答对满 2 次后不再涨', (x: T) => {
+  // 线上实测 2026-10-31 晚上：13 分钟做 83 题、纸笔 8 词全判对、0 张照片。
+  // 答案在一轮里就全暴露了，所以他只要「做完 → 退出 → 再进来」，每一题都算当天首次，
+  // S 照常翻倍，间隔重复整个机制失效。这条钉住「重来刷不动」。
+  const d1 = Date.parse('2026-10-31T10:00:00+08:00')
+  let st = gradeWord(undefined, true, { channel: 'spell', now: d1 })
+  x.eq(st.S, 2, '当天第一次答对翻倍')
+  st = gradeWord(st, true, { channel: 'spell', now: d1 + 60_000 })
+  x.eq(st.S, 4, '当天第二次（错后改正 / 重来一次）照常翻倍')
+  const before = st.S
+  st = gradeWord(st, true, { channel: 'spell', now: d1 + 120_000 })
+  x.eq(st.S, before, '第三次起不再涨——退出重进做第二遍刷不动')
+  x.eq(st.dn, 2, '当日计分次数停在上限')
+  const next = gradeWord(st, true, { channel: 'spell', now: d1 + 86_400_000 })
+  x.ck(next.S > before, '第二天恢复计分')
+})
+
+t('防刷分：纸笔答对只按提示档算，不进连续答对', (x: T) => {
+  const now = Date.parse('2026-10-31T20:00:00+08:00')
+  const st = gradeWord(newState(), true, { channel: 'paper', now })
+  x.eq(st.S, 1.5, '纸笔自评不可信，从产出档降为提示档')
+  x.eq(st.streak, 0, '纸笔不计连续答对，靠自评判不了毕业')
 })
 
 t('记忆补救：答错后重做答对能涨上去，当天封顶 4', (x: T) => {

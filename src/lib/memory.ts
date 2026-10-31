@@ -37,12 +37,37 @@ export interface WordState {
   ok: number
   /** 累计作答次数 */
   n: number
+  /**
+   * 当日计分的最后一天（北京日）与当天已计分的次数（v10）。
+   *
+   * 为什么需要：`gradedRef` 的去重只在**同一轮**里有效，退出重进就清零。
+   * 于是「做完一轮把答案全看完 → 退出 → 再进来做一遍」每一题都算「当天首次」，
+   * S 照常翻倍，第二天就不来了。2026-10-31 晚上他用 13 分钟刷了 83 题，
+   * 纸笔段 8 个词全判对、一张照片都没有，就是这么过的。
+   */
+  d?: string
+  dn?: number
 }
 
 export const S_MAX = 60
 export const S_MASTER = 32
 export const MASTER_STREAK = 3
 export const LAPSES_NAIL = 4
+
+/**
+ * 同一天同一个词最多记几次分（v10）。
+ *
+ * 第 3 次起只进流水（answers 表，家长能看），**不再动记忆状态**。
+ *
+ * 为什么是 2 而不是 1：当天「答错 → 重做答对」是正常学习，实测他一天里
+ * feather / fisherman / fishing 都是错一两次再对。只认首答会把这种正常
+ * 改正也一起打死，当天学会的词永远停在 S=1。
+ *
+ * 为什么必须封顶：答案在一轮里就全部暴露了（答错即显示正确写法），
+ * 退出重进做第二遍等于照着答案抄。不封顶的话，一天刷 5 遍就能把
+ * 一个 S=1 的词推到毕业，间隔重复整个机制失效。
+ */
+export const DAY_GRADE_CAP = 2
 
 /** 新建一个词状态（首次答对） */
 export function newState(now = Date.now()): WordState {
@@ -112,10 +137,27 @@ function capS_(cur: WordState, prevS: number, capS?: number) {
  */
 export function gradeWord(prev: WordState | undefined, correct: boolean, opts: GradeOpts = {}): WordState {
   const now = opts.now ?? Date.now()
+  const today = bjDayKey(now)
+
+  /*
+   * 当日计分封顶：同一天同一个词答对满 2 次之后，原样返回，S / due / lapses 全不动。
+   * 流水（answers 表）照写，家长端能看到他做了多少遍，只是不再算进记忆强度。
+   *
+   * 两条豁免：
+   *  · 答错不占名额 —— 答错本来就把 S 归 1，限制它没有收益，反而会把
+   *    「错一次 → 改对」这条正常路径一起堵死。
+   *  · 带 capS 的补救不占名额 —— 那是同一场里「答错后重做」，本来就封顶 4，
+   *    刷不出东西。真正要挡的是「退出重进、整轮重来」，那走的是无 capS 的首次判定。
+   */
+  const dayN = prev && prev.d === today ? (prev.dn || 0) : 0
+  if (prev && correct && opts.capS == null && dayN >= DAY_GRADE_CAP) return prev
+
   const cur = prev ? { ...prev } : newState(now)
   const prevS = prev?.S ?? 0
   cur.at = now
   cur.n += 1
+  cur.d = today
+  cur.dn = dayN + 1
 
   if (!correct) {
     cur.S = 1
@@ -144,7 +186,14 @@ export function gradeWord(prev: WordState | undefined, correct: boolean, opts: G
     return cur
   }
 
-  const soft = !!opts.hinted || !!opts.fast
+  /*
+   * v10：纸笔从「产出档」降为「提示档」。
+   *
+   * 纸笔是孩子自己判的：能跳过拍照、答案就摆在屏幕上。给翻倍等于给最不可信
+   * 的数据最高的权重。改成 ×1.5 且不进 streak —— 仍然承认「他动笔了」，
+   * 但不让他靠自评把词推到毕业。想拿翻倍只有一条路：拼写关卡里真写出来。
+   */
+  const soft = !!opts.hinted || !!opts.fast || opts.channel === 'paper'
   const next = soft ? cur.S * 1.5 : cur.S * 2
   cur.S = Math.min(S_MAX, Math.max(1, Math.round(next * 10) / 10))
   // 当天封顶要落在 master 判定之前，否则会先判成「已掌握」再被压下来

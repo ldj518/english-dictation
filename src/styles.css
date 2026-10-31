@@ -639,6 +639,15 @@ button.fg:active{transform:scale(.96)}
   font-size:18px;display:flex;align-items:center;justify-content:center}
 .v4paperbtn{align-self:flex-start;font-size:13px;font-weight:600;color:var(--blue);
   padding:8px 12px;border-radius:10px;background:var(--blue-soft)}
+.v4paperwarn{margin-top:8px;padding:8px 12px;border-radius:10px;font-size:13px;
+  line-height:1.5;color:var(--bad);background:var(--bad-soft)}
+/* 家长端诚信指标（v10）：重做率 / 看答案 / 纸笔凭据 */
+.v4honest{display:flex;flex-direction:column;gap:6px;margin:2px 0 12px;
+  padding:10px 12px;border-radius:12px;background:var(--bg);border:1px solid var(--line)}
+.v4honestrow{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;
+  font-size:13px;color:var(--sub);line-height:1.6}
+.v4honestday{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
+.v4honestwarn{color:var(--bad);font-weight:700}
 .v4paperans{margin-top:2px;padding:10px 12px;background:var(--card);
   border:1px dashed var(--line);border-radius:10px}
 .v4paperans .sub{line-height:1.9}

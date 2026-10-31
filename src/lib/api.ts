@@ -169,6 +169,34 @@ export async function fetchSessionDetail(id: string): Promise<SessionDetail | nu
   return req<SessionDetail>(`/session?id=${encodeURIComponent(id)}`)
 }
 
+/* ── 诚信指标（v10）────────────────────────────── */
+
+export interface HonestRow {
+  dayKey: string
+  /** 当天总题数 */
+  total: number
+  /** 不重复词数 */
+  uniq: number
+  /** 重做的题数（总题数 - 不重复词数） */
+  redoN: number
+  /** 重做率 0-100 */
+  redoRate: number
+  /** 看答案的题数 */
+  peekN: number
+  rightN: number
+  /** 纸笔留底条数 */
+  shots: number
+  /** 其中没照片的条数 */
+  shotsNoPhoto: number
+}
+
+/** 某天的「有没有刷第二遍 / 纸笔有没有照片」（失败返回 null） */
+export async function fetchHonest(studentId: string, day: string): Promise<HonestRow | null> {
+  return req<HonestRow>(
+    `/day?studentId=${encodeURIComponent(studentId)}&honest=${encodeURIComponent(day)}`,
+  )
+}
+
 export interface OverviewResp {
   today: string
   weekStart: string

@@ -100,7 +100,9 @@ export interface StudyConfig {
  * 爬坡（18→24→30）一并关掉——基线本来就该是他做到的 13 分钟，不是三周后爬到 30。
  */
 export const DEFAULT_CFG: StudyConfig = {
-  cfgRev: 3,
+  // v4：settleThreshold 45→80。旧 cfgRev=3 的云端快照会被 migrateStudyCfg 丢掉，
+  // 否则家长后台里存着的 45 会把新默认顶回来
+  cfgRev: 4,
   minMinWork: 13,
   minMinWeekend: 30,
   maxMinWork: 30,
@@ -109,7 +111,11 @@ export const DEFAULT_CFG: StudyConfig = {
   // 清账期每天 16 词：教学段现在固定占 4 个学校词（约 3 分钟），
   // 从清账额度里扣掉，预计时长才不会从 15 分钟涨到 18 分钟。
   settlePerDay: 16,
-  settleThreshold: 45,
+  // 45 → 80（2026-10-31）。45 这个数是在「每词一天只碰一遍」的前提下定的：
+  // 池子超过 45 说明清不动。但那个前提本身是错的——S 卡在 1 是因为答错后再答对
+  // 不记账，不是因为词多。记账修好之后，80 以内正常档也清得动，
+  // 阈值压太低只会让清账档一年到头挂着，周末档和周测永远排不上。
+  settleThreshold: 80,
   fastMs: 1500,
   idleGapMs: 60000,
   fillMax: 40,
@@ -232,9 +238,25 @@ export function newAllowOf(forgetRate: number, cfg: StudyConfig, hasNew: boolean
  */
 export function tierOf(gapDays: number, dueN: number, cfg: StudyConfig, dayKey: string): Tier {
   if (gapDays >= 10) return 'restart'
-  if (dueN > cfg.settleThreshold) return 'settle'
+  /*
+   * 积压到阈值两倍（默认 160）就压过一切，包括断档恢复和周末。
+   * 这个量级已经不是「有点多」，再不集中清就永远追不上。
+   */
+  if (dueN > cfg.settleThreshold * 2) return 'settle'
+  // 断了 3 天先恢复：新词冻结、只复习。这一步排在清账之前，
+  // 因为断档回来第一天塞满到期词只会让人第二天不打开（见「时间死锁」那条教训）。
   if (gapDays >= 3) return 'recover'
+  /*
+   * 周末档排到普通清账之前（2026-10-31）。
+   *
+   * 原来清账判定在周末之前，而 p1 的到期池常年在 100 以上，
+   * 结果是周六周日连着走清账模板：周测、拼句、纸笔这三段整个周末都排不上。
+   * 他那两天才有整块时间，恰恰是最该做周测和拼句的时候。
+   *
+   * 周末不是不清账——周末模板里本身就有「到期复习」段，只是词数少。
+   */
   if (bjIsWeekend(dayKey)) return bjDow(dayKey) === 0 ? 'sun' : 'sat'
+  if (dueN > cfg.settleThreshold) return 'settle'
   return 'normal'
 }
 
@@ -267,6 +289,21 @@ const SEG_SEC: Record<SegKind, number> = {
 function seg(k: SegKind, label: string, words: number, q: number): PlanSeg {
   const min = Math.max(0.5, Math.round(((q * SEG_SEC[k]) / 60) * 10) / 10)
   return { k, label, words, q, min }
+}
+
+/**
+ * 到期复习段该排几个词。
+ *
+ * 题数由时长定，词数压到题数的一半（最少 6 个）——平均每词 2 遍。
+ * 2026-10-31 之前 words === q，一个词一天只碰一遍：首遍答错就停 S=1，
+ * 第二天照样到期，到期池从 56 涨到 108，清账档天天触发。
+ * 多复现一遍不是加量（题数没变），是把同样的时间用在同一个词上。
+ */
+function reviewWordsOf(q: number): number {
+  // 到期池空了（当天已经清完）就别再占位：留 6 个词 + 0 题会让题库
+  // 按「词数」出满 6 道，计划的时长估算和实际题数对不上
+  if (q <= 0) return 0
+  return Math.max(6, Math.ceil(q / 2))
 }
 
 /**
@@ -340,7 +377,9 @@ export function buildPlan(inp: PlanInput): DayPlan {
   } else if (tier === 'settle' || tier === 'recover') {
     // 只清到期。清账要清得多，恢复只清一半
     const half = Math.max(6, Math.floor(dueToday / 2))
-    segs.push(seg('review', '到期复习', dueToday, dueToday))
+    // 词数减半、题数不变：同样时间，每个词多做一遍（见 qbank 的 pushGraded）。
+    // 到期池清得慢一点没关系——S 涨上去之后这些词本来就不用天天来。
+    segs.push(seg('review', '到期复习', reviewWordsOf(dueToday), dueToday))
     if (inp.nailN > 0) segs.push(seg('drill', `钉子词 ${Math.min(5, inp.nailN)} 个`, Math.min(5, inp.nailN), Math.min(5, inp.nailN) * 2))
     segs.push(seg('choice', '听音选义', half, half))
     segs.push(seg('paper', '纸笔 2 词', 2, 2))
@@ -349,7 +388,8 @@ export function buildPlan(inp: PlanInput): DayPlan {
   } else if (tier === 'sun') {
     // 周日：周测 + 讲卷
     segs.push(seg('test', '周测 30 题', 30, 30))
-    segs.push(seg('review', '到期复习', Math.max(8, Math.floor(dueToday * 0.5)), Math.max(8, Math.floor(dueToday * 0.5))))
+    const sunRv = Math.max(8, Math.floor(dueToday * 0.5))
+    segs.push(seg('review', '到期复习', reviewWordsOf(sunRv), sunRv))
     if (inp.nailN > 0) segs.push(seg('drill', `钉子词 ${Math.min(5, inp.nailN)} 个`, Math.min(5, inp.nailN), Math.min(5, inp.nailN) * 2))
     segs.push(seg('paper', '纸笔 6 词', 6, 6))
     segs.push(seg('mean', '读懂 4 句', 4, 4))
@@ -358,7 +398,7 @@ export function buildPlan(inp: PlanInput): DayPlan {
   } else if (tier === 'sat') {
     // 周六：清账 + 书写
     const n = Math.min(dueToday, 28)
-    segs.push(seg('review', '到期复习', n, n))
+    segs.push(seg('review', '到期复习', reviewWordsOf(n), n))
     if (inp.nailN > 0) segs.push(seg('drill', `钉子词 ${Math.min(5, inp.nailN)} 个`, Math.min(5, inp.nailN), Math.min(5, inp.nailN) * 2))
     segs.push(seg('paper', '纸笔 8 词', 8, 8))
     segs.push(seg('mean', '读懂 4 句', 4, 4))
@@ -367,7 +407,7 @@ export function buildPlan(inp: PlanInput): DayPlan {
   } else {
     // 正常工作日：先认词，再读整句，最后拼句。
     // 顺序不能反：句意选择会显示整句英文，排在拼写前面就等于把答案给出去。
-    segs.push(seg('review', '到期复习', dueToday, dueToday))
+    segs.push(seg('review', '到期复习', reviewWordsOf(dueToday), dueToday))
     segs.push(seg('choice', '听音选义', Math.max(5, Math.min(dueToday, 10)), Math.max(5, Math.min(dueToday, 10))))
     // 段名写「巩固」不写「拼写」：这一段按词的 S 分流，
     // S 低的词出的是听音选义，写「拼写」就和实际题型对不上
@@ -385,7 +425,7 @@ export function buildPlan(inp: PlanInput): DayPlan {
   if (gap > 1 && remainingDue >= 4) {
     const byDue = Math.min(remainingDue, cfg.fillMax, Math.round((gap * 60) / SEG_SEC.review))
     if (byDue >= 3) {
-      segs.push(seg('review', `继续清到期 +${byDue} 词`, byDue, byDue))
+      segs.push(seg('review', `继续清到期 +${byDue} 题`, reviewWordsOf(byDue), byDue))
       dueToday += byDue
       estMin += Math.round(((byDue * SEG_SEC.review) / 60) * 10) / 10
       gap = minMin - estMin - 1

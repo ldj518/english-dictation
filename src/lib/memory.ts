@@ -82,6 +82,28 @@ export interface GradeOpts {
   channel?: Channel
   /** 覆写当前时间（单测用） */
   now?: number
+  /**
+   * 当天封顶：同一天做错后反复重做时，S 不许超过这个值（防反复点同一题刷强度）。
+   *
+   * 只压上限、不压下限——一个 S=10 的词今天重做一次答对，不能被压回 4。
+   * 不传 = 不封顶（首次判定走正常翻倍）。
+   */
+  capS?: number
+}
+
+/**
+ * 同一天「做错 → 重做答对」能涨到的最高强度。
+ *
+ * 为什么是 4：S=4 正好是 RECOGNIZE_CAP，也是「已掌握」的门槛。
+ * 当天补救最多把他推到「明天不用再来」，再往上是明天以后的事——
+ * 否则一个词当天连点五次确定就能从 1 刷到 32，毕业变得毫无意义。
+ */
+export const RETRY_CAP = 4
+
+/** 把 S 限制在 [原值, capS] 之间；capS 缺省时不动 */
+function capS_(cur: WordState, prevS: number, capS?: number) {
+  if (capS == null) return
+  cur.S = Math.max(prevS, Math.min(cur.S, Math.max(1, capS)))
 }
 
 /**
@@ -91,6 +113,7 @@ export interface GradeOpts {
 export function gradeWord(prev: WordState | undefined, correct: boolean, opts: GradeOpts = {}): WordState {
   const now = opts.now ?? Date.now()
   const cur = prev ? { ...prev } : newState(now)
+  const prevS = prev?.S ?? 0
   cur.at = now
   cur.n += 1
 
@@ -116,6 +139,7 @@ export function gradeWord(prev: WordState | undefined, correct: boolean, opts: G
     //  - streak 也不递增，认得不能算独立答对，否则靠选择题就能毕业
     //  - master 跟着 S 走，但只往上抬（S≥4 算已掌握），不会被选择题抬到毕业
     if (cur.S >= 4 && cur.master < 1) cur.master = 1
+    capS_(cur, prevS, opts.capS)
     cur.due = bjAddDays(bjDayKey(now), Math.max(1, Math.round(cur.S)))
     return cur
   }
@@ -123,14 +147,15 @@ export function gradeWord(prev: WordState | undefined, correct: boolean, opts: G
   const soft = !!opts.hinted || !!opts.fast
   const next = soft ? cur.S * 1.5 : cur.S * 2
   cur.S = Math.min(S_MAX, Math.max(1, Math.round(next * 10) / 10))
+  // 当天封顶要落在 master 判定之前，否则会先判成「已掌握」再被压下来
+  capS_(cur, prevS, opts.capS)
 
   if (!soft) cur.streak += 1
   else cur.streak = 0
 
   // 毕业判定：强度够了 + 连续独立答对 3 次
   if (cur.S >= S_MASTER && cur.streak >= MASTER_STREAK) cur.master = 2
-  else if (cur.S >= 4) cur.master = 1
-  else cur.master = 0
+  else if (cur.S >= 4 && cur.master < 1) cur.master = 1
 
   cur.due = bjAddDays(bjDayKey(now), Math.max(1, Math.round(cur.S)))
   return cur

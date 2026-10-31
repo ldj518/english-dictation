@@ -13,6 +13,23 @@ import { type Env, ok, fail, preflight } from './_utils'
 
 const ID_RE = /^[a-zA-Z0-9_-]{1,32}$/
 
+/** 快照里一个词的状态（只关心落库要用的字段） */
+interface WordRow {
+  S?: number
+  due?: string
+  lapses?: number
+  streak?: number
+  master?: number
+  ok?: number
+  n?: number
+  at?: number
+}
+
+/** 北京日 yyyy-mm-dd（UTC+8，不用考虑夏令时） */
+function bjDay(ts: number): string {
+  return new Date(ts + 8 * 3600_000).toISOString().slice(0, 10)
+}
+
 async function ensureTable(env: Env) {
   await env.DB.prepare(
     `CREATE TABLE IF NOT EXISTS progress_snapshots (
@@ -83,6 +100,48 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       `INSERT INTO progress_snapshots (student_id, data, updated_at) VALUES (?,?,?)
        ON CONFLICT(student_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`
     ).bind(sid, json, Date.now()).run()
+
+    /*
+     * 顺带把「今天变动过的词」落到 word_state。
+     *
+     * /api/day 只在**结算**时推词状态，而且改之前只推本场碰过的词。
+     * 孩子一天分三场做、第二场没点结算就退出，那一场的词就只活在
+     * progress_snapshots 的 JSON 里，家长后台（读 word_state 表）查不到——
+     * 2026-10-31 的 duckling / go away / swan 就是这么丢的。
+     *
+     * 快照本来就每 15 秒推一次全量 JSON，顺手把今天动过的词写一遍，
+     * 成本是几十条 upsert（D1 免费额度远够）。只写「at 是今天」的词，
+     * 避免每次快照把 300 多个历史词全刷一遍。
+     */
+    const ws = (body.data as { wordState?: Record<string, WordRow> }).wordState
+    if (ws) {
+      const today = bjDay(Date.now())
+      const rows = Object.entries(ws)
+        .filter(([, v]) => v && v.due && Number(v.at) > 0 && bjDay(Number(v.at)) === today)
+        .slice(0, 120)
+      for (let i = 0; i < rows.length; i += 90) {
+        const stmts = rows.slice(i, i + 90).map(([word, v]) =>
+          env.DB.prepare(
+            `INSERT INTO word_state
+               (student_id, word, s, due_day, lapses, streak, master, ok_n, all_n, updated_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?)
+             ON CONFLICT(student_id, word) DO UPDATE SET
+               s = excluded.s, due_day = excluded.due_day, lapses = excluded.lapses,
+               streak = excluded.streak, master = excluded.master,
+               ok_n = excluded.ok_n, all_n = excluded.all_n,
+               updated_at = MAX(word_state.updated_at, excluded.updated_at)`
+          ).bind(
+            sid, word,
+            Number.isFinite(v.S) ? Number(v.S) : 1, v.due,
+            Math.max(0, v.lapses || 0), Math.max(0, v.streak || 0),
+            Math.max(0, Math.min(2, v.master || 0)),
+            Math.max(0, v.ok || 0), Math.max(0, v.n || 0), Number(v.at) || Date.now()
+          )
+        )
+        if (stmts.length) await env.DB.batch(stmts)
+      }
+    }
+
     return ok({ studentId: sid })
   } catch (e) {
     return fail('保存失败: ' + (e as Error).message, 500)

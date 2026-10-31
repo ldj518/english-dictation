@@ -138,7 +138,12 @@ export interface ResumeState {
   qi: number
   recs: unknown[]
   /** 已判过分的词 → 通道（Map 存不进 JSON，转数组） */
-  graded: [string, 'recog' | 'prod'][]
+  /**
+   * 词 → 当日判定记录。
+   * 老存档里是 `[词, 'recog' | 'prod']`，新版本是 `[词, GradMark]`，
+   * 所以这里收 unknown，读的时候由 Today 页的 normGraded 归一。
+   */
+  graded: [string, unknown][]
   sid: string
   /**
    * 当日计划和整份题库，原样存。
@@ -151,6 +156,16 @@ export interface ResumeState {
   plan: unknown
   bank: unknown
   at: number
+  /**
+   * 本场已累计的有效/空闲秒数。
+   *
+   * 不存这个，计时器就活不过一次刷新：微信 X5 中途重载、孩子误触返回、
+   * 切出去再切回来，组件重挂载 → EffTimer 从 0 重建，
+   * 结果实测「做了 39 分钟，库里只记 76 秒」，战报据此判「今天不算完成」。
+   * 答题记录能续，时间也必须能续。
+   */
+  effSec?: number
+  idleSec?: number
 }
 
 const resumeKey = (profileId: string) => `eng-dict-resume:${profileId}`

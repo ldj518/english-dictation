@@ -357,15 +357,39 @@ export function buildQBank(opts: BuildOpts): QBank {
      * S 永远归 1；全出选义又一道不写，到了卷面还是提笔忘字。三分之一是他
      * 「能拼对的刚好占三分之一」这个实账倒推的。
      */
-    const pushGraded = (items: WordItem[], tag: string) => {
+    /**
+     * 按记忆强度分流，并按需轮转重复。
+     *
+     * `totalQ` 大于词数时，同一批词会再出几轮（`q` 由排课段给，见 plan.ts）。
+     * 这是「清一次不白清」的关键：原来 words === q，一个词一天只碰一遍，
+     * 首遍答错就停在 S=1，第二天照常到期——清 30 天还是那 100 多个词。
+     *
+     * 两条约束：
+     *  1. 题型在第一次分配时就定死，后面几轮不换。选义题的四个选项里就摆着
+     *     拼写答案，同一批词里先选义再拼写等于直接送分（防泄题约束不能破）。
+     *  2. 每轮重新洗牌。顺序固定的话，第 4 题就是第 1 题，孩子靠位置就能选。
+     */
+    const pushGraded = (items: WordItem[], tag: string, totalQ?: number) => {
+      if (!items.length) return
       const slots = Math.max(3, Math.ceil(items.length / 3))
       const spellSet = new Set(
         items.filter(canSpell).sort((a, b) => (b.S || 0) - (a.S || 0)).slice(0, slots).map(w => w.word)
       )
-      items.forEach((w, i) => {
+      const nq = Math.max(items.length, Math.round(totalQ || items.length))
+      const rounds = Math.ceil(nq / items.length)
+      const order: number[] = []
+      for (let r = 0; r < rounds; r++) {
+        order.push(...seededShuffle(items.map((_, i) => i), `${seedBase}|rv|${si}|${r}`))
+      }
+      for (let k = 0; k < nq; k++) {
+        const idx = order[k]
+        if (idx == null) break
+        const w = items[idx]
+        if (!w) break
         if (spellSet.has(w.word)) pushSpell(w)
-        else pushPickOf(w, i, tag)
-      })
+        // i 参与选项 seed：同一词第二轮要换一组干扰项顺序，否则「选第 2 个」就能过
+        else pushPickOf(w, idx + k * 7, tag)
+      }
     }
 
     switch (s.k) {
@@ -404,8 +428,17 @@ export function buildQBank(opts: BuildOpts): QBank {
          * 那一批的 S 天生是 0，按分级走的话一节新课一个词都拼不出来。
          * 段太短（≤4 题）也全拼，否则孩子一整顿都碰不到拼写。
          */
-        if (s.k === 'recall' || reuse || items.length <= 4) items.forEach(pushSpell)
-        else pushGraded(items, 'rv')
+        if (s.k === 'recall' || reuse || items.length <= 4) {
+          // 全拼的段也要轮转：q 比词数多时，同一个词多写几遍
+          const nq = Math.max(items.length, Math.round(s.q || items.length))
+          for (let k = 0; k < nq; k++) {
+            const w = items[k % items.length]
+            if (!w) break
+            pushSpell(w)
+          }
+        } else {
+          pushGraded(items, 'rv', s.q)
+        }
         break
       }
       case 'choice':

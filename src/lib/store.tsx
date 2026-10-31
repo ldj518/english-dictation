@@ -75,7 +75,7 @@ interface Ctx {
   /* ── v4：词级记忆调度（Today 页面专用）────────────────── */
 
   /** 判一个词：写 wordState（S/lapses/streak/master），答错同时记进错词本 */
-  gradeOne: (word: string, correct: boolean, opts?: { hinted?: boolean; fast?: boolean; channel?: Channel }) => void
+  gradeOne: (word: string, correct: boolean, opts?: { hinted?: boolean; fast?: boolean; channel?: Channel; capS?: number }) => void
   /** 保存当日会话账本（战报/后台/续做都读它） */
   saveDay: (log: DayLog) => void
   /** 记一次测验（v5）：本地 append + 上报 test_runs */
@@ -471,7 +471,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
    * 答错时同步进错词本，保证老页面（错词本/复习）还能看到——双写期不丢功能。
    */
   const gradeOne = useCallback((word: string, correct: boolean,
-    opts?: { hinted?: boolean; fast?: boolean; channel?: Channel }) => {
+    opts?: { hinted?: boolean; fast?: boolean; channel?: Channel; capS?: number }) => {
     // 看答案的题：S 归 1，不进通道判定——它本来就不算一次作答
     setProgress(p => {
       const cur = p.wordState?.[word]

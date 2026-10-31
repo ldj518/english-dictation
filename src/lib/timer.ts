@@ -89,14 +89,17 @@ export class EffTimer {
 
   /** 当前快照（不改变状态，可随时读来渲染） */
   snap(now = Date.now()): TimerSnap {
-    const dt = Math.max(0, now - this.lastAt)
+    // 挂起期间（切后台/锁屏）这段墙钟一秒都不该算有效时间：
+    // 页面在后台照样每秒刷新，不拦就等于「放着不管，时间自己涨」，
+    // 而这个计时器的第一要求恰恰是「打开放着不管，30 分钟永远到不了」。
+    const dt = this.paused ? 0 : Math.max(0, now - this.lastAt)
     const eff = this.effMs + Math.min(dt, this.idleGapMs)
     return {
       effSec: Math.round(eff / 1000),
       idleSec: Math.round((this.idleMs + Math.max(0, dt - this.idleGapMs)) / 1000),
       wallSec: Math.round((now - this.startAt) / 1000),
       taps: this.taps,
-      sinceLastTap: Math.round(dt / 1000),
+      sinceLastTap: this.paused ? 0 : Math.round(dt / 1000),
     }
   }
 

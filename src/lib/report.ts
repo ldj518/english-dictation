@@ -50,9 +50,25 @@ export interface ReportData {
   note: string
 }
 
+/** 本场实时数据。结算那一刻 progRef 里还是上一场的快照，必须由调用方直接传进来 */
+export interface LiveStats {
+  effSec?: number
+  idleSec?: number
+  done?: boolean
+  mustDone?: number
+  mustTotal?: number
+}
+
 /** 从今天的会话记录拼出六块 */
-export function buildReport(p: Progress, plan: DayPlan, recs: ReportRec[], dayKey: string): ReportData {
-  const log = p.dayLog?.[dayKey]
+export function buildReport(
+  p: Progress, plan: DayPlan, recs: ReportRec[], dayKey: string, live?: LiveStats,
+): ReportData {
+  const saved = p.dayLog?.[dayKey]
+  // 本场数据优先。以前只读 p.dayLog，而结算时那次 saveDay 还没落到 progRef，
+  // 结果战报里的有效时长永远是上一场的（实测库里 76 秒、战报写 61 秒）。
+  const log = (live
+    ? { ...(saved || {}), ...live }
+    : saved) as typeof saved
   const noPeek = recs.filter(r => !r.peek)
   const right = noPeek.filter(r => r.correct).length
   const score = noPeek.length ? Math.round((right / noPeek.length) * 100) : 0
@@ -61,13 +77,30 @@ export function buildReport(p: Progress, plan: DayPlan, recs: ReportRec[], dayKe
   const newRecs = recs.filter(r => ['learn', 'recall'].includes(segKind(r.seg)))
   const dueRecs = recs.filter(r => ['review', 'choice', 'spell', 'test'].includes(segKind(r.seg)))
 
-  const newWords = newRecs.map(r => ({
-    word: r.word,
-    cn: r.cn || '',
-    state: (r.peek ? 'peek' : r.correct ? 'ok' : 'bad') as 'ok' | 'bad' | 'peek',
-  }))
+  /**
+   * 同一个词会在不同段各出一次（新课认识一遍、回忆再写一遍），
+   * 直接 map 会列成「search for× search for× search for√」。
+   * 按词去重，状态取最差的那次——报喜不报忧的统计没有意义。
+   */
+  const stRank: Record<string, number> = { bad: 0, peek: 1, ok: 2 }
+  const newMap = new Map<string, { word: string; cn: string; state: 'ok' | 'bad' | 'peek' }>()
+  for (const r of newRecs) {
+    const state = (r.peek ? 'peek' : r.correct ? 'ok' : 'bad') as 'ok' | 'bad' | 'peek'
+    const old = newMap.get(r.word)
+    if (!old) newMap.set(r.word, { word: r.word, cn: r.cn || '', state })
+    else if (stRank[state] < stRank[old.state]) old.state = state
+  }
+  const newWords = Array.from(newMap.values())
 
-  const dueList = dueRecs.map(r => ({ word: r.word, cn: r.cn || '', ok: !!r.correct && !r.peek }))
+  // 到期复习同样按词去重：答错过就算这次没通过，同一天做对了也翻不回来
+  const dueMap = new Map<string, { word: string; cn: string; ok: boolean }>()
+  for (const r of dueRecs) {
+    const ok = !!r.correct && !r.peek
+    const old = dueMap.get(r.word)
+    if (!old) dueMap.set(r.word, { word: r.word, cn: r.cn || '', ok })
+    else if (!ok) old.ok = false
+  }
+  const dueList = Array.from(dueMap.values())
   const dueOk = dueList.filter(x => x.ok).length
 
   const h = queueHealth(p, dayKey)
@@ -89,8 +122,13 @@ export function buildReport(p: Progress, plan: DayPlan, recs: ReportRec[], dayKe
   if (fastN > 0) parts.push(`速答 ${fastN} 题（这 ${fastN} 个词只按 1.5 倍涨，没算真会）`)
   if (dueList.length && dueOk < dueList.length) parts.push(`到期词错了 ${dueList.length - dueOk} 个，已回到明天`)
   if (newWords.some(w => w.state === 'bad')) parts.push(`新词 ${newWords.filter(w => w.state === 'bad').length} 个没拼出来`)
-  if (log && log.effSec < plan.minMin * 60) {
-    parts.push(`有效时间差 ${Math.ceil((plan.minMin * 60 - log.effSec) / 60)} 分钟，今天不算完成`)
+  // 完成判定只认 dayLog.done（必做做完 + 看答案不超 40%），不再看有效时长。
+  // 之前这里拿「有效时间够不够 minMin」判完成，跟 gateCheck 拆除时间闸门的方向
+  // 正好相反：库里记 done=1，战报却写「今天不算完成」，家长和孩子看到两套结论。
+  if (log && !log.done) {
+    const needQ = Math.max(0, (log.mustTotal || 0) - (log.mustDone || 0))
+    if (needQ > 0) parts.push(`还差 ${needQ} 题必做，今天不算完成`)
+    else parts.push('看答案的题太多，今天不算完成')
   }
   const note = parts.length ? parts.join('；') + '。' : '今天的题都按第一次作答记，没有重做加权。'
 

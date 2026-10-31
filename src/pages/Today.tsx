@@ -26,7 +26,7 @@ import { WORDS } from '../lib/data'
 import { wordFileMap, playWordText } from '../lib/data'
 import { bjDayKey, bjDiffDays, fmtSec, fmtSecCn } from '../lib/bj'
 import { buildPlan, gateCheck, mergeCfg, mustTotalOf, settleDaysLeft, perItemSecOf, rampWeekOf, capHit, gapDaysOf, rotateByUnit, rotateUnitOf, recentSentsOf, type DayPlan } from '../lib/plan'
-import { queueHealth, dueWordList, type Channel } from '../lib/memory'
+import { queueHealth, dueWordList, RETRY_CAP, type Channel } from '../lib/memory'
 import { buildReport, reportText, reportImage } from '../lib/report'
 import { reportOut } from '../lib/api'
 import {
@@ -60,6 +60,53 @@ interface Rec {
 }
 
 type Phase = 'loading' | 'start' | 'run' | 'wrap'
+
+/**
+ * 一个词当天的判定记录。
+ *
+ * 原来只存一个档位字符串，规则是「同词同通道当天只判一次」——
+ * 结果是最致命的那种浪费：第一遍答错就把这个词钉死在 S=1，
+ * 后面写 3 遍、8 遍全对，系统一次都不记，明天照常到期。
+ * 实测 2026-10-31：search for 做了 8 遍（`00000001`）、最后写对了，
+ * S 仍然是 1；duckling 写 4 遍对了，连词状态都没落库。
+ *
+ * 现在补一个「补救额度」：首次判定之后，只要答对就还能再判，最多 RETRY_MAX 次，
+ * 每次按 ×1.5 算（算「提示后答对」，不涨 streak、不可能靠重做毕业），
+ * 并且当天 S 封顶 RETRY_CAP——写对一遍就该明天不用再来，而不是当天刷到毕业。
+ */
+interface GradMark {
+  /** 首次判定走的档位 */
+  first: 'recog' | 'prod'
+  /** 首次判定是不是答错了。只有答错过的词才需要补救——
+   *  首答就对的词当天本来就已经记上了，再来一遍不能重复计。 */
+  bad: boolean
+  /** 当天已用掉的补救次数 */
+  retry: number
+}
+
+/** 一天里最多再补判几次（防反复点同一题刷强度） */
+const RETRY_MAX = 3
+
+/** 断点存档里的 graded 兼容两种格式：老版本是 [词, 'recog'|'prod']，新版本是 [词, GradMark] */
+function normGraded(raw: Iterable<[string, unknown]>): Map<string, GradMark> {
+  const m = new Map<string, GradMark>()
+  for (const [w, v] of raw) {
+    if (!w) continue
+    if (typeof v === 'string') {
+      // 老存档没有 bad 字段。首判档位是产出档就当它错过——宁可多给一次补救，
+      // 也不要让那半天写的 8 遍白费。
+      m.set(w, { first: v === 'prod' ? 'prod' : 'recog', bad: v === 'prod', retry: 0 })
+    } else if (v && typeof v === 'object') {
+      const o = v as Partial<GradMark>
+      m.set(w, {
+        first: o.first === 'prod' ? 'prod' : 'recog',
+        bad: !!o.bad,
+        retry: Math.max(0, Math.min(RETRY_MAX, o.retry || 0)),
+      })
+    }
+  }
+  return m
+}
 
 export default function Today() {
   const nav = useNavigate()
@@ -97,14 +144,18 @@ export default function Today() {
   const timer = useRef<EffTimer | null>(null)
   const qStart = useRef<number>(Date.now())
   const [tick, setTick] = useState(0)
-  // 词 → 当日最高判定档（'recog' 认得 / 'prod' 产出）。产出判过就不再被选择题覆盖
-  const gradedRef = useRef<Map<string, 'recog' | 'prod'>>(new Map())
+  // 词 → 当日判定记录。首次判定定档（recog 认得 / prod 产出），
+  // 之后的「错→重做答对」走补救额度（见 onAnswer 里的注释）
+  const gradedRef = useRef<Map<string, GradMark>>(new Map())
   // v6：本场会话 id（逐题落库与结算共用）+ 当前题号镜像（grade 里读不到最新 state）
   const sidRef = useRef<string>(newSessionId())
   const qiRef = useRef(0)
   const audioRef = useRef<Map<string, string>>(new Map())
   /** 今天是否已经写过 dayLog（同一天只写一次；断点续做后要重置，否则完整记录写不进去） */
   const savedRef = useRef<string>('')
+  /** 本场结算时落下的账本。结算页的「存长图/复制文字」要用它，
+   *  不能重新读 progress——那时 saveDay 还没走完一轮渲染，读到的是上一场的数 */
+  const wrapLogRef = useRef<DayLog | null>(null)
 
   /* ── 构建今日会话 ──────────────────────────────────── */
 
@@ -241,7 +292,7 @@ export default function Today() {
     qiRef.current = resume.qi
     setQi(resume.qi)
     setRecs(resume.recs as Rec[])
-    gradedRef.current = new Map(resume.graded)
+    gradedRef.current = normGraded(resume.graded as [string, unknown][])
     // 已经答到第 qi 题，说明前面这些都判过了，不能再判一次
     gradedQRef.current = new Set(bank.qs.slice(0, resume.qi).map(x => x.id))
     sidRef.current = resume.sid
@@ -267,10 +318,14 @@ export default function Today() {
   const startTimerOnce = useCallback(() => {
     if (timer.current) return
     const prev = progRef.current.dayLog?.[day]
+    // 断点存档里的时间优先：中途刷新时 dayLog 还没写（只有走到结算才写），
+    // 光看 dayLog 会把这一场的时间整段丢掉（实测 39 分钟记成 76 秒）。
+    const rs = loadResume(profile.id, day)
     timer.current = new EffTimer(cfg.idleGapMs, Date.now(), {
-      effSec: prev?.effSec || 0, idleSec: prev?.idleSec || 0,
+      effSec: Math.max(prev?.effSec || 0, rs?.effSec || 0),
+      idleSec: Math.max(prev?.idleSec || 0, rs?.idleSec || 0),
     })
-  }, [cfg.idleGapMs, day])
+  }, [cfg.idleGapMs, day, profile.id])
 
   /**
    * 边答边存。每答一题存一次——题目最多几十道，localStorage 写得动，
@@ -283,13 +338,18 @@ export default function Today() {
       day, qi, recs, plan, bank,
       graded: Array.from(gradedRef.current.entries()),
       sid: sidRef.current, at: Date.now(),
+      // 时间跟着断点一起存：刷新后 EffTimer 要接着这个数往下累
+      effSec: timer.current?.snap().effSec || 0,
+      idleSec: timer.current?.snap().idleSec || 0,
     })
   }, [phase, qi, recs, bank, plan, day, profile.id])
 
   /* ── 计时器：启动 + 每秒刷新 + 切后台暂停 ── */
   useEffect(() => {
     if (phase !== 'run') return
-    if (!timer.current) timer.current = new EffTimer(cfg.idleGapMs)
+    // 统一走 startTimerOnce：它带当天累计值。以前这里直接 new 一个空计时器，
+    // 定时器一重建（刷新/重挂载）时间就从 0 起算，记出来的有效时长全是废数。
+    startTimerOnce()
     const id = window.setInterval(() => setTick(t => t + 1), 1000)
     const onVis = () => {
       if (document.visibilityState === 'hidden') timer.current?.pause()
@@ -300,7 +360,7 @@ export default function Today() {
       window.clearInterval(id)
       document.removeEventListener('visibilitychange', onVis)
     }
-  }, [phase, cfg.idleGapMs])
+  }, [phase, cfg.idleGapMs, startTimerOnce])
 
   const snap = timer.current ? timer.current.snap() : { effSec: 0, idleSec: 0, wallSec: 0, taps: 0, sinceLastTap: 0 }
   void tick
@@ -336,7 +396,12 @@ export default function Today() {
   // 必做 = 做完就算（不要求做对）。
   // 要求「全做对」是死结：一个词都不会的孩子点一百遍也达不成，第二天照样从头再来。
   // 「掌握没掌握」由 S 和分数管，闸门只管「量有没有走到」。
-  const mustDone = recs.filter(r => r.must).length
+  // 断点续做时 recs 可能来自上一份计划，必做数会超过这一份的 mustAll，
+  // 显示上夹住（判定仍用原值，超额做完当然是完成）
+  const mustDone = Math.min(
+    recs.filter(r => r.must).length,
+    mustAll > 0 ? mustAll : Number.MAX_SAFE_INTEGER,
+  )
 
   /* ── 进入题目：复位交互状态并预播音频 ── */
   useEffect(() => {
@@ -436,11 +501,15 @@ export default function Today() {
       fast,
     })
 
-    // 同一个词，按通道分别只判一次：
-    //  - 产出档（拼写/纸笔）判过就不再改，认得档（选义/句子）不许覆盖它
-    //  - 认得档判过之后，产出档还能再判一次（这是升级，不是重复）
-    // 原来只记一个 Set，谁先判谁说了算，而选择题关排在拼写关前面，
-    // 结果「会写」永远由那次选择题决定——这是「会选被记成会写」的根因。
+    // 一个词当天怎么判，三种口子：
+    //  ① 首次 —— 今天还没判过这个词，按通道正常判（认得档封顶 4，产出档翻倍）
+    //  ② 升级 —— 认得档判过后改用产出档考，算「首次产出判定」，正常翻倍
+    //  ③ 补救 —— 首次（或升级）已经判过、答案是错的，现在做对了。按 ×1.5 补判，
+    //            最多 RETRY_MAX 次，当天 S 封顶 RETRY_CAP
+    //
+    // ③ 是这次新加的。旧规则「同通道只判一次」把「第一遍错、后面全对」整段丢掉，
+    // 实测一天里 search for 写 8 遍才对，S 仍然是 1，第二天照常到期——
+    // 孩子最费力的那部分练习，系统一点都没接住。
     if (q.scored) {
       const ch: Channel = q.kind === 'spell' ? 'spell'
         : q.kind === 'paper' ? 'paper'
@@ -448,14 +517,30 @@ export default function Today() {
             : q.kind === 'mean' ? 'mean'
               : 'pick'
       const recog = ch === 'pick' || ch === 'sent' || ch === 'mean'
-      const prev = gradedRef.current.get(q.word)
-      const allow = !prev || (!recog && prev === 'recog')
-      if (allow) {
-        gradedRef.current.set(q.word, recog ? 'recog' : 'prod')
+      const mark = gradedRef.current.get(q.word)
+
+      // 补救只认「答对」：错上加错不再把 S 打回 1，否则一天做 8 遍全是错，
+      // lapses 一次涨 8 个，词没学会先被标成钉子词。
+      // 通道不限——S=1 的词今天很可能做的全是同一档（选义），
+      // 只给拼写开补救等于把它们漏掉。
+      const upgrade = !!mark && mark.first === 'recog' && !recog
+      const first = !mark || upgrade
+      const retryOk = !first && !!mark && mark.bad && rec.correct && mark.retry < RETRY_MAX
+
+      if (first || retryOk) {
+        gradedRef.current.set(q.word, {
+          first: first ? (recog ? 'recog' : 'prod') : mark!.first,
+          bad: first ? !rec.correct : mark!.bad,
+          retry: first ? 0 : mark!.retry + 1,
+        })
         gradeOne(q.word, rec.correct, {
-          hinted: opts.hinted || !!opts.peek,
+          // 补救的「认得档」（选义/句子）按提示后答对算 ×1.5——选项就摆在眼前，
+          // 选对不等于会写；产出档（拼写/纸笔）是照着中文真写出来的，正常翻倍。
+          // 否则一条 00000001 的记录只能把他从 1 抬到 1.5，明天照样到期。
+          hinted: opts.hinted || !!opts.peek || (retryOk && recog),
           fast: fast,
           channel: ch,
+          capS: retryOk ? RETRY_CAP : undefined,
         })
       }
     }
@@ -484,15 +569,23 @@ export default function Today() {
     // 只有真做完才清断点。没做完就点「结束」看一眼的，存档必须留着——
     // 否则他每次中途退出，第二天又是从第 1 题重来，断点续做等于白做。
     if (gate0.done) clearResume(profile.id)
-    const qN = perf.filter(r => !r.peek).length
-    const rightN = perf.filter(r => !r.peek && r.correct).length
-    const peekN = perf.filter(r => r.peek).length
+    // 当天账本只进不退：一天分两三场做完是常态（实测 83+14+107 三段），
+    // 后一场若直接覆盖前一场，家长看到的题数会只有最后那一段。
+    // 取 max 而不是相加——断点续做时 recs 已经承接了前一场的记录，相加会翻倍。
+    const prevLog = progRef.current.dayLog?.[day]
+    const snapNow = timer.current?.snap()
+    const qN = Math.max(prevLog?.qN || 0, perf.filter(r => !r.peek).length)
+    const rightN = Math.max(prevLog?.rightN || 0, perf.filter(r => !r.peek && r.correct).length)
+    const peekN = Math.max(prevLog?.peekN || 0, perf.filter(r => r.peek).length)
     const log: DayLog = {
       dayKey: day,
       tier: plan.tier,
-      effSec: timer.current?.snap().effSec || 0,
-      idleSec: timer.current?.snap().idleSec || 0,
-      mustDone: perf.filter(r => r.must).length,
+      effSec: Math.max(prevLog?.effSec || 0, snapNow?.effSec || 0),
+      idleSec: Math.max(prevLog?.idleSec || 0, snapNow?.idleSec || 0),
+      mustDone: Math.min(
+        mustAll > 0 ? mustAll : Infinity,
+        Math.max(prevLog?.mustDone || 0, perf.filter(r => r.must).length),
+      ),
       mustTotal: mustAll,
       qN, rightN, peekN,
       done: gate0.done,
@@ -507,12 +600,16 @@ export default function Today() {
       sentIds: bank.sentIds,
       at: Date.now(),
     }
+    wrapLogRef.current = log
     saveDay(log)
     saveLive(null)
 
     // 战报归档（v5）：六块文本 + 结构化 payload，家长页可回看/复制
     try {
-      const rd = buildReport(progRef.current, plan, perf, day)
+      const rd = buildReport(progRef.current, plan, perf, day, {
+        effSec: log.effSec, idleSec: log.idleSec,
+        done: log.done, mustDone: log.mustDone, mustTotal: log.mustTotal,
+      })
       void reportOut({
         studentId: profile.id, dayKey: day,
         text: reportText(rd), payload: rd,
@@ -520,8 +617,18 @@ export default function Today() {
     } catch { /* 拼装失败也不拦结算 */ }
 
     // 上报云端（fire-and-forget）：只推今天碰过的词，不全量推 368 个
-    const touched = Array.from(new Set(perf.map(r => r.word)))
     const ws = progRef.current.wordState || {}
+    // 推给服务端的词 = 本场碰过的 + 今天更早时候碰过的。
+    // 原来只有本场 perf：一天分三场做，第二场做完没点结算就退出，
+    // 那一场的词只改了本地状态、从来没进过 D1。实测 2026-10-31 的
+    // duckling / go away / swan 就是这样「做过但库里查不到」。
+    // 每个词状态带 at 时间戳，按北京日筛一遍就够了，量也就几十个。
+    const touched = Array.from(new Set([
+      ...perf.map(r => r.word),
+      ...Object.entries(ws)
+        .filter(([, s]) => s.at && bjDayKey(s.at) === day)
+        .map(([w]) => w),
+    ]))
     void reportDay({
       studentId: profile.id,
       dayKey: day,
@@ -760,11 +867,19 @@ export default function Today() {
           {/* 战报（v5）：存长图 / 复制文字。微信里 a[download] 基本失效，所以出图给他长按保存 */}
           <div className="row" style={{ gap: 8, marginTop: 14 }}>
             <button className="btn" style={{ flex: 1 }} onClick={() => {
-              const rd = buildReport(progRef.current, plan, recs, day)
+              const wl = wrapLogRef.current
+              const rd = buildReport(progRef.current, plan, recs, day, wl ? {
+                effSec: wl.effSec, idleSec: wl.idleSec,
+                done: wl.done, mustDone: wl.mustDone, mustTotal: wl.mustTotal,
+              } : undefined)
               try { setPoster(reportImage(rd)) } catch { setPoster('') }
             }}>存长图（发微信）</button>
             <button className="btn ghost" style={{ flex: 1 }} onClick={async () => {
-              const rd = buildReport(progRef.current, plan, recs, day)
+              const wl = wrapLogRef.current
+              const rd = buildReport(progRef.current, plan, recs, day, wl ? {
+                effSec: wl.effSec, idleSec: wl.idleSec,
+                done: wl.done, mustDone: wl.mustDone, mustTotal: wl.mustTotal,
+              } : undefined)
               const txt = reportText(rd)
               try {
                 await navigator.clipboard.writeText(txt)

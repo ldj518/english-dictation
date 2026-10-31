@@ -44,6 +44,9 @@ export default function TodayCard() {
   const done = !!log?.done
   const started = !!log && (log.effSec > 0 || log.mustDone > 0)
   const usedMin = Math.round((log?.effSec || 0) / 60)
+  // 记账口径变了以后会出现「71/60」这种数：当天分几场做，前一场的必做数是按
+  // 旧计划记的（70），重排后必做只有 60。显示上夹到上限，别让家长看成超了。
+  const doneN = Math.min(log?.mustDone || 0, mustAll > 0 ? mustAll : Number.MAX_SAFE_INTEGER)
   const dow = bjDow(day)
   const wd = ['日', '一', '二', '三', '四', '五', '六'][dow]
 
@@ -67,11 +70,11 @@ export default function TodayCard() {
         <div>
           <div className="v4hbTop">
             <span>必做</span>
-            <b>{log?.mustDone || 0}<i>/{mustAll}</i></b>
+            <b>{doneN}<i>/{mustAll}</i></b>
             <em>（今天用了 {usedMin} 分钟）</em>
           </div>
           <div className="v4bar">
-            <i style={{ width: Math.min(100, Math.round(((log?.mustDone || 0) / Math.max(1, mustAll)) * 100)) + '%', background: (log?.mustDone || 0) >= mustAll ? 'var(--ok)' : 'var(--gold)' }} />
+            <i style={{ width: Math.min(100, Math.round((doneN / Math.max(1, mustAll)) * 100)) + '%', background: doneN >= mustAll ? 'var(--ok)' : 'var(--gold)' }} />
           </div>
         </div>
       </div>

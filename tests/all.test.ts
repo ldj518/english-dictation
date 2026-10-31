@@ -6,7 +6,7 @@
  */
 import {
   gradeWord, newState, isNail, dueWordList, queueHealth,
-  migrateFromLegacy, assertMigration, S_MAX, S_MASTER, LAPSES_NAIL,
+  migrateFromLegacy, assertMigration, S_MAX, S_MASTER, LAPSES_NAIL, RETRY_CAP,
   type WordState,
 } from '../src/lib/memory'
 import { BATCH, QUEUE_MAX, capQueue, shouldFlush } from '../src/lib/answerQueue'
@@ -23,6 +23,7 @@ import {
 import { bjAddDays, bjDayKey, bjDiffDays } from '../src/lib/bj'
 import { mergeProgress } from '../src/lib/sync'
 import { buildReport, reportText } from '../src/lib/report'
+import { EffTimer } from '../src/lib/timer'
 import { sentUnitIds, getSentUnit, pickSents, cnDistractors, contentSet, isNearDup } from '../src/lib/sentbank'
 import { scrambleOrder, judgeSentence, buildQBank, canSpell } from '../src/lib/qbank'
 import { schoolUnitOf } from '../src/lib/school'
@@ -456,6 +457,53 @@ t('战报六块齐全且结论只讲事实', (x: T) => {
   x.ck(!txt.includes('很棒') && !txt.includes('优秀'), '结论不写形容词')
 })
 
+/* ══════════ 4.5 有效时间计时器（2026-10-31：39 分钟记成 76 秒） ══════════ */
+
+t('有效时间：切后台期间一秒都不涨', (x: T) => {
+  const t0 = 1_000_000
+  const tm = new EffTimer(60_000, t0)
+  tm.tap(t0 + 10_000)
+  x.eq(tm.snap(t0 + 10_000).effSec, 10, '前台做 10 秒算 10 秒')
+  tm.pause(t0 + 10_000)
+  // 挂起 5 分钟（锁屏/切走），墙钟在走，有效时间必须一动不动
+  x.eq(tm.snap(t0 + 310_000).effSec, 10, '后台 5 分钟不进有效时间')
+})
+
+t('有效时间：断点续做接着上次的算，不归零', (x: T) => {
+  const t0 = 1_000_000
+  const tm = new EffTimer(60_000, t0, { effSec: 600, idleSec: 30 })
+  x.eq(tm.snap(t0).effSec, 600, '从当天已累计的 600 秒接着算')
+  x.eq(tm.snap(t0).idleSec, 30, '空闲时间也接着算')
+  tm.tap(t0 + 5_000)
+  x.eq(tm.snap(t0 + 5_000).effSec, 605, '新做的 5 秒叠上去')
+})
+
+/* ══════════ 4.6 战报：同词跨段去重 ══════════ */
+
+t('战报：同一个词跨段只列一次，状态取最差那次', (x: T) => {
+  const p = { wordState: {}, dayLog: {} } as unknown as Progress
+  const plan = {
+    dayKey: '2026-10-31', tier: 'normal', tierNote: '正常', dow: 6,
+    minMin: 13, maxMin: 30, targetQ: 40, dueN: 20, newN: 4,
+    perItemSec: 13, rampWeek: 2, estMin: 13,
+    segs: [
+      { k: 'learn', label: '新课 4 个词', min: 1.7, q: 4 },
+      { k: 'recall', label: '刚教的写一遍', min: 1.5, q: 4 },
+    ],
+  } as unknown as Parameters<typeof buildReport>[1]
+  const recs = [
+    { word: 'search for', cn: '寻找', kind: 'learn', correct: false, seg: 0 },
+    { word: 'search for', cn: '寻找', kind: 'recall', correct: true, seg: 1 },
+    { word: 'hen', cn: '母鸡', kind: 'learn', correct: true, seg: 0 },
+    { word: 'hen', cn: '母鸡', kind: 'recall', correct: true, seg: 1 },
+  ] as unknown as Parameters<typeof buildReport>[2]
+  const d = buildReport(p, plan, recs, '2026-10-31')
+  x.eq(d.newWords.length, 2, '两个词，不是四条')
+  const sf = d.newWords.find(w => w.word === 'search for')
+  x.eq(sf?.state, 'bad', '一次错一次对，按错的那次算')
+  x.ck(!reportText(d).includes('search for× search for×'), '不再列出重复词')
+})
+
 /* ══════════ 5. 测验闸门（gate.ts） ══════════ */
 
 const GDAY = '2026-10-28'
@@ -823,6 +871,35 @@ t('记忆通道：句子关答错照样归 1（认得也不是免死金牌）', 
   x.eq(after.streak, 0, '连续答对清零')
 })
 
+t('记忆补救：答错后重做答对能涨上去，当天封顶 4', (x: T) => {
+  // 线上实测 2026-10-31：search for 做了 8 遍（00000001），最后写对了，
+  // 但旧规则「同通道当天只判一次」让 S 停在 1，第二天照常到期。
+  // 孩子最费力的那段练习系统一点没接住，这条测试就是钉这个。
+  const now = Date.parse('2026-10-31T10:00:00+08:00')
+  let st = gradeWord(undefined, false, { channel: 'spell', now })
+  x.eq(st.S, 1, '首判答错归 1')
+
+  st = gradeWord(st, true, { channel: 'spell', hinted: true, capS: RETRY_CAP, now })
+  x.ck(st.S > 1 && st.S <= RETRY_CAP, `补救一次要能涨且不超 ${RETRY_CAP}，实际 ${st.S}`)
+
+  for (let i = 0; i < 6; i++) {
+    st = gradeWord(st, true, { channel: 'spell', hinted: true, capS: RETRY_CAP, now })
+  }
+  x.eq(st.S, RETRY_CAP, '反复重做封顶，不能刷到毕业')
+  x.eq(st.streak, 0, '补救不涨 streak（算提示后答对）')
+  x.ck(st.master < 2, '补救不可能靠重做毕业')
+})
+
+t('记忆补救：封顶不能把已经很强的词压下来', (x: T) => {
+  const now = Date.parse('2026-10-31T10:00:00+08:00')
+  const strong: WordState = {
+    S: 20, due: '2026-11-20', lapses: 0, streak: 2, master: 1,
+    at: now, ok: 8, n: 8,
+  }
+  const st = gradeWord(strong, true, { channel: 'spell', hinted: true, capS: RETRY_CAP, now })
+  x.eq(st.S, 20, 'S=20 的词重做一次不能被压回 4')
+})
+
 t('每日计划：句子关 6 句且排在拼写之后', (x: T) => {
   const p = buildPlan(planIn({ dayKey: '2026-10-29', gapDays: 0, dueN: 12, weakN: 30, nailN: 0, hasNew: true }))
   const kinds = p.segs.map(s => s.k)
@@ -838,8 +915,9 @@ t('每日计划：句子关 6 句且排在拼写之后', (x: T) => {
 })
 
 t('每日计划：清账期只读不拼，重启期只拼老句', (x: T) => {
-  const settle = buildPlan(planIn({ dayKey: '2026-10-29', gapDays: 1, dueN: 60, weakN: 80, nailN: 0, hasNew: false }))
-  x.eq(settle.tier, 'settle', '到期 60 进清账档')
+  // 阈值 2026-10-31 从 45 提到 80（旧阈值让清账档常年在位，周末档排不上）
+  const settle = buildPlan(planIn({ dayKey: '2026-10-29', gapDays: 1, dueN: 100, weakN: 80, nailN: 0, hasNew: false }))
+  x.eq(settle.tier, 'settle', '到期 100 进清账档（阈值 80）')
   x.ck(!settle.segs.some(s => s.k === 'sent'), '清账期不出拼装题')
   x.eq(settle.segs.filter(s => s.k === 'mean').reduce((a, s) => a + s.q, 0), 2, '只读两句')
 
@@ -850,6 +928,58 @@ t('每日计划：清账期只读不拼，重启期只拼老句', (x: T) => {
   // 文案写「新词冻结」，newN 就必须是 0。线上实测过一天：标签说冻结，
   // day_plan.new_n 却是 6，教学卡讲的是 6 个从没见过的词（theatre / germ / road…）
   x.eq(restart.newN, 0, '重启档不给新词')
+})
+
+t('周末档优先于清账档，但积压到两倍阈值就让位', (x: T) => {
+  // p1 的到期池常年在 100 以上，旧顺序（清账判定在周末之前）的结果是
+  // 周六周日连着走清账模板，周测/拼句/纸笔整个周末排不上。
+  // 2026-10-31 周六、2026-11-01 周日、2026-10-29 周四。
+  x.eq(tierOf(1, 100, DEFAULT_CFG, '2026-10-31'), 'sat', '周六 + 到期 100 仍走周六档')
+  x.eq(tierOf(1, 100, DEFAULT_CFG, '2026-11-01'), 'sun', '周日 + 到期 100 仍走周日档')
+  x.eq(tierOf(1, 200, DEFAULT_CFG, '2026-10-31'), 'settle', '到期 200 压过周末档')
+  x.eq(tierOf(1, 100, DEFAULT_CFG, '2026-10-29'), 'settle', '工作日照常进清账档')
+  x.eq(tierOf(11, 200, DEFAULT_CFG, '2026-10-31'), 'restart', '断档最优先')
+})
+
+t('周末档：到期 108 时复习段每词两遍，段不会被 0 题占位', (x: T) => {
+  // 2026-11-01 周日的真实状况（10-31 收工后到期池 108）
+  const p = buildPlan(planIn({ dayKey: '2026-11-01', gapDays: 1, dueN: 108, weakN: 100, nailN: 52, hasNew: true }))
+  x.eq(p.tier, 'sun', '周日走周日档，不被清账拦下')
+  const rv = p.segs.find(s => s.k === 'review')
+  x.ck(!!rv && rv.q > 0, '有到期复习段')
+  x.ck(!!rv && rv.words < rv.q, `复习段题数应多于词数：${rv?.q} 题 / ${rv?.words} 词`)
+
+  // 到期池空了也不能排出一个「6 词 0 题」的段（题库会按词数出满 6 道）
+  const idle = buildPlan(planIn({ dayKey: '2026-11-01', gapDays: 0, dueN: 0, weakN: 0, nailN: 0, hasNew: true }))
+  const empty = idle.segs.filter(s => s.k === 'review')
+  x.ck(empty.every(s => s.q > 0 && s.words > 0), '没有「0 题的复习段」')
+})
+
+t('到期复习：题数比词多时同词多遍，且不混题型（防泄题）', (x: T) => {
+  const wj = wordsJson as { word: string; cn: string }[]
+  const due = wj.slice(0, 60).map(w => ({ word: w.word, cn: w.cn }))
+  const plan = buildPlan(planIn({ dayKey: '2026-10-29', gapDays: 1, dueN: 100, weakN: 80, nailN: 0, hasNew: false }))
+  x.eq(plan.tier, 'settle', '先确认是清账档')
+  const rv = plan.segs.find(s => s.k === 'review')
+  x.ck(!!rv, '有到期复习段')
+  x.ck(!!rv && rv.q > rv.words, `复习段题数应多于词数：${rv?.q} 题 / ${rv?.words} 词`)
+
+  const bank = buildQBank({
+    plan, dueWords: due, newWords: [], fileMap: new Map(), profileId: 't', enter: 1,
+  })
+  const si = plan.segs.findIndex(s => s.k === 'review')
+  const qs = bank.qs.filter(q => q.seg === si)
+  const cnt = new Map<string, number>()
+  const kinds = new Map<string, Set<string>>()
+  for (const q of qs) {
+    cnt.set(q.word, (cnt.get(q.word) || 0) + 1)
+    if (!kinds.has(q.word)) kinds.set(q.word, new Set())
+    kinds.get(q.word)!.add(q.kind)
+  }
+  x.ck(qs.length > cnt.size, `题数应大于词数：${qs.length} 题 / ${cnt.size} 词`)
+  x.ck([...cnt.values()].every(n => n >= 2), '每个词至少出 2 遍')
+  // 选义题的四个选项里就摆着拼写答案，同一段里先选义再拼写等于送分
+  x.ck([...kinds.values()].every(s => s.size === 1), '同一词在复习段里只有一种题型')
 })
 
 t('重启档：教的和考的是同一批词（教 12 考 8）', (x: T) => {

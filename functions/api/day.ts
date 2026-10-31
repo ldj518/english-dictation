@@ -52,7 +52,31 @@ export const onRequestPost: PagesFunction<Env> = async (ctx) => {
     const dk = (b.dayKey || '').trim() || dayKey()
     const now = Date.now()
 
-    // 1. 日账本（同一天重复上报 -> 覆盖，以最后一次为准）
+    // 1. 日账本
+    //
+    // 题数一律以 answers 表为准，不信客户端报的数。
+    // 原因：客户端只在「结算」时上报，而孩子常常是分两三次做完一天的
+    // （实测 10-31：三段 83+14+107=204 题，day_log 只落了最后一场的 105）。
+    // answers 是逐题落库的，天然按天累计、按 session 去重，是唯一准的数。
+    const agg = await env.DB.prepare(
+      `SELECT COUNT(*) AS n,
+              SUM(CASE WHEN COALESCE(peek, 0) = 1 THEN 1 ELSE 0 END) AS peek_n,
+              SUM(CASE WHEN COALESCE(peek, 0) = 0 AND COALESCE(correct, 0) = 1 THEN 1 ELSE 0 END) AS right_n
+         FROM answers WHERE student_id = ? AND day_key = ?`
+    ).bind(studentId, dk).first<{ n: number; peek_n: number; right_n: number }>()
+
+    const ansN = Math.max(0, Number(agg?.n || 0))
+    const ansPeek = Math.max(0, Number(agg?.peek_n || 0))
+    const qN = ansN > 0 ? Math.max(0, ansN - ansPeek) : Math.max(0, b.qN || 0)
+    const rightN = ansN > 0 ? Math.max(0, Number(agg?.right_n || 0)) : Math.max(0, b.rightN || 0)
+    const peekN = ansN > 0 ? ansPeek : Math.max(0, b.peekN || 0)
+
+    // 必做进度不许超过总数（重做、跨场次合并都会把它顶到 86/70 这种数）
+    const mustTotal = Math.max(0, b.mustTotal || 0)
+    const mustDone = mustTotal > 0
+      ? Math.min(Math.max(0, b.mustDone || 0), mustTotal)
+      : Math.max(0, b.mustDone || 0)
+
     await env.DB.prepare(
       `INSERT INTO day_log
          (student_id, day_key, tier, eff_sec, idle_sec, must_done, must_total,
@@ -60,15 +84,19 @@ export const onRequestPost: PagesFunction<Env> = async (ctx) => {
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(student_id, day_key) DO UPDATE SET
          tier = excluded.tier,
-         eff_sec = excluded.eff_sec, idle_sec = excluded.idle_sec,
-         must_done = excluded.must_done, must_total = excluded.must_total,
+         -- 时间和必做进度只进不退：分几场做完时，后一场不能把前一场的时长抹掉
+         eff_sec = MAX(day_log.eff_sec, excluded.eff_sec),
+         idle_sec = MAX(day_log.idle_sec, excluded.idle_sec),
+         must_done = MAX(day_log.must_done, excluded.must_done),
+         must_total = MAX(day_log.must_total, excluded.must_total),
          q_n = excluded.q_n, right_n = excluded.right_n, peek_n = excluded.peek_n,
-         done = excluded.done, segs = excluded.segs, updated_at = excluded.updated_at`
+         done = MAX(day_log.done, excluded.done), segs = excluded.segs,
+         updated_at = excluded.updated_at`
     ).bind(
       studentId, dk, b.tier || 'normal',
       Math.max(0, Math.round(b.effSec || 0)), Math.max(0, Math.round(b.idleSec || 0)),
-      Math.max(0, b.mustDone || 0), Math.max(0, b.mustTotal || 0),
-      Math.max(0, b.qN || 0), Math.max(0, b.rightN || 0), Math.max(0, b.peekN || 0),
+      mustDone, mustTotal,
+      qN, rightN, peekN,
       b.done ? 1 : 0, JSON.stringify(b.segs || []), now
     ).run()
 

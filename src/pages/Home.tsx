@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Shell from '../components/Shell'
 import ProfileSwitcher from '../components/ProfileSwitcher'
@@ -6,7 +6,7 @@ import { useStore } from '../lib/store'
 import { textUnitIds } from '../lib/text'
 import { levelOf } from '../lib/gamify'
 import { getPlanTrack, DAILY } from '../lib/data'
-import { fetchWordbooks, fetchParentRules } from '../lib/api'
+import { fetchWordbooks, fetchParentRules, fetchDayLog } from '../lib/api'
 import { dueWrongWords, todayStr } from '../lib/storage'
 import { dueReviews } from '../lib/reviewQueue'
 import { FLOW_STEPS, flowStepOf, FLOW_SCORED, flowEntryOfDay } from '../lib/flow'
@@ -32,13 +32,58 @@ import GateCard from '../components/GateCard'
  */
 export default function Home() {
   const nav = useNavigate()
-  const { progress, profile } = useStore()
+  const { progress, profile, saveDay } = useStore()
 
   const lv = levelOf(progress.points)
   const today = todayStr()
   const todayMin = progress.minutes[today] || 0
   const due = dueWrongWords(progress)
   const rvDue = dueReviews(progress).length
+
+  /**
+   * 用云端日账本校正本地。
+   *
+   * 为什么需要：dayLog 会同时存在本地和云端两份。孩子分几场做完、换设备、
+   * 或者云端账本被后台修正过之后，本地那份可能偏小——实测出现过
+   * 「云端 204 题 / 本地 105 题」「云端 38 分钟 / 本地 76 秒」，
+   * 家长点开首页看到的永远是本地那个错的数。
+   *
+   * 只补不覆盖：云端题数或时长比本地大才写，避免一台没做过题的旧设备
+   * 把另一台刚做完的记录顶掉。
+   */
+  const fixRef = useRef('')
+  useEffect(() => {
+    const key = profile.id + '|' + today
+    if (fixRef.current === key) return
+    fixRef.current = key
+    void (async () => {
+      try {
+        const rows = await fetchDayLog(profile.id, today, today)
+        const r = rows.find(x => x.day_key === today)
+        if (!r) return
+        const loc = progress.dayLog?.[today]
+        const cloudQ = r.q_n || 0
+        const cloudSec = r.eff_sec || 0
+        if (cloudQ <= (loc?.qN || 0) && cloudSec <= (loc?.effSec || 0)) return
+        saveDay({
+          dayKey: today, tier: r.tier,
+          effSec: Math.max(cloudSec, loc?.effSec || 0),
+          idleSec: Math.max(r.idle_sec || 0, loc?.idleSec || 0),
+          mustDone: Math.max(r.must_done || 0, loc?.mustDone || 0),
+          mustTotal: Math.max(r.must_total || 0, r.must_done || 0),
+          qN: Math.max(cloudQ, loc?.qN || 0),
+          rightN: Math.max(r.right_n || 0, loc?.rightN || 0),
+          peekN: Math.max(r.peek_n || 0, loc?.peekN || 0),
+          done: !!(r.done || loc?.done),
+          segs: (r.segs && r.segs.length ? r.segs : loc?.segs) || [],
+          segDone: loc?.segDone || [],
+          at: Date.now(),
+        })
+      } catch { /* 离线就算了，本地照常用 */ }
+    })()
+    // progress 故意不进依赖：saveDay 会改它，进依赖就成了死循环
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile.id, today, saveDay])
 
   // ── 闯关主线（v3.5）：今天走到第几关 ──
   const step = flowStepOf(progress)            // 1-5 = 下一步该做的关；6 = 已通关

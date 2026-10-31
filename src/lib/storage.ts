@@ -19,11 +19,30 @@ export function progressKey(profileId: string): string {
   return `eng-dict-v1:${profileId}`
 }
 
-/** 默认身份（首次使用） */
-export const DEFAULT_PROFILES: Profile[] = [
-  { id: 'p1', name: '哥哥', emoji: '🦁', color: '#e8590c' },
-  { id: 'p2', name: '弟弟', emoji: '🐯', color: '#1c7ed6' },
-]
+/**
+ * 是不是本机/局域网地址。
+ *
+ * 为什么要判断：验收脚本、预览、调试都跑在 localhost，而 /api 是同一个
+ * 线上库。以前新开的浏览器没有身份记录 → 默认落到默认身份（p1），
+ * 脚本点一遍就等于拿孩子的账号做了一遍题。
+ * 2026-10-31 就这么往 p1 账上写了 204 条答案、把 122 个词的记忆强度拉低了。
+ * 现在本机地址默认建一个「本机测试」身份，谁也不碰谁。
+ */
+const IS_LOCAL_HOST = (() => {
+  try {
+    const h = typeof location !== 'undefined' ? location.hostname : ''
+    return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]' ||
+      /^192\.168\.|^10\.|^172\.(1[6-9]|2\d|3[01])\./.test(h)
+  } catch { return false }
+})()
+
+/** 默认身份（首次使用）。本机地址只给一个测试身份，绝不默认成 p1。 */
+export const DEFAULT_PROFILES: Profile[] = IS_LOCAL_HOST
+  ? [{ id: 'dev', name: '本机测试', emoji: '🧪', color: '#7048e8' }]
+  : [
+    { id: 'p1', name: '哥哥', emoji: '🦁', color: '#e8590c' },
+    { id: 'p2', name: '弟弟', emoji: '🐯', color: '#1c7ed6' },
+  ]
 
 /* ── 身份管理 ───────────────────────────────────────── */
 

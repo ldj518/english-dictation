@@ -137,6 +137,8 @@ export default function Today() {
   const [tries, setTries] = useState(0)                    // 本题已错次数
   const [verdict, setVerdict] = useState<'' | 'ok' | 'bad'>('')
   const [peeked, setPeeked] = useState(false)
+  /** 抄写屏的即时反馈。原来抄不对就直接清空，孩子不知道错在哪，只能反复重来 */
+  const [copyErr, setCopyErr] = useState('')
   const [showCn, setShowCn] = useState(false)              // 拼写题中文提示是否已点开
   const [taught, setTaught] = useState(false)              // 教学卡是否已看中文
   const [picked, setPicked] = useState<{ idx: number; text: string }[]>([])  // 句子已选词块
@@ -449,6 +451,7 @@ export default function Today() {
   useEffect(() => {
     if (!q) return
     setSel(null); setInput(''); setTries(0); setVerdict(''); setPeeked(false)
+    setCopyErr('')
     setShowCn(false); setTaught(false); setPicked([])
     qStart.current = Date.now()
     if (q.kind === 'pick' && q.options) {
@@ -1129,6 +1132,21 @@ export default function Today() {
     )
   }
 
+  /**
+   * 抄写校验。原来抄不对就直接清空输入、毫无解释，
+   * 2026-11-01 孩子在「to one's surprise」这一屏就是这么被困住的：
+   * 屏幕摆着一个打不出来的撇号，抄不对 → 清空 → 再抄 → 再清空，没有尽头。
+   * 现在：不清空、告诉他差在哪、并且给一条「跳过这个词」的出路。
+   */
+  const tryCopy = () => {
+    if (!q) return
+    if (judge(input, q.word) || judgeWithFirst(input, q.word)) { setCopyErr(''); next(); return }
+    const bare = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '')
+    if (!input.trim()) setCopyErr('先把字母敲上去')
+    else if (bare(input) === bare(q.word)) setCopyErr('字母都对，是空格没按对——每个单词中间按一次「空格」')
+    else setCopyErr('还差一点，对着上面那行一个字母一个字母核一遍')
+  }
+
   /* ── 答题中 ── */
   return (
     <Shell title="今天" noNav right={
@@ -1306,23 +1324,22 @@ export default function Today() {
             {verdict === 'bad' && !peeked && (
               <div className="v4note bad" style={{ marginTop: 10 }}>
                 正确拼写是 <b className="v4ans">{q.word}</b>
-                <div className="sub small" style={{ marginTop: 4 }}>照着抄一遍，抄对就过（分数已按第一次记）</div>
+                <div className="sub small" style={{ marginTop: 4 }}>
+                  照着抄一遍，抄对就过（分数已按第一次记）
+                  {q.word.includes("'") && <> · 撇号不用打，只抄字母</>}
+                </div>
                 <input className="v4input" value={input} inputMode="none" readOnly
                   onChange={e => setInput(e.target.value)} placeholder="照着抄一遍" />
                 <LetterKeyboard
-                  onKey={ch => { timer.current?.tap(); setInput(v => v + ch) }}
-                  onBackspace={() => setInput(v => v.slice(0, -1))}
-                  onSubmit={() => {
-                    if (judge(input, q.word) || judgeWithFirst(input, q.word)) next()
-                    else setInput('')
-                  }}
+                  onKey={ch => { timer.current?.tap(); setCopyErr(''); setInput(v => v + ch) }}
+                  onBackspace={() => { setCopyErr(''); setInput(v => v.slice(0, -1)) }}
+                  onSubmit={tryCopy}
                 />
-                <button className="btn ghost" style={{ marginTop: 8 }}
-                  onClick={() => {
-                    // 抄写必须校验：抄错了说明根本没看，让他重抄（这不是惩罚，是覆盖错误记忆）
-                    if (judge(input, q.word) || judgeWithFirst(input, q.word)) next()
-                    else setInput('')
-                  }}>抄完了</button>
+                {copyErr && <div className="v4copyerr">{copyErr}</div>}
+                <button className="btn ghost" style={{ marginTop: 8 }} onClick={tryCopy}>抄完了</button>
+                {/* 抄写只是让他看一眼正确写法，不该是硬闸门：任何一次判不过都得有路可走 */}
+                <button className="btn ghost" style={{ marginTop: 6 }}
+                  onClick={() => { setCopyErr(''); next() }}>跳过这个词 →</button>
               </div>
             )}
           </div>

@@ -141,11 +141,23 @@ export function judgeSentence(picked: string[], answer: string[]): boolean {
   return strip(norm(picked)) === strip(norm(answer))
 }
 
-/** 拼写提示：首字母 + 词长（短语按每段首字母） */
+/**
+ * 拼写提示：首字母 + 每段长度（短语按每段首字母）。
+ *
+ * 撇号原样显示成 `'`，不留 `·`：键盘上没有撇号键，留一个点等于让孩子
+ * 去找一个打不出来的字符——2026-11-01 「to one's surprise」就卡在这，
+ * 屏幕上 15 个位置，他只能打 14 个字母，怎么都对不齐。
+ *
+ * `len` 只数英文字母，不含空格、撇号、连字符、斜杠、省略号。
+ * 原来的 `replace(/ /g,'')` 把撇号和连字符也算成字母，报出的数字天生偏大一位。
+ */
 export function spellHint(word: string): { hint: string; len: number } {
   const parts = word.split(' ')
-  const hint = parts.map(p => p[0] + '·'.repeat(Math.max(0, p.length - 1))).join(' ')
-  return { hint, len: word.replace(/ /g, '').length }
+  const hint = parts
+    .map(p => p.split('').map((ch, i) => (ch === "'" || i === 0 ? ch : '·')).join(''))
+    .join(' ')
+  const len = (word.match(/[a-zA-Z]/g) || []).length
+  return { hint, len }
 }
 
 /* ── 生成题目 ─────────────────────────────────────── */

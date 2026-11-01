@@ -26,8 +26,9 @@ import { mergeProgress } from '../src/lib/sync'
 import { buildReport, reportText } from '../src/lib/report'
 import { EffTimer } from '../src/lib/timer'
 import { sentUnitIds, getSentUnit, pickSents, cnDistractors, contentSet, isNearDup } from '../src/lib/sentbank'
-import { scrambleOrder, judgeSentence, buildQBank, canSpell } from '../src/lib/qbank'
+import { scrambleOrder, judgeSentence, buildQBank, canSpell, spellHint } from '../src/lib/qbank'
 import { schoolUnitOf } from '../src/lib/school'
+import { judge } from '../src/lib/storage'
 import type { Progress } from '../src/types'
 import wordsJson from '../src/data/words.json'
 
@@ -1261,6 +1262,37 @@ t('工作日也要排纸笔段（他的主要问题是纸上写不出）', (x: T
   x.ck(!!paper, '工作日必须有纸笔段')
   x.eq(paper?.words, 3, '3 个词')
   x.eq(paper?.q, 3, '3 道题')
+})
+
+/* ══════════ 撇号（2026-11-01 卡关）：提示要能照着抄，判分要认变体 ══════════ */
+
+t('拼写提示：撇号原样显示，字母数不把撇号算进去', (x: T) => {
+  // 卡关现场：屏幕写着 to one's surprise，键盘上没有撇号键，
+  // 提示里那个位置还是 `·`，孩子怎么数都少一位 —— 卡片必须把它显示成撇号本身
+  const a = spellHint("to one's surprise")
+  x.ck(a.hint.includes("'"), '撇号要原样显示，不能留成打不出来的点')
+  x.eq(a.len, 14, '只数 14 个字母（撇号、空格都不算）')
+
+  // 词库里两个带撇号的词都要能“照着抄出来”
+  for (const w of ["to one's surprise", "take one's breath away"]) {
+    const h = spellHint(w)
+    x.ck(h.hint.includes("'"), `${w} 的提示要带撇号`)
+    x.eq(h.hint.split("'").length - 1, 1, `${w} 只有一个撇号`)
+    x.eq(h.len, (w.match(/[a-zA-Z]/g) || []).length, `${w} 的字母数只数字母`)
+  }
+
+  // 普通词、带连字符的词不能被改坏
+  const wea = spellHint('weather')
+  x.eq(wea.hint, 'w······', '普通词还是首字母 + 点')
+  x.eq(wea.len, 7, 'weather 7 个字母')
+  x.eq(spellHint('paper-cut').len, 8, '连字符不算字母')
+
+  // 判分：撇号可有可无，弯的直的反引号都算对
+  x.eq(judge('to ones surprise', "to one's surprise"), true, '没打撇号也判对')
+  x.eq(judge("to one's surprise", "to one's surprise"), true, '原样拼对')
+  x.eq(judge('to one\u2019s surprise', "to one's surprise"), true, '弯撇号等同直撇号')
+  x.eq(judge('to one`s surprise', "to one's surprise"), true, '反引号也认')
+  x.eq(judge('to one s surprise', "to one's surprise"), false, '拿空格顶替撇号仍然算错')
 })
 
 t('到期池空的时候不排纸笔段（否则会多出一个空壳段）', (x: T) => {

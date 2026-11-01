@@ -8,7 +8,9 @@
  * 键位按词库定制（manifest 368 词实测）：
  * - 空格：87 个词组（hold on / take a message…）必须能输
  * - 连字符与斜杠：paper-cut / Mid-Autumn Festival / sb/sth（judge 判分不剔除这两个符号）
- * - 撇号不用放：judge 归一化时剔除所有标点，one's 与 ones 判等
+ * - 撇号：to one's surprise / take one's breath away 两个词条。
+ *   判分本来就忽略撇号，但屏幕上摆着 `don't` 却打不出 `'`，孩子会一直找这个键，
+ *   2026-11-01 就是这么卡住的——判分宽松解决不了「照着抄不出来」。
  * - 大写不用放：judge 忽略大小写
  *
  * inputMode="none" 保证点输入框不弹系统键盘；桌面物理键盘不受影响，
@@ -53,6 +55,7 @@ export default function LetterKeyboard({
       ))}
       <div className="kb-row">
         <button type="button" className="kb-key kb-space" onClick={tap(() => onKey(' '))}>空格</button>
+        <button type="button" className="kb-key kb-narrow" onClick={tap(() => onKey("'"))} aria-label="撇号">&apos;</button>
         <button type="button" className="kb-key kb-narrow" onClick={tap(() => onKey('-'))}>-</button>
         <button type="button" className="kb-key kb-narrow" onClick={tap(() => onKey('/'))}>/</button>
         <button type="button" className="kb-key kb-narrow" onClick={tap(onBackspace)} aria-label="退格">⌫</button>

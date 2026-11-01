@@ -395,11 +395,18 @@ export function checkIn(p: Progress): boolean {
   return true
 }
 
-/** 判断答案是否正确（宽松判分：忽略大小写、首尾空格、多余空格、常见标点） */
+/**
+ * 判断答案是否正确（宽松判分：忽略大小写、首尾空格、多余空格、常见标点）。
+ *
+ * 撇号在剔除之前先归一：iOS 系统键盘、备忘录粘贴常给出弯撇号 `’`，
+ * 反引号 `` ` `` 在自定义键盘上一度是唯一能打出来的近似字符。
+ * 三种都归成 ASCII `'` 再剔除，避免「看着一样却判错」。
+ */
 export function judge(input: string, answer: string): boolean {
   const norm = (s: string) =>
     s.trim().toLowerCase()
-      .replace(/[.,!?;:'"]/g, '')
+      .replace(/[\u2018\u2019\u02BC\u00B4\u0060]/g, "'")
+      .replace(/[.,!?;:'"\u2026]/g, '')
       .replace(/\s+/g, ' ')
   return norm(input) === norm(answer) && norm(input).length > 0
 }

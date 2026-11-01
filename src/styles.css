@@ -426,8 +426,8 @@ button.fg:active{transform:scale(.96)}
   display:flex;align-items:center;justify-content:center;transition:transform .06s,background .06s}
 .kb-key:active{background:var(--bg);transform:scale(.94)}
 .kb-key.kb-wide{flex:1.5;background:var(--bg);font-size:15px}
-.kb-key.kb-narrow{flex:0 0 46px;width:46px;background:var(--bg);font-size:15px}
-.kb-key.kb-space{flex:3.5;background:var(--bg);font-size:14px;color:var(--sub)}
+.kb-key.kb-narrow{flex:0 0 40px;width:40px;background:var(--bg);font-size:15px}
+.kb-key.kb-space{flex:3;background:var(--bg);font-size:14px;color:var(--sub)}
 .kb-key.kb-go{flex:1.5;background:var(--ok);border-color:var(--ok);color:#fff;font-size:19px}
 .kb-key.kb-go:active{background:#0c7f47}
 
@@ -503,6 +503,8 @@ button.fg:active{transform:scale(.96)}
   padding:10px 12px;border-radius:0 8px 8px 0;font-size:13px;line-height:1.65}
 .v4note.bad{background:var(--bad-soft);border-left-color:var(--bad)}
 .v4note.ok{background:var(--ok-soft);border-left-color:var(--ok)}
+/* 抄写屏的即时反馈：不清空输入，只说差在哪 */
+.v4copyerr{margin-top:8px;font-size:12.5px;line-height:1.5;color:var(--bad);text-align:center}
 
 /* ── 「不会，看答案」── */
 .v4peek{margin:12px auto 0;display:block;font-size:12.5px;color:var(--sub);

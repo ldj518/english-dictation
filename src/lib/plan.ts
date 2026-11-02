@@ -380,18 +380,30 @@ export function buildPlan(inp: PlanInput): DayPlan {
     // 词数减半、题数不变：同样时间，每个词多做一遍（见 qbank 的 pushGraded）。
     // 到期池清得慢一点没关系——S 涨上去之后这些词本来就不用天天来。
     segs.push(seg('review', '到期复习', reviewWordsOf(dueToday), dueToday))
+    /*
+     * 纸笔紧跟到期复习，别排在选义后面。
+     * 积压档一天只有 39 题，他工作日就做 20–40 题——排在第 37 题等于没排。
+     * 刚复习完的词正好拿来写，是这一段最该验的东西。
+     */
+    if (dueToday > 0) segs.push(seg('paper', '纸笔 3 词', 3, 3))
     if (inp.nailN > 0) segs.push(seg('drill', `钉子词 ${Math.min(5, inp.nailN)} 个`, Math.min(5, inp.nailN), Math.min(5, inp.nailN) * 2))
     segs.push(seg('choice', '听音选义', half, half))
-    segs.push(seg('paper', '纸笔 2 词', 2, 2))
     // 积压期只读不出：读懂整句不占工作记忆，拼装会拖慢清账节奏
     if (tier === 'settle') segs.push(seg('mean', '读懂两句', 2, 2))
   } else if (tier === 'sun') {
-    // 周日：周测 + 讲卷
+    /*
+     * 周日：先动笔，再周测。
+     *
+     * 纸笔原来排在第 7 段（周测、到期复习、钉子词之后）。11-01 实测：
+     * 他走到周测就用完了耐心，20:40 收工，纸笔 0 词 0 张照片——
+     * 最该练的「提笔写」永远轮不到。4 个词连写带拍照约 3 分钟，
+     * 挪到教学段之后、周测之前，他必然遇到。
+     */
+    segs.push(seg('paper', '纸笔 4 词', 4, 4))
     segs.push(seg('test', '周测 30 题', 30, 30))
     const sunRv = Math.max(8, Math.floor(dueToday * 0.5))
     segs.push(seg('review', '到期复习', reviewWordsOf(sunRv), sunRv))
     if (inp.nailN > 0) segs.push(seg('drill', `钉子词 ${Math.min(5, inp.nailN)} 个`, Math.min(5, inp.nailN), Math.min(5, inp.nailN) * 2))
-    segs.push(seg('paper', '纸笔 6 词', 6, 6))
     segs.push(seg('mean', '读懂 4 句', 4, 4))
     segs.push(seg('sent', '拼出 4 句', 4, 4))
     segs.push(seg('drill', '错题归类复盘', 0, 8))
@@ -408,22 +420,24 @@ export function buildPlan(inp: PlanInput): DayPlan {
     // 正常工作日：先认词，再读整句，最后拼句。
     // 顺序不能反：句意选择会显示整句英文，排在拼写前面就等于把答案给出去。
     segs.push(seg('review', '到期复习', reviewWordsOf(dueToday), dueToday))
-    segs.push(seg('choice', '听音选义', Math.max(5, Math.min(dueToday, 10)), Math.max(5, Math.min(dueToday, 10))))
-    // 段名写「巩固」不写「拼写」：这一段按词的 S 分流，
-    // S 低的词出的是听音选义，写「拼写」就和实际题型对不上
-    segs.push(seg('spell', '巩固', Math.max(5, Math.min(dueToday, 10)), Math.max(5, Math.min(dueToday, 10))))
-    segs.push(seg('mean', '读懂 3 句', 3, 3))
-    segs.push(seg('sent', '拼出 3 句', 3, 3))
     /*
      * 工作日也要动笔（v9）。
      *
      * 他的主要症状是「纸上提笔写不出来」，而改之前纸笔段只在周末和清账/重启档出现——
      * 一周动笔 2–3 次、每次 2–8 个词，工作日一个都不写。光靠选择题提不上书写。
      *
-     * 放最后，不打断前面的认词和拼句节奏；3 个词连写带拍照判分约 2 分钟。
-     * 到期池空的时候不排这一段——没有词可写，qbank 会产出一个空段。
+     * 位置押在「到期复习」之后：刚认过一轮就写，是对这一轮的真检验。
+     * 别再往后排了——他工作日一场只坐 2.5–10 分钟（20–40 题），
+     * 排在「巩固」之后是第 40 题，等于不存在（11-01 周日版纸笔 0 词就是这么来的）。
+     * 3 个词连写带拍照判分约 2 分钟。到期池空的时候不排——没有词可写，qbank 会产出空段。
      */
     if (dueToday > 0) segs.push(seg('paper', '纸笔 3 词', 3, 3))
+    segs.push(seg('choice', '听音选义', Math.max(5, Math.min(dueToday, 10)), Math.max(5, Math.min(dueToday, 10))))
+    // 段名写「巩固」不写「拼写」：这一段按词的 S 分流，
+    // S 低的词出的是听音选义，写「拼写」就和实际题型对不上
+    segs.push(seg('spell', '巩固', Math.max(5, Math.min(dueToday, 10)), Math.max(5, Math.min(dueToday, 10))))
+    segs.push(seg('mean', '读懂 3 句', 3, 3))
+    segs.push(seg('sent', '拼出 3 句', 3, 3))
   }
 
   // ── 缺口填充（顺序不能反）：还堆着到期词就先清到期，队列空了才做变式重复 ──

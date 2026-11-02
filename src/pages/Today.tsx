@@ -430,6 +430,8 @@ export default function Today() {
   const sentSegs = (q?.blocks && q.blocks.length ? q.blocks : q?.tokens) || []
   const segs = plan?.segs || []
   const curSeg = q ? segs[q.seg] : null
+  /** 周测段：答错不给重选，考试只给一次机会（见下方 bad 分支） */
+  const isTestSeg = curSeg?.k === 'test'
 
   // 开发模式把题面挂到 window：E2E 脚本否则读不到「这一题的正确答案是什么」，
   // 拼写题只能靠点字母键盘硬打。生产构建里这个分支不会执行。
@@ -1278,6 +1280,16 @@ export default function Today() {
                   // 看答案的题已扣分母、S 归 1、进错词本，没必要再重做一遍——
                   // 让他重做只会变成「照着答案点一遍」，纯浪费时间
                   <button className="btn" style={{ marginTop: 10 }} onClick={() => next()}>下一个 →</button>
+                ) : isTestSeg ? (
+                  /*
+                   * 周测不给重选。
+                   *
+                   * 「答错 → 立刻看到正确答案 → 重新选到对」在这一段等于白送：
+                   * 11-01 实测 26 个词点了 45 次，平均 1.7 次/词，右侧面板全绿，
+                   * 可 26 个词 S 一个都没上 2，第二天照样全部到期。
+                   * 考试就是一次机会，错就错，明天复习段再捞。
+                   */
+                  <button className="btn" style={{ marginTop: 10 }} onClick={() => next()}>下一个 →（周测只给一次机会）</button>
                 ) : tries >= 2 ? (
                   // 错满两次放行：再憋着只会让他乱点，分数早就按首答记过了
                   <button className="btn" style={{ marginTop: 10 }} onClick={() => next()}>下一个 →</button>

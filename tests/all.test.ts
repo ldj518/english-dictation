@@ -1337,3 +1337,21 @@ t('同一道题重复提交只算一道（11-01 假完成）', (x: T) => {
   x.eq(uniq.length, 33, '65 条流水去重成 33 道题')
   x.ck(uniq.filter(r => r.must).length < 65, '必做数不会再被灌满')
 })
+
+t('纸笔段排在周测之前（否则他走到周测就收工，一个词都不写）', (x: T) => {
+  // 2026-11-01 实测：周日 14 分钟，走到周测就用完耐心，纸笔 0 词 0 张照片。
+  const sun = buildPlan(planIn({ dayKey: '2026-11-01', gapDays: 1, dueN: 60, weakN: 8, nailN: 3 }))
+  const iP = sun.segs.findIndex(s => s.k === 'paper')
+  const iT = sun.segs.findIndex(s => s.k === 'test')
+  x.ck(iP >= 0, '周日要有纸笔段')
+  x.ck(iP < iT, '纸笔必须排在周测前面')
+  x.eq(sun.segs[iP].q, 4, '周日的纸笔收到 4 个词（约 3 分钟）')
+
+  // 工作日同理：他一场只坐 20–40 题，纸笔之前累计不能超过 25 题，否则等于没排
+  const wd = buildPlan(planIn({ dayKey: '2026-11-03', gapDays: 1, dueN: 60, weakN: 8, nailN: 3 }))
+  const jP = wd.segs.findIndex(s => s.k === 'paper')
+  const jM = wd.segs.findIndex(s => s.k === 'mean')
+  x.ck(jP >= 0 && jP < jM, '工作日的纸笔也要在句子段之前')
+  const before = wd.segs.slice(0, jP).reduce((n, s) => n + s.q, 0)
+  x.ck(before <= 25, `纸笔之前只排了 ${before} 题`)
+})

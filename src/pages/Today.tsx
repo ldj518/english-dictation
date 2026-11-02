@@ -608,6 +608,41 @@ export default function Today() {
     setQi(i => i + 1)
   }, [bank, qi])
 
+  /*
+   * 答对之后为什么还要有个「下一个」按钮（2026-11-02 20:31 现场）。
+   *
+   * 原来答对只做一件事：藏掉所有按钮，然后 setTimeout 580ms 后自动前进。
+   * 可这个定时器一失手（WebView 被切后台、系统省电、页面被回收），孩子就停在
+   * 「选项全绿、一个按钮都没有」的死界面上——那张截图就是这样，他不是不会做，
+   * 是没有下一步可点。
+   *
+   * 现在：按钮始终留着，自动前进只是锦上添花。手动点会先把待触发的定时器清掉，
+   * 否则「点完按钮 + 定时器又到点」会连跳两题。
+   */
+  const advanceTimer = useRef<number | null>(null)
+  const scheduleNext = useCallback((ms: number) => {
+    if (advanceTimer.current) window.clearTimeout(advanceTimer.current)
+    advanceTimer.current = window.setTimeout(() => {
+      advanceTimer.current = null
+      next()
+    }, ms)
+  }, [next])
+  const nextNow = useCallback(() => {
+    if (advanceTimer.current) {
+      window.clearTimeout(advanceTimer.current)
+      advanceTimer.current = null
+    }
+    next()
+  }, [next])
+
+  /** 答对之后的出口：任何时候都得有一个能按的按钮 */
+  const okBar = (mt = 10) => (
+    <div className="v4note ok" style={{ marginTop: mt }}>
+      <b>对了 ✓</b>
+      <button className="btn" style={{ marginTop: 8 }} onClick={nextNow}>下一个 →</button>
+    </div>
+  )
+
   /* ══════════ 纸笔段：写完 → 拍照 → 逐个判 ══════════ */
 
   /** 本段的全部纸笔题。纸笔段是连续的，按 seg 筛就得到整段 */
@@ -902,8 +937,15 @@ export default function Today() {
 
   const minSec = plan.minMin * 60
   const mustPct = mustAll ? Math.round((mustDone / mustAll) * 100) : 100
-  // 主进度改成「做完多少题」，不再用时间百分比——时间不满不该让孩子觉得失败
-  const donePct = bank?.qs.length ? Math.round((recs.length / bank.qs.length) * 100) : 0
+  /*
+   * 主进度按「做完多少道题」算，而且必须是去过重的数。
+   *
+   * 2026-11-02 实测面板显示「已做 56/47」——同一道题在刷新/续做后被重判，
+   * recs 里多出 9 条重复记录。分母是 47 道题，分子却按提交条数走，超过 100%
+   * 只是难看；关键是孩子会以为「做过头了」，不知道该收工还是继续。
+   */
+  const doneN = dedupeRecs(recs).length
+  const donePct = bank?.qs.length ? Math.min(100, Math.round((doneN / bank.qs.length) * 100)) : 0
 
   /* 开始页 */
   if (phase === 'start') {
@@ -1018,6 +1060,38 @@ export default function Today() {
     // 今天达标了、又正好有单元够格考 → 结算页直接给入口，不用回首页再点一次
     const gateNext = gate.done ? nextGate(progRef.current, day) : null
 
+    /*
+     * 结算页的出口（2026-11-02 20:31 现场）。
+     *
+     * 那天他卡在最后一道题上出不去：必做差 3、可题已经全做完了，而「继续」
+     * 按钮只是 setPhase('run')——回到的还是那道已经答过的题，答对→结算→继续→
+     * 原地转圈。同一条 answers 流水记了 4 遍就是转圈的痕迹。
+     *
+     * 现在：还有没判过的题才给「继续」，而且必须跳到那道题；一道不剩就不给按钮，
+     * 直接说清楚差的是哪几个词。
+     */
+    const leftQ = bank.qs.filter(x => !gradedQRef.current.has(x.id))
+    // 纸笔词没拍照 → rec.must 被压成 false → 必做永远差这几个。
+    // 光提示没用，得让他今天就能补拍（纸还在，字也写过了）。
+    const paperNoPhoto = recs.filter(r => r.kind === 'paper' && !r.must)
+
+    const redoPaper = () => {
+      const ids = new Set(paperNoPhoto.map(r => r.qid).filter(Boolean) as string[])
+      for (const id of ids) gradedQRef.current.delete(id)
+      setRecs(prev => prev.filter(r => !(r.kind === 'paper' && !r.must)))
+      const idx = bank.qs.findIndex(x => x.kind === 'paper')
+      // 纸笔中间态必须整段清掉，否则会直接停在「判分」那一步，照片还是空的
+      paperSegRef.current = -1
+      setPaperPhase('write')
+      setPaperMarks({})
+      setPaperOpen('')
+      setPaperErr('')
+      setShotPreview('')
+      setShotKey('')
+      shotIdRef.current = ''
+      if (idx >= 0) { jumpTo(idx); setPhase('run') }
+    }
+
     return (
       <Shell title="今天" noNav>
         <div className={'card pad v4wrap' + (gate.done ? ' ok' : '')}>
@@ -1050,7 +1124,9 @@ export default function Today() {
             </div>
           </div>
 
-          {!gate.done && (
+          {/* 「再做 N 题就收工」和下面「题已经全做完了」是同屏矛盾的两句话，
+              没有可做的题时就别说「再做几题」 */}
+          {!gate.done && (leftQ.length > 0 || gate.mustOk) && (
             <div className="v4note bad">
               <b>{gate.note}</b>
             </div>
@@ -1123,19 +1199,35 @@ export default function Today() {
               </>
             ) : (
               <>
-                {/* 必做没做完 → 直接回答题继续答剩下的，不加新题。
+                {/* 必做没做完 → 跳到第一道没判过的题，别原地返回（原地返回就是死循环）。
                     以前这个按钮走 addDrill，而 extraDrill 出的题 must=false，
                     补一辈子也补不上 mustDone——「差 3 题」能挂到明天。 */}
-                {!gate.mustOk && (
-                  <button className="btn" style={{ flex: 1.4 }} onClick={() => setPhase('run')}>
-                    ▶ 继续做完剩下的 {gate.needQ} 题
+                {!gate.mustOk && leftQ.length > 0 && (
+                  <button className="btn" style={{ flex: 1.4 }} onClick={() => {
+                    jumpTo(bank.qs.indexOf(leftQ[0]))
+                    setPhase('run')
+                  }}>
+                    ▶ 继续做完剩下的 {leftQ.length} 题
                   </button>
                 )}
-                <button className="btn ghost" style={{ flex: gate.mustOk ? 1 : 0.8 }} onClick={() => nav('/')}>先退出</button>
+                {paperNoPhoto.length > 0 && (
+                  <button className="btn" style={{ flex: 1.2 }} onClick={redoPaper}>
+                    📷 补拍纸笔 {paperNoPhoto.length} 词
+                  </button>
+                )}
+                <button className="btn ghost" style={{ flex: gate.mustOk || leftQ.length === 0 ? 1 : 0.8 }} onClick={() => nav('/')}>先退出</button>
               </>
             )}
           </div>
-          {!gate.done && (
+          {!gate.done && leftQ.length === 0 && (
+            <div className="v4note bad" style={{ marginTop: 10 }}>
+              <b>必做还差 {gate.needQ} 题，可今天的题已经全部做完了。</b>
+              {paperNoPhoto.length > 0
+                ? `差的是纸笔那 ${paperNoPhoto.length} 个词——它们没拍照，系统不认没照片的纸笔成绩。纸还在的话点上面「补拍」，重拍一张就算数。`
+                : '这几题补不上，明天接着做；今天先收工。'}
+            </div>
+          )}
+          {!gate.done && leftQ.length > 0 && (
             <div className="sub small" style={{ marginTop: 10, textAlign: 'center' }}>
               必做题做完就完成，不用凑时长。今天没做完的部分，明天接着做。
             </div>
@@ -1172,7 +1264,7 @@ export default function Today() {
       {/* 三格面板：恒定可见，任何时候都知道还差多少 */}
       <div className="v4panel">
         <div className="v4pg">
-          <div className="v4pv">{recs.length}<span>/{bank.qs.length}</span></div>
+          <div className="v4pv">{doneN}<span>/{bank.qs.length}</span></div>
           <div className="v4pl">已做</div>
           <div className="v4bar"><i style={{ width: donePct + '%', background: 'var(--blue)' }} /></div>
         </div>
@@ -1189,9 +1281,9 @@ export default function Today() {
 
       {/* 必做做完就给出口。剩下的是钉子词/加练，不做也算完成——
           不给这句话，孩子会以为「还有题没做完」而一直做到放弃。 */}
-      {mustAll > 0 && mustDone >= mustAll && recs.length < bank.qs.length && (
+      {mustAll > 0 && mustDone >= mustAll && doneN < bank.qs.length && (
         <div className="v4note" style={{ marginTop: 8 }}>
-          <b>今天的必做已经做完了。</b>点右上角「完成 ✓」结算就行，后面 {bank.qs.length - recs.length} 道加练不做也算完成。
+          <b>今天的必做已经做完了。</b>点右上角「完成 ✓」结算就行，后面 {bank.qs.length - doneN} 道加练不做也算完成。
         </div>
       )}
 
@@ -1283,7 +1375,7 @@ export default function Today() {
                   setVerdict(ok ? 'ok' : 'bad')
                   grade(ok, { hinted: tries > 0 })
                   if (ok) {
-                    window.setTimeout(() => next(), 520)
+                    scheduleNext(520)
                   } else {
                     setTries(t => t + 1)
                   }
@@ -1291,6 +1383,7 @@ export default function Today() {
                 {sel ? '确定' : '先选一个'}
               </button>
             )}
+            {verdict === 'ok' && okBar()}
             {verdict === 'bad' && (
               <div className="v4note bad" style={{ marginTop: 12 }}>
                 {peeked ? <>看过了：<b>{q.cn}</b>。</> : <>这个不对。<b>{q.cn}</b> 才是它的意思。</>}
@@ -1350,11 +1443,12 @@ export default function Today() {
                   setVerdict(ok ? 'ok' : 'bad')
                   grade(ok, { hinted: showCn || tries > 0 })
                   setInput('')
-                  if (ok) window.setTimeout(() => next(), 420)
+                  if (ok) scheduleNext(420)
                   else setTries(t => t + 1)
                 }}
               />
             )}
+            {verdict === 'ok' && okBar()}
             {verdict === 'bad' && peeked && (
               <div className="v4note bad" style={{ marginTop: 10 }}>
                 看过了：<b className="v4ans">{q.word}</b>
@@ -1407,12 +1501,13 @@ export default function Today() {
                   const ok = sel === q.cnKey
                   setVerdict(ok ? 'ok' : 'bad')
                   grade(ok, { hinted: tries > 0 })
-                  if (ok) window.setTimeout(() => next(), 520)
+                  if (ok) scheduleNext(520)
                   else setTries(t => t + 1)
                 }}>
                 {sel ? '确定' : '先选一个'}
               </button>
             )}
+            {verdict === 'ok' && okBar()}
             {verdict === 'bad' && (
               <div className="v4note bad" style={{ marginTop: 12 }}>
                 {peeked ? <>看过了：<b>{q.cn}</b></> : <>这句是：<b>{q.cn}</b></>}
@@ -1463,7 +1558,7 @@ export default function Today() {
                   const ok = judgeSentence(picked.map(x => x.text), sentSegs)
                   setVerdict(ok ? 'ok' : 'bad')
                   grade(ok, { hinted: tries > 0 })
-                  if (ok) window.setTimeout(() => next(), 500)
+                  if (ok) scheduleNext(500)
                   else setTries(t => t + 1)
                 }}>
                 {pool.some(x => x >= 0) ? '还有词块没用完' : '确定'}
@@ -1483,7 +1578,10 @@ export default function Today() {
                 )}
               </div>
             ) : (
-              <div className="v4note ok" style={{ marginTop: 10 }}>拼对了。{q.tip}</div>
+              <div className="v4note ok" style={{ marginTop: 10 }}>
+                拼对了。{q.tip}
+                <button className="btn" style={{ marginTop: 8 }} onClick={nextNow}>下一个 →</button>
+              </div>
             )}
           </div>
         )}

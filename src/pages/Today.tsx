@@ -25,7 +25,7 @@ import { useStore } from '../lib/store'
 import { WORDS } from '../lib/data'
 import { wordFileMap, playWordText } from '../lib/data'
 import { bjDayKey, bjDiffDays, fmtSec, fmtSecCn } from '../lib/bj'
-import { buildPlan, gateCheck, mergeCfg, mustTotalOf, settleDaysLeft, perItemSecOf, rampWeekOf, capHit, gapDaysOf, rotateByUnit, rotateUnitOf, recentSentsOf, type DayPlan } from '../lib/plan'
+import { buildPlan, gateCheck, mergeCfg, mustTotalOf, settleDaysLeft, perItemSecOf, rampWeekOf, capHit, gapDaysOf, rotateByUnit, rotateUnitOf, recentSentsOf, dedupeRecs, type DayPlan } from '../lib/plan'
 import { queueHealth, dueWordList, RETRY_CAP, type Channel } from '../lib/memory'
 import { buildReport, reportText, reportImage } from '../lib/report'
 import { reportOut } from '../lib/api'
@@ -49,6 +49,9 @@ import type { DayLog, PaperShotWord } from '../types'
 /** 单题结果（首答计入分数） */
 interface Rec {
   word: string
+  /** 题库里的唯一题号。没有它就没法判断「这是重做还是另一道题」——
+   *  2026-11-01 就是靠它查出「30 道题被记成 65 题」的。老存档没有这个字段 */
+  qid?: string
   kind: string
   correct: boolean
   peek: boolean
@@ -442,8 +445,12 @@ export default function Today() {
   // 「掌握没掌握」由 S 和分数管，闸门只管「量有没有走到」。
   // 断点续做时 recs 可能来自上一份计划，必做数会超过这一份的 mustAll，
   // 显示上夹住（判定仍用原值，超额做完当然是完成）
+  //
+  // 必须先去重再数：答错退出、再进来续做，正在做的那道会重新判一次，
+  // 同一条流水留两遍。按条数算的后果是 11-01 只做了 30 道题却显示
+  // 「必做 65/65 · 完成」，而复习、纸笔、拼句三段一道都没做。
   const mustDone = Math.min(
-    recs.filter(r => r.must).length,
+    dedupeRecs(recs).filter(r => r.must).length,
     mustAll > 0 ? mustAll : Number.MAX_SAFE_INTEGER,
   )
 
@@ -511,7 +518,7 @@ export default function Today() {
     const ms = EffTimer.lapMs(qStart.current)
     const fast = ms < cfg.fastMs && correct && !opts.hinted
     const rec: Rec = {
-      word: q.word, kind: q.kind, correct: !opts.peek && correct,
+      word: q.word, qid: q.id, kind: q.kind, correct: !opts.peek && correct,
       peek: !!opts.peek, fast, hinted: !!opts.hinted, ms,
       input: '', seg: q.seg, must: q.must,
     }
@@ -707,7 +714,7 @@ export default function Today() {
       if (gradedQRef.current.has(x.id)) continue
       gradedQRef.current.add(x.id)
       newRecs.push({
-        word: x.word, kind: 'paper', correct: ok, peek: false, fast: false,
+        word: x.word, qid: x.id, kind: 'paper', correct: ok, peek: false, fast: false,
         hinted: false, ms: perMs, input: '', seg: x.seg, must: hasPhoto ? x.must : false,
       })
       enqueueAnswer({
@@ -757,8 +764,12 @@ export default function Today() {
     if (phase !== 'wrap' || !plan || !bank) return
     if (savedRef.current === day) return     // 同一天只写一次，防 effect 重入覆盖
     savedRef.current = day
-    const perf = [...recs]
     // 先算完成判定再落库：done 是「必做 + 看答案比例」的结论，不能写死 false
+    //
+    // perf 一律是「去过重」的那一份。同一道题被重复提交（答错退出、再进来续做）
+    // 如果按条数算，gate 会被灌满：11-01 实测 30 道题 = 65 条流水 = 必做 65/65，
+    // 判定「完成」，可到期复习 21 题、纸笔 6 词、拼句 4 句一道没做。
+    const perf = dedupeRecs([...recs])
     const gate0 = gateCheck({
       effSec: timer.current?.snap().effSec || 0, plan,
       mustDone: perf.filter(r => r.must).length, mustTotal: mustAll,

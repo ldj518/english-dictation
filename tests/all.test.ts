@@ -15,6 +15,7 @@ import {
   buildPlan, tierOf, gateCheck, mustTotalOf, mergeCfg, newAllowOf,
   rampWeekOf, rampMinOf, perItemSecOf, capHit, settleDaysLeft,
   lastStudyDay, gapDaysOf, recentSentsOf, rotateUnitOf, rotateByUnit,
+  dedupeRecs,
   DEFAULT_CFG, type PlanInput,
 } from '../src/lib/plan'
 import {
@@ -1302,3 +1303,37 @@ t('到期池空的时候不排纸笔段（否则会多出一个空壳段）', (x
 })
 
 export default { results }
+t('同一道题重复提交只算一道（11-01 假完成）', (x: T) => {
+  // 真实形状：30 道题 65 条流水，其中 to one's surprise 一条题被提交 11 次
+  const rs = [
+    { qid: 'q11', must: true, correct: false },
+    { qid: 'q11', must: true, correct: false },
+    { qid: 'q11', must: true, correct: true },
+    { qid: 'q12', must: true, correct: false },
+    { qid: 'q12', must: true, correct: true },
+    { qid: 'q13', must: false, correct: true },
+  ]
+  const u = dedupeRecs(rs)
+  x.eq(u.length, 3, '三道题还是三道题')
+  x.eq(u.filter(r => r.must).length, 2, '必做按题算，不按提交次数算')
+  x.eq(u[0].correct, false, '留下的是首答，正确率不会被重做刷高')
+
+  // 同一段里同一个词真有两道题（复习词每词 2 遍）不能并掉
+  const two = dedupeRecs([
+    { qid: 'q21', must: true, correct: true },
+    { qid: 'q22', must: true, correct: true },
+  ])
+  x.eq(two.length, 2, '题号不同就是两道题')
+
+  // 老存档没有 qid：原样保留，宁可多算也不误并
+  const old = dedupeRecs([{ must: true }, { must: true }, { must: true }])
+  x.eq(old.length, 3, '没有 qid 的记录一条都不去')
+
+  // 11-01 现场：30 题 65 条 → 去重后 30；必做 65 灌不满，就不可能判「完成」
+  const rows = Array.from({ length: 65 }, (_, i) => ({
+    qid: `q${Math.floor(i / 2)}`, must: true, correct: i % 2 === 1,
+  }))
+  const uniq = dedupeRecs(rows)
+  x.eq(uniq.length, 33, '65 条流水去重成 33 道题')
+  x.ck(uniq.filter(r => r.must).length < 65, '必做数不会再被灌满')
+})

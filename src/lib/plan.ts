@@ -688,3 +688,30 @@ export function perItemSecOf(p: Progress, dayKey: string, days = 7): number {
 export function capHit(plan: DayPlan, effSec: number): boolean {
   return effSec >= plan.maxMin * 60
 }
+
+/**
+ * 同一道题被重复提交时只算一道。
+ *
+ * 触发场景（2026-11-01 实测）：答错之后退出应用，再进来续做——续做只把
+ * 「游标之前」的题锁成已判，正在做的那道会重新判一次。一天进出几次，
+ * 同一道题就在流水里留几条。
+ *
+ * 旧算法把「提交条数」当「题数」：11-01 实际只做了 30 道题，却记成
+ * 65 题 / 必做 65-65「完成」，而到期复习 21 题、纸笔 6 词、拼句 4 句
+ * 一道都没做。同一天 10-31 的 287 条流水里，不同的「词+题型」只有 174 组。
+ *
+ * 有 qid 的按 qid 去重，保留首次出现的那条（也就是首答，正确率才对得上）；
+ * 老存档里的记录没有 qid，原样保留——宁可多算，也不要把「同一段里同一个词
+ * 出现两遍」这种真·两题并成一道。
+ */
+export function dedupeRecs<T extends { qid?: string }>(rs: T[]): T[] {
+  const seen = new Set<string>()
+  const out: T[] = []
+  for (const r of rs) {
+    if (!r.qid) { out.push(r); continue }
+    if (seen.has(r.qid)) continue
+    seen.add(r.qid)
+    out.push(r)
+  }
+  return out
+}

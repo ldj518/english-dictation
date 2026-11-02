@@ -356,8 +356,22 @@ export function buildPlan(inp: PlanInput): DayPlan {
 
   const segs: PlanSeg[] = []
 
-  // ── 热身：昨天错的 3 个词，只做听音看词闪卡，不判分 ──
-  if (tier !== 'restart') segs.push(seg('warm', '热身', Math.min(3, inp.dueN), Math.min(3, inp.dueN)))
+  /*
+   * ── 预习：先听一遍、看一遍，再去考同一批词（不判分）──
+   *
+   * 2026-11-02 从 3 个扩到 8 个。当天 D1 的实账：到期 118 个词，S 最高只有 2.3
+   * （1.0 有 59 个、1.5 有 40 个），一个都没爬过 3。首答正确率 37%，而答错一次
+   * S 就归 1——一个 S=1 的词要连续 4 次答对才够到拼写门槛（canSpell 要 S≥4），
+   * 概率 1.9%，等于这批词永远不会被写、永远不会涨。池子每天到期 59 个、只清 16 个，
+   * 差额补不上，只会越堆越大。
+   *
+   * 37% 是裸考的正确率：小学词几乎忘光、音形对不上，冷启动只能瞎猜。
+   * 同一场里先给一遍再看，正确率才起得来——这是唯一能把 S 从 1.5 抬出去的杠杆。
+   *
+   * 成本很低：flash 卡每个约 8 秒，8 个多花 40 秒，且不判分、不计入必做。
+   */
+  const previewN = tier === 'restart' ? 0 : Math.min(8, inp.dueN)
+  if (previewN > 0) segs.push(seg('warm', `预习 ${previewN} 个词`, previewN, previewN))
 
   // ── 教学段统一放热身之后：趁还没疲劳把新课过一遍，教完立刻提取 ──
   if (teachN > 0) {
@@ -376,7 +390,18 @@ export function buildPlan(inp: PlanInput): DayPlan {
     segs.push(seg('sent', '拼两句老句子', 2, 2))
   } else if (tier === 'settle' || tier === 'recover') {
     // 只清到期。清账要清得多，恢复只清一半
-    const half = Math.max(6, Math.floor(dueToday / 2))
+    /*
+     * 选义段从「到期数的一半」收到「四分之一」，最少 4 题（2026-11-02）。
+     *
+     * 理由不是省时间，是这一段和「到期复习」撞题型：到期池现在 118 个词
+     * 全是 S<4，review 段出的本来就是听音选义（canSpell 要 S≥4 才给拼写）。
+     * 同一批词、同一个题型，前后各来一遍，第二遍纯属重复劳动——
+     * 而这 6 题省下来刚好换 8 个词的预习（预览）。
+     *
+     * 留 4 题的作用是「换一批词」：review 段吃前 8 个，选义段往后取，
+     * 让当天见过的词从 8 个扩到 10 个以上，而不是在原地里打转。
+     */
+    const half = Math.max(4, Math.floor(dueToday / 4))
     // 词数减半、题数不变：同样时间，每个词多做一遍（见 qbank 的 pushGraded）。
     // 到期池清得慢一点没关系——S 涨上去之后这些词本来就不用天天来。
     segs.push(seg('review', '到期复习', reviewWordsOf(dueToday), dueToday))
@@ -386,7 +411,9 @@ export function buildPlan(inp: PlanInput): DayPlan {
      * 刚复习完的词正好拿来写，是这一段最该验的东西。
      */
     if (dueToday > 0) segs.push(seg('paper', '纸笔 3 词', 3, 3))
-    if (inp.nailN > 0) segs.push(seg('drill', `钉子词 ${Math.min(5, inp.nailN)} 个`, Math.min(5, inp.nailN), Math.min(5, inp.nailN) * 2))
+    // 钉子词从 5 词 10 题收到 3 词 6 题：错 ≥4 次的词本来就在到期池里排最前，
+    // review 段第一个就考它们，这一段只是换题型的补充，不需要再来 10 道
+    if (inp.nailN > 0) segs.push(seg('drill', `钉子词 ${Math.min(3, inp.nailN)} 个`, Math.min(3, inp.nailN), Math.min(3, inp.nailN) * 2))
     segs.push(seg('choice', '听音选义', half, half))
     // 积压期只读不出：读懂整句不占工作记忆，拼装会拖慢清账节奏
     if (tier === 'settle') segs.push(seg('mean', '读懂两句', 2, 2))

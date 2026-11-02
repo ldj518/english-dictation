@@ -1217,11 +1217,29 @@ export default function Today() {
       {/* ── 题卡 ── */}
       <div className="card pad v4q">
         {q?.kind === 'flash' && (
+          /*
+           * 预习卡（原「热身」）。
+           *
+           * 文案改了：原来写「听一遍，看一遍」，孩子不知道看它有啥用，往往一路点过去。
+           * 现在明说「马上要考」——同一场里这 8 个词紧接着就考（qbank 里取的就是
+           * review 段要用的同一批），先看一眼的正确率远高于裸考。
+           *
+           * 加音节：他的核心症状是音形对不上（小学词几乎忘光），
+           * 拆成音节再配合读音，比整词死记更容易对上。
+           */
           <div className="v4center">
-            <div className="v4prompt">听一遍，看一遍</div>
+            <div className="v4prompt">先看一眼，下面要考</div>
             <div className="v4word" onClick={() => void play(q)}>{q.word}</div>
+            {/* 拆不出音节就整行不显示——phrase 类词（Mid-Autumn Festival）会原样返回，
+                和上面一行字一模一样，白占一行还让人以为看错了 */}
+            {syllableText(q.word) !== q.word && (
+              <div className="v4syl">{syllableText(q.word)}</div>
+            )}
             <div className="v4cnMini">{q.cn}</div>
-            <button className="btn" onClick={() => { timer.current?.tap(); next() }}>下一个</button>
+            {/* 给个能按的按钮，别只写「点单词可以再听一遍」——
+                他看长句慢，一个 🔊 按钮比一句提示管用 */}
+            <button className="v4playmini" onClick={() => void play(q)}>🔊 再听一遍</button>
+            <button className="btn" onClick={() => { timer.current?.tap(); next() }}>记住了 →</button>
           </div>
         )}
 

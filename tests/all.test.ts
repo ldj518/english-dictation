@@ -1355,3 +1355,32 @@ t('纸笔段排在周测之前（否则他走到周测就收工，一个词都�
   const before = wd.segs.slice(0, jP).reduce((n, s) => n + s.q, 0)
   x.ck(before <= 25, `纸笔之前只排了 ${before} 题`)
 })
+
+t('预习段：只给「今天不考拼写」的词，且不增加总题量', (x: T) => {
+  // 2026-11-02 的账：到期 118 个词、S 最高 2.3、首答 37%、答错归 1。
+  // 一个 S=1 的词要连续 4 次答对才够到 canSpell 的 S≥4，概率 1.9% ——
+  // 所以这 118 个词既考不到拼写、也涨不上去。预习是唯一能抬正确率的杠杆。
+  const strong = { word: 'weekend', cn: '周末', S: 16 }
+  const middle = { word: 'holiday', cn: '假日', S: 8 }
+  const weak = Array.from({ length: 12 }, (_, i) => ({
+    word: `w${String(i).padStart(2, '0')}`, cn: `词${i}`, S: 1.5,
+  }))
+  // S≥4 的词排在最前面：预习段不能把他们也印成 flash 卡（那就是直接给默写答案）
+  const due = [strong, middle, ...weak]
+  const plan = buildPlan(planIn({ dayKey: '2026-11-02', gapDays: 0, dueN: due.length, weakN: 12, nailN: 0 }))
+  const bank = buildQBank({ plan, dueWords: due, newWords: [], fileMap: new Map(), profileId: 't', enter: 1 })
+
+  const wSeg = plan.segs.findIndex(s => s.k === 'warm')
+  x.eq(wSeg, 0, '预习必须是第一段')
+  x.eq(plan.segs[0].q, 8, '预习 8 个词')
+
+  const flash = bank.qs.filter(q => q.kind === 'flash')
+  x.eq(flash.length, 8, '题库里确实是 8 张 flash 卡')
+  const strongWords = [strong.word, middle.word]
+  x.ck(flash.every(q => !strongWords.includes(q.word)),
+    `S≥4 的词不该进预习（等于给拼写答案）：${flash.filter(q => strongWords.includes(q.word)).map(q => q.word).join(',')}`)
+  x.ck(flash.every(q => !q.scored && !q.must), '预习不判分、不计入必做')
+
+  // 总题数不能被预习撑大：他一天只坐 20–40 题
+  x.ck(plan.segs.reduce((s, g) => s + g.q, 0) <= 42, '清账档总题数仍守在 42 以内')
+})

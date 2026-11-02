@@ -406,9 +406,28 @@ export function buildQBank(opts: BuildOpts): QBank {
 
     switch (s.k) {
       case 'warm': {
-        // 热身：只做听音看词、不判分，并且**故意取 review 段要考的头几个词**——
-        // 先看一眼再考，比考完再看有效（这才是热身的意义，不是另找几个词做题）
-        for (const w of due.slice(0, Math.min(3, s.words))) {
+        /*
+         * 预习：只做听音看词、不判分，并且**故意取 review 段要考的头几个词**——
+         * 先看一眼再考，比考完再看有效（这才是预习的意义，不是另找几个词做题）。
+         *
+         * 2026-11-02 从 3 个扩到 8 个。当天 D1 的实账：
+         *   到期 118 个词，S 最高只有 2.3（1.0 有 59 个、1.5 有 40 个、2.0 有 12 个），
+         *   一个都没爬过 3。首答正确率 37%，而答错一次 S 就归 1 —— 一个 S=1 的词
+         *   要连续 4 次答对才够到拼写门槛（`canSpell` 要 S≥4），概率 1.9%，
+         *   等于这 118 个词永远不会被写、永远不会涨。池子每天到期 59 个、只清 16 个，
+         *   差额永远补不上。
+         *
+         * 37% 是**裸考**的正确率：小学词几乎忘光、音形对不上，冷启动只能瞎猜。
+         * 同一场里先给一遍「听一遍 + 看一遍」，再去考，正确率才上得去——
+         * 这是唯一能把 S 从 1.5 抬出去的杠杆。加题量没用，他一天就坐 20–40 题。
+         *
+         * 只取「今天不会考拼写」的词：flash 卡上写着完整英文，
+         * 给一个马上要默写的词看一眼就是泄题（防泄题是硬约束）。
+         * 池子里全是 S≥4 时退回原样——不能因为过滤把这一段排空。
+         */
+        const pre = due.filter(w => !canSpell(w))
+        const pool = pre.length ? pre : due
+        for (const w of pool.slice(0, Math.min(s.words, pool.length))) {
           push({ kind: 'flash', word: w.word, cn: cn(w.word), file: fileOf(w.word), scored: false, must: false })
         }
         break

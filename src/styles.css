@@ -461,11 +461,16 @@ button.fg:active{transform:scale(.96)}
 .v4prompt{font-size:12.5px;color:var(--sub);font-weight:700;letter-spacing:.3px}
 .v4word{font-size:34px;font-weight:800;letter-spacing:.5px;line-height:1.25;word-break:break-word}
 .v4cnMini{font-size:14px;color:var(--sub)}
+.v4hintmini{font-size:12px;color:var(--sub);opacity:.75;margin-top:6px}
 .v4syl{font-size:14px;color:var(--blue);letter-spacing:1px;font-weight:600}
 .v4teachcn{font-size:19px;font-weight:700;line-height:1.5;margin-top:2px}
 .v4play{background:var(--blue-soft);color:var(--blue);border-radius:999px;
   padding:8px 16px;font-size:13.5px;font-weight:700}
 .v4play:active{opacity:.7}
+/* 预习卡上的小播放键：卡片里已经有一行大字，别再放个同样大的按钮抢位置 */
+.v4playmini{background:var(--blue-soft);color:var(--blue);border-radius:999px;
+  padding:6px 14px;font-size:12.5px;font-weight:700;margin-top:8px}
+.v4playmini:active{opacity:.7}
 
 /* ── 选义 ── */
 .v4opts{display:flex;flex-direction:column;gap:8px;margin-top:12px}

@@ -64,11 +64,21 @@ async function post<T>(path: string, body: unknown, method = 'POST'): Promise<T 
   }
 }
 
-/** 上传照片，返回 R2 key；失败返回空串（不抛，调用方按「没拍照」处理） */
-export async function uploadPaperPhoto(file: File, studentId: string): Promise<string> {
+/**
+ * 上传照片，返回 R2 key；失败返回空串（不抛，调用方按「没拍照」处理）。
+ *
+ * 2026-11-02 起纸笔是硬闸门（不拍不让判分），所以上传失败不能再是「可以明天补」——
+ * 那等于把孩子堵死在拍照这一步。改为重试 2 次（共 3 次），间隔 700ms／1500ms：
+ * 晚高峰走 VPS 反代回 CF，实测第一次失败、第二次成功的情况很常见。
+ */
+export async function uploadPaperPhoto(file: File, studentId: string, tries = 2): Promise<string> {
   const small = await compressImage(file)
-  const key = await uploadPhoto(small, studentId)
-  return key || ''
+  let key = ''
+  for (let i = 0; i <= tries && !key; i++) {
+    key = (await uploadPhoto(small, studentId)) || ''
+    if (!key && i < tries) await new Promise(r => setTimeout(r, i === 0 ? 700 : 1500))
+  }
+  return key
 }
 
 /**

@@ -209,6 +209,11 @@ export interface ResumePaper {
   photoKey: string
   /** 词 → 自评结论 */
   marks: Record<string, boolean>
+  /**
+   * 今天主动跳过了纸笔段（没拍）。必须存：刷新后如果忘了这件事，
+   * 必做总数会把这 3 个词又算回去，「必做 24/24」变成「24/27」，当天永远完不成。
+   */
+  skip?: boolean
 }
 
 const resumeKey = (profileId: string) => `eng-dict-resume:${profileId}`

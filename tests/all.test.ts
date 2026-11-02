@@ -1384,3 +1384,30 @@ t('预习段：只给「今天不考拼写」的词，且不增加总题量', (x
   // 总题数不能被预习撑大：他一天只坐 20–40 题
   x.ck(plan.segs.reduce((s, g) => s + g.q, 0) <= 42, '清账档总题数仍守在 42 以内')
 })
+
+t('跳过纸笔：必做可以满，但当天不算完成', (x: T) => {
+  // 背景（2026-11-02）：纸笔段原来有个「这次不拍，直接判」的一键后门，
+  // 孩子两次都从这里过——3 个词自评全对、0 张照片。照片是纸笔唯一的凭证，
+  // 所以现在要么拍照进判分，要么整段跳过、当天不算完成。
+  const plan = buildPlan(planIn({ dayKey: '2026-11-03', gapDays: 1, dueN: 60, weakN: 8, nailN: 3 }))
+
+  // 正常做完（没跳纸笔）
+  const g1 = gateCheck({ effSec: 900, plan, mustDone: 24, mustTotal: 24, peekN: 0, qN: 30 })
+  x.ck(g1.done, '没跳纸笔、必做做完 → 完成')
+  x.eq(g1.note, '今天完成')
+  x.eq(g1.paperSkip, false, '默认不是跳过')
+
+  // 跳过纸笔：mustTotal 已经把纸笔那几个词剔掉了，所以是 24/24，但不能算完成
+  const g2 = gateCheck({
+    effSec: 900, plan, mustDone: 24, mustTotal: 24, peekN: 0, qN: 30, paperSkip: true,
+  })
+  x.ck(!g2.done, '跳过纸笔 → 必做满了也不算完成')
+  x.ck(g2.note.includes('纸笔'), `说明要点名纸笔：${g2.note}`)
+  x.eq(g2.needQ, 0, '不能说「还差几题」——那 3 个词已经不在必做里了')
+  x.ck(g2.mustOk, '必做本身是满的，问题只在纸笔')
+
+  // 老调用（不传 paperSkip）行为一点不能变
+  const g3 = gateCheck({ effSec: 0, plan, mustDone: 0, mustTotal: 24, peekN: 0, qN: 0 })
+  x.ck(!g3.done, '没做完当然不算完成')
+  x.eq(g3.needQ, 24, '还差多少题照旧')
+})

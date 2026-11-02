@@ -619,6 +619,16 @@ export interface GateInput {
   mustTotal: number
   peekN: number
   qN: number
+  /**
+   * 今天主动跳过了纸笔段（没拍照）。
+   *
+   * 纸笔是唯一「不在屏幕上作答」的环节，照片是它的全部凭证——自评全对
+   * 而没有照片，等于什么都没交。所以跳过了就是跳过，必做可以满，但当天不算完成。
+   *
+   * 注意：跳过时 mustTotal 已经把这几个词剔掉了（见 Today 的 mustAll），
+   * 否则必做永远是 24/27，凑不满，孩子会卡在结算页出不去（2026-11-02 实测）。
+   */
+  paperSkip?: boolean
 }
 
 export interface GateResult {
@@ -626,6 +636,8 @@ export interface GateResult {
   timeOk: boolean
   mustOk: boolean
   peekOk: boolean
+  /** 今天跳过了纸笔段 */
+  paperSkip: boolean
   done: boolean
   /** 距目标时长还差多少秒（展示用） */
   needSec: number
@@ -653,12 +665,17 @@ export function gateCheck(g: GateInput): GateResult {
   const timeOk = g.effSec >= g.plan.minMin * 60
   const needSec = Math.max(0, g.plan.minMin * 60 - g.effSec)
   const needQ = Math.max(0, g.mustTotal - g.mustDone)
+  const paperSkip = !!g.paperSkip
   let note = ''
-  if (mustOk && peekOk) note = '今天完成'
+  if (mustOk && peekOk && paperSkip) note = '纸笔没做（没拍照），今天不算完成'
+  else if (mustOk && peekOk) note = '今天完成'
   else if (!mustOk && !peekOk) note = `还有 ${needQ} 题没做完，另外看答案的题太多了`
   else if (!mustOk) note = `再做 ${needQ} 题就收工`
   else note = '看答案的题太多了，今天不算完成'
-  return { timeOk, mustOk, peekOk, done: mustOk && peekOk, needSec, needQ, note }
+  return {
+    timeOk, mustOk, peekOk, paperSkip, needSec, needQ, note,
+    done: mustOk && peekOk && !paperSkip,
+  }
 }
 
 /** 计划的「必做」题目总数（判分段才算） */

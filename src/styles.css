@@ -661,4 +661,20 @@ button.fg:active{transform:scale(.96)}
 /* 判分页的答案是「标准答案」，不是「错的那个」；红字会读成判错，改成正文色 */
 .v4paperans .v4ans{color:var(--ink)}
 .v4shot{display:block;width:100%;max-height:230px;object-fit:cover;margin-top:12px;
-  border-radius:12px;border:1px solid var(--line)}
+  border-radius:12px;border:1px solid var(--line);cursor:zoom-in}
+
+/* 判分页顶上那行「你拍的那张纸」：小卡片，不占地方，点开看大图。
+   给他一个「拿不准就放大看看我写了什么」的入口，照片才不是只给家长看的东西。
+   原来做成整宽缩略图，88px 高 + cover 把 A4 裁成一条，反而像界面出错 */
+.v4shotbar{display:flex;align-items:center;gap:10px;width:100%;margin-top:10px;padding:8px 10px;
+  background:var(--card);border:1px solid var(--line);border-radius:12px;cursor:zoom-in;text-align:left}
+.v4shotbar img{width:46px;height:46px;object-fit:cover;border-radius:8px;flex:none;
+  border:1px solid var(--line)}
+.v4shotbar span{font-size:14px;color:var(--text)}
+.v4shotbar b{margin-left:auto;font-size:12px;color:var(--sub);font-weight:500;flex:none}
+
+/* 全屏大图 */
+.shotbig{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.88);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px}
+.shotbig img{max-width:100%;max-height:82vh;border-radius:10px;object-fit:contain}
+.shotbigtip{margin-top:14px;font-size:13px;color:#fff;opacity:.7}

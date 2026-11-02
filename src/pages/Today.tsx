@@ -161,6 +161,18 @@ export default function Today() {
   /** 本地预览（objectURL），上传成功后显示缩略图 */
   const [shotPreview, setShotPreview] = useState('')
   const [shotKey, setShotKey] = useState('')
+  /** 点缩略图放大看自己写的字 */
+  const [shotBig, setShotBig] = useState(false)
+  /**
+   * 今天跳过了纸笔段（没拍照）。
+   *
+   * 2026-11-02 之前「这次不拍，直接判」是个一键后门：他两次都从这里过，
+   * 3 个词自评全对、0 张照片。现在拍照是硬闸门，跳过只能整段跳，
+   * 并且当天不算完成（照片是纸笔唯一的凭证）。
+   */
+  const [paperSkip, setPaperSkip] = useState(false)
+  /** 「今天先不做纸笔」的二次确认 */
+  const [paperSkipAsk, setPaperSkipAsk] = useState(false)
   /** 当前纸笔段绑定到哪一段；变了就把上面那堆重置 */
   const paperSegRef = useRef<number>(-2)
   /** 落 paper_shots 的请求。判分不等它——网络慢的时候不能让孩子干等 */
@@ -327,10 +339,17 @@ export default function Today() {
     // 会把刚恢复的照片和自评清掉。
     if (resume.paper) {
       paperSegRef.current = resume.paper.seg
-      setPaperPhase(resume.paper.phase)
-      setPaperMarks(resume.paper.marks || {})
-      setShotKey(resume.paper.photoKey || '')
-      shotIdRef.current = resume.paper.shotId || ''
+      /*
+       * 老存档兜底：v10 之前「不拍也能判」，留下 phase='judge' 但没照片的存档。
+       * 现在拍照是硬闸门，这种状态回去只能是一屏没凭据的答案——直接退回拍照那步。
+       */
+      const rp = resume.paper
+      setPaperPhase(rp.phase === 'judge' && !rp.photoKey ? 'photo' : rp.phase)
+      setPaperMarks(rp.phase === 'judge' && !rp.photoKey ? {} : (rp.marks || {}))
+      setShotKey(rp.photoKey || '')
+      shotIdRef.current = rp.shotId || ''
+      // 跳过纸笔这件事必须跟着断点回来，否则必做总数会把那 3 个词又算进去
+      setPaperSkip(!!rp.skip)
     }
     // 续做之后结算必须重写：退出时那份 dayLog 是半截的，不重置 savedRef 就永远改不回来
     savedRef.current = ''
@@ -377,7 +396,7 @@ export default function Today() {
     const paper = cur && cur.kind === 'paper'
       ? {
         seg: cur.seg, phase: paperPhase, shotId: shotIdRef.current,
-        photoKey: shotKey, marks: paperMarks,
+        photoKey: shotKey, marks: paperMarks, skip: paperSkip,
       }
       : undefined
     saveResume(profile.id, {
@@ -389,7 +408,7 @@ export default function Today() {
       idleSec: timer.current?.snap().idleSec || 0,
       paper,
     })
-  }, [phase, qi, recs, bank, plan, day, profile.id, paperPhase, paperMarks, shotKey])
+  }, [phase, qi, recs, bank, plan, day, profile.id, paperPhase, paperMarks, shotKey, paperSkip])
 
   /* ── 计时器：启动 + 每秒刷新 + 切后台暂停 ── */
   useEffect(() => {
@@ -441,7 +460,17 @@ export default function Today() {
   }, [bank, qi, q])
 
   /** 必做进度 */
-  const mustAll = bank ? bank.qs.filter(x => x.must).length : 0
+  /**
+   * 必做总数。
+   *
+   * 跳过纸笔段时把那几个词整条剔掉——不能只把 rec.must 压成 false 留着总数：
+   * 那样必做永远停在 24/27，结算页只能一直说「再做 3 题就收工」，而那 3 题
+   * 就是纸笔本身，孩子点「继续」回到的还是同一道题（2026-11-02 的无限循环）。
+   * 剔掉之后是「必做 24/24，但纸笔没做 → 今天不算完成」，诚实，也能正常退出。
+   */
+  const mustAll = bank
+    ? bank.qs.filter(x => x.must && !(paperSkip && x.kind === 'paper')).length
+    : 0
   // 必做 = 做完就算（不要求做对）。
   // 要求「全做对」是死结：一个词都不会的孩子点一百遍也达不成，第二天照样从头再来。
   // 「掌握没掌握」由 S 和分数管，闸门只管「量有没有走到」。
@@ -694,12 +723,17 @@ export default function Today() {
 
   /** 拍照：压缩 → 传 R2 → 落词表 → 进判分页 */
   const onPickPhoto = useCallback(async (file: File | null) => {
-    if (!file) return
+    if (!file) {
+      // 点了拍照又退出来（没给相机权限时就是这样）：必须说一句，否则他以为按钮坏了
+      setPaperErr('没拍到照片。再点一次「📷 拍一张」，或者用下面「从相册里选一张」。')
+      return
+    }
     setPaperBusy(true); setPaperErr('')
     try {
       const key = await uploadPaperPhoto(file, profile.id)
       if (!key) {
-        setPaperErr('照片没传上去（可能是网络）。可以先判分，明天再补拍也行。')
+        // 纸笔是硬闸门，不能再说「先判分明日补拍」——那就等于把孩子堵在这里
+        setPaperErr('照片没传上去（网络不太好）。再点一次「📷 拍一张」，一般第二次就能成。')
         return
       }
       setShotKey(key)
@@ -711,13 +745,28 @@ export default function Today() {
     }
   }, [profile.id, startShot])
 
-  /** 这次不拍，直接判。仍然落一条 shot（photo_key 空），家长页会标「缺凭证」 */
-  const skipPhoto = useCallback(() => {
+  /**
+   * 今天先不做纸笔：整段跳过去。
+   *
+   * 和旧版「这次不拍，直接判」的区别：
+   *  · 旧版拍不拍都能判分，只是不给分 → 他两次都走这条，3 词全自评对、0 张照片。
+   *  · 现在要么拍照进判分，要么整段不做。不给「判了但不作数」这条中间路——
+   *    那条路既浪费他的时间，也污染数据（judged 3/3 全对，家长看着像是完成了）。
+   *
+   * 不写 answers、不建 shot；当天不算完成（gateCheck 的 paperSkip）。
+   */
+  const skipPaperSeg = useCallback(() => {
     setPaperErr('')
+    setPaperSkipAsk(false)
     setShotPreview('')
-    void startShot('')
-    setPaperPhase('judge')
-  }, [startShot])
+    setPaperSkip(true)
+    if (!bank || !q) return
+    // 整段记成「处理过」，否则结算页的 leftQ 里还留着这 3 题，
+    // 会给一个「继续做完剩下的 3 题」把人送回刚跳过的地方。
+    for (const x of bank.qs.filter(y => y.seg === q.seg)) gradedQRef.current.add(x.id)
+    const nxt = bank.qs.findIndex(x => x.seg > q.seg)
+    jumpTo(nxt === -1 ? bank.qs.length : nxt)
+  }, [bank, q, jumpTo])
 
   /**
    * 整段判完：一次写账。
@@ -811,6 +860,7 @@ export default function Today() {
       effSec: timer.current?.snap().effSec || 0, plan,
       mustDone: perf.filter(r => r.must).length, mustTotal: mustAll,
       peekN: perf.filter(r => r.peek).length, qN: perf.length,
+      paperSkip,
     })
     // 只有真做完才清断点。没做完就点「结束」看一眼的，存档必须留着——
     // 否则他每次中途退出，第二天又是从第 1 题重来，断点续做等于白做。
@@ -1055,6 +1105,7 @@ export default function Today() {
     const gate = gateCheck({
       effSec: snap.effSec, plan, mustDone,
       mustTotal: mustAll, peekN: recs.filter(r => r.peek).length, qN: recs.length,
+      paperSkip,
     })
     const wrongList = Array.from(new Set(recs.filter(r => !r.correct || r.peek).map(r => r.word)))
     // 今天达标了、又正好有单元够格考 → 结算页直接给入口，不用回首页再点一次
@@ -1075,10 +1126,19 @@ export default function Today() {
     // 光提示没用，得让他今天就能补拍（纸还在，字也写过了）。
     const paperNoPhoto = recs.filter(r => r.kind === 'paper' && !r.must)
 
+    /*
+     * 回到纸笔第一步重新做。两条路都用它：
+     *  · 老路径：判了但没拍照（rec.must 被压成 false）
+     *  · 新路径：今天跳过了纸笔（paperSkip），现在想补
+     */
     const redoPaper = () => {
       const ids = new Set(paperNoPhoto.map(r => r.qid).filter(Boolean) as string[])
       for (const id of ids) gradedQRef.current.delete(id)
       setRecs(prev => prev.filter(r => !(r.kind === 'paper' && !r.must)))
+      // 跳过的那几个词被记成「处理过」，补做时必须放开，否则 leftQ 里看不到它们
+      for (const x of bank.qs.filter(y => y.kind === 'paper')) gradedQRef.current.delete(x.id)
+      setPaperSkip(false)
+      setPaperSkipAsk(false)
       const idx = bank.qs.findIndex(x => x.kind === 'paper')
       // 纸笔中间态必须整段清掉，否则会直接停在「判分」那一步，照片还是空的
       paperSegRef.current = -1
@@ -1210,16 +1270,16 @@ export default function Today() {
                     ▶ 继续做完剩下的 {leftQ.length} 题
                   </button>
                 )}
-                {paperNoPhoto.length > 0 && (
+                {(paperNoPhoto.length > 0 || paperSkip) && (
                   <button className="btn" style={{ flex: 1.2 }} onClick={redoPaper}>
-                    📷 补拍纸笔 {paperNoPhoto.length} 词
+                    📷 现在补做纸笔
                   </button>
                 )}
                 <button className="btn ghost" style={{ flex: gate.mustOk || leftQ.length === 0 ? 1 : 0.8 }} onClick={() => nav('/')}>先退出</button>
               </>
             )}
           </div>
-          {!gate.done && leftQ.length === 0 && (
+          {!gate.done && leftQ.length === 0 && !paperSkip && (
             <div className="v4note bad" style={{ marginTop: 10 }}>
               <b>必做还差 {gate.needQ} 题，可今天的题已经全部做完了。</b>
               {paperNoPhoto.length > 0
@@ -1229,7 +1289,10 @@ export default function Today() {
           )}
           {!gate.done && leftQ.length > 0 && (
             <div className="sub small" style={{ marginTop: 10, textAlign: 'center' }}>
-              必做题做完就完成，不用凑时长。今天没做完的部分，明天接着做。
+              {paperSkip
+                // 必做已经满了还写「必做题做完就完成」，和上面那句「未完成」自相矛盾
+                ? '必做题做完了，就差纸笔这一项。纸还在的话，点上面「现在补做纸笔」拍一张。'
+                : '必做题做完就完成，不用凑时长。今天没做完的部分，明天接着做。'}
             </div>
           )}
         </div>
@@ -1617,18 +1680,20 @@ export default function Today() {
                 <div className="v4prompt" style={{ textAlign: 'center' }}>把本子摊平，拍一张</div>
                 <div className="sub small" style={{ textAlign: 'center', marginTop: 4, lineHeight: 1.7 }}>
                   整页拍进去，别歪、别逆光<br />
-                  拍完才给你看答案，所以先拍
+                  <b>拍了才给你看答案</b>，所以先拍
                 </div>
                 {shotPreview && (
-                  <img src={shotPreview} alt="刚拍的听写本" className="v4shot" />
+                  <img src={shotPreview} alt="刚拍的听写本" className="v4shot"
+                    onClick={() => setShotBig(true)} />
                 )}
                 {/* 断点恢复回来时本地预览已经没了，但 R2 上的照片还在 */}
                 {!shotPreview && shotKey && (
-                  <img src={photoUrl(shotKey, profile.id)} alt="这次拍的听写本" className="v4shot" />
+                  <img src={photoUrl(shotKey, profile.id)} alt="这次拍的听写本" className="v4shot"
+                    onClick={() => setShotBig(true)} />
                 )}
                 <label className={'btn' + (paperBusy ? ' ghost' : '')}
                   style={{ marginTop: 14, width: '100%', display: 'block', textAlign: 'center' }}>
-                  {paperBusy ? '正在上传…' : shotPreview ? '重拍一张' : '📷 拍照'}
+                  {paperBusy ? '正在上传…' : shotPreview ? '重拍一张' : '📷 拍一张'}
                   <input type="file" accept="image/*" capture="environment"
                     style={{ display: 'none' }} disabled={paperBusy}
                     onChange={e => {
@@ -1637,11 +1702,41 @@ export default function Today() {
                       void onPickPhoto(f || null)
                     }} />
                 </label>
+                {/*
+                 * 从相册选：安卓/微信里 capture 有时不弹相机、直接给相册，
+                 * 也有孩子习惯先拍了放着再挑。给他第二条路，别让「拍不了」变成死路。
+                 */}
+                <label className="btn ghost"
+                  style={{ marginTop: 8, width: '100%', display: 'block', textAlign: 'center' }}>
+                  从相册里选一张
+                  <input type="file" accept="image/*"
+                    style={{ display: 'none' }} disabled={paperBusy}
+                    onChange={e => {
+                      const f = e.target.files && e.target.files[0]
+                      e.currentTarget.value = ''
+                      void onPickPhoto(f || null)
+                    }} />
+                </label>
                 {paperErr && <div className="v4note bad" style={{ marginTop: 10 }}>{paperErr}</div>}
-                <button className="btn ghost" style={{ marginTop: 8, width: '100%' }}
-                  onClick={skipPhoto} disabled={paperBusy}>
-                  这次不拍，直接判
-                </button>
+                {!paperSkipAsk ? (
+                  <button className="btn ghost"
+                    style={{ marginTop: 10, width: '100%', fontSize: 12, opacity: .55 }}
+                    onClick={() => setPaperSkipAsk(true)} disabled={paperBusy}>
+                    今天不做了（今天不算完成）
+                  </button>
+                ) : (
+                  <div className="v4note bad" style={{ marginTop: 10 }}>
+                    <b>不拍的话，这 {paperQs.length} 个词今天白写</b>，明天还得重写一遍，今天也不算完成。
+                    <div className="row" style={{ gap: 8, marginTop: 10 }}>
+                      <button className="btn" style={{ flex: 1.3 }} onClick={() => setPaperSkipAsk(false)}>
+                        还是拍一下
+                      </button>
+                      <button className="btn ghost" style={{ flex: 1 }} onClick={skipPaperSeg}>
+                        确定今天不做
+                      </button>
+                    </div>
+                  </div>
+                )}
               </>
             )}
 
@@ -1651,7 +1746,20 @@ export default function Today() {
                 <div className="v4prompt" style={{ textAlign: 'center' }}>
                   对着本子看，第 {paperDone}/{paperQs.length} 个已判
                 </div>
-                {/* 没拍照要说清楚后果，别让他判完才发现今天白做 */}
+                {/*
+                 * 照片钉在判分页顶上，点一下放大。
+                 * 这不是「家长在看你」——是他拿不准某个词怎么拼的时候，能放大看自己
+                 * 到底写了什么。照片对他有用，他才愿意拍（2026-11-02 两次 0 张照片，
+                 * 根子在于拍照对他只有麻烦、没有好处）。
+                 */}
+                {(shotPreview || shotKey) && (
+                  <button className="v4shotbar" onClick={() => setShotBig(true)}>
+                    <img src={shotPreview || photoUrl(shotKey, profile.id)} alt="你写的这张纸" />
+                    <span>你拍的那张纸</span>
+                    <b>点开放大 ›</b>
+                  </button>
+                )}
+                {/* 老存档兜底：v10 之前「不拍直接判」留下的状态，不会再产生 */}
                 {!shotKey && (
                   <div className="v4paperwarn">
                     这次没拍照，这几个词不算成绩，今天也不算完成。
@@ -1711,6 +1819,14 @@ export default function Today() {
                   {paperDone < paperQs.length ? `还有 ${paperQs.length - paperDone} 个没判` : '提交判分'}
                 </button>
               </>
+            )}
+
+            {/* 大图：判分时拿不准就放大看自己写的字 */}
+            {shotBig && (
+              <div className="shotbig" onClick={() => setShotBig(false)}>
+                <img src={shotPreview || photoUrl(shotKey, profile.id)} alt="听写本大图" />
+                <div className="shotbigtip">点一下关掉</div>
+              </div>
             )}
           </div>
         )}

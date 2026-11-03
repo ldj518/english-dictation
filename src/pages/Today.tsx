@@ -1456,13 +1456,22 @@ export default function Today() {
             <button className="v4play" onClick={() => void play(q)}>🔊 点我读一遍</button>
             <div className="v4word">{q.word}</div>
             <div className="v4syl">{syllableText(q.word)}</div>
-            {taught ? (
-              <div className="v4teachcn">{q.cn}</div>
-            ) : (
-              <button className="btn ghost" style={{ marginTop: 6 }} onClick={() => setTaught(true)}>看意思</button>
-            )}
-            <button className="btn" style={{ marginTop: 14 }} disabled={!taught}
-              onClick={() => { timer.current?.tap(); next() }}>
+            {taught && <div className="v4teachcn">{q.cn}</div>}
+            {/*
+              * 原来这里挂了两个按钮：「看意思」（ghost，小）+「先看意思」（主按钮，disabled）。
+              * 主按钮是实心大蓝块、写着「先看意思」，可它 disabled——孩子点它没反应，
+              * 得回头去找上面那个小字按钮。这正是「一顿点」的一部分：
+              * 界面上最像「下一步」的那个东西，是死的。
+              *
+              * 现在只留一个：没展开时点它出中文，展开后点它进下一题。
+              * 防泄题的规矩不变——中文仍然是点了才出来。
+              */}
+            <button className="btn" style={{ marginTop: 14 }}
+              onClick={() => {
+                timer.current?.tap()
+                if (!taught) { setTaught(true); return }
+                next()
+              }}>
               {taught ? '记住了，下一个' : '先看意思'}
             </button>
           </div>

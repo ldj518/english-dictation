@@ -30,6 +30,11 @@ interface AuditRow {
 
 const ID_RE = /^[a-zA-Z0-9_-]{1,32}$/
 
+/** 北京日期。due_day 全站都是 UTC+8 的 yyyy-mm-dd，别用服务器本地时区 */
+function bjDay(ts: number): string {
+  return new Date(ts + 8 * 3600_000).toISOString().slice(0, 10)
+}
+
 function parseJson<T>(s: unknown, fallback: T): T {
   if (typeof s !== 'string') return fallback
   try {
@@ -76,7 +81,31 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
         `UPDATE answers SET correct = ? WHERE student_id = ? AND day_key = ? AND word = ? AND kind = 'paper'`
       ).bind(to ? 1 : 0, row.student_id, row.day_key, word).run()
 
-      return ok({ shotId, word, from, to, rightN })
+      /*
+       * 改判必须落到记忆强度上，否则家长只是改了个数字：
+       * 孩子自评全对 → 纸笔按产出档翻倍 → S 涨到 2.3 → 后天再考；
+       * 家长看着照片上明明是错的，第二天这个词却不会复习。
+       *
+       * 判错：S 打回 1、明天重考、lapses+1（累计够 4 进钉子词）。
+       * 判对：不加固——孩子已经按对记过分了，别让家长手一抖把 S 顶上去。
+       *
+       * updated_at 取 now 很关键：progress.ts 反写 word_state 带
+       * `WHERE excluded.updated_at >= word_state.updated_at`，
+       * 只有「更新的数据」能覆盖，孩子手机上那份旧快照晚到也不会把这刀改回去。
+       */
+      if (!to) {
+        const due = bjDay(now + 86400_000)
+        await env.DB.prepare(
+          `INSERT INTO word_state
+             (student_id, word, s, due_day, lapses, streak, master, ok_n, all_n, updated_at)
+           VALUES (?,?,1,?,1,0,0,0,1,?)
+           ON CONFLICT(student_id, word) DO UPDATE SET
+             s = 1, due_day = excluded.due_day, lapses = word_state.lapses + 1,
+             streak = 0, master = 0, updated_at = excluded.updated_at`
+        ).bind(row.student_id, word, due, now).run()
+      }
+
+      return ok({ shotId, word, from, to, rightN, dueDay: to ? null : bjDay(now + 86400_000) })
     }
 
     /* ── 判完回写自评 ── */

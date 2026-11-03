@@ -43,7 +43,7 @@ import { warmAudio } from '../lib/warmAudio'
 import { judge, judgeWithFirst } from '../lib/storage'
 import { syllableText } from '../lib/syllables'
 import { readHintOf } from '../lib/readHint'
-import { uploadPaperPhoto, createShot, saveMarks, photoUrl } from '../lib/paperShot'
+import { uploadPaperPhoto, createShot, saveMarks, flushPendingMarks, photoUrl } from '../lib/paperShot'
 import type { DayLog, PaperShotWord } from '../types'
 
 /** 单题结果（首答计入分数） */
@@ -320,6 +320,15 @@ export default function Today() {
   }, [day, profile.id])
 
   useEffect(() => { void build() }, [build])
+
+  /**
+   * 补发上次没送出去的纸笔判分结论。
+   *
+   * 2026-11-03 那次：判完分了、答案流水也落了，可 paper_shots.judged_at 还是 0，
+   * 家长端拿到的 words 全是 ok:null，连「改判」那块都不渲染。
+   * 现在判分结论会先在本地留一份，这里开机补一脚。
+   */
+  useEffect(() => { void flushPendingMarks().catch(() => 0) }, [])
 
   /* ── 断点续做 ──────────────────────────────────────────
    * 孩子的工作日实测只有 10–13 分钟，一天的必做是 30 多道，他几乎每次都是

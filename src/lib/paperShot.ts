@@ -98,18 +98,78 @@ export async function createShot(args: {
   return r?.shotId || ''
 }
 
-/** 判完分回写结论。shotId 为空就跳过（离线时服务端没落上，本地账照走） */
-export async function saveMarks(shotId: string, words: PaperShotWord[]): Promise<boolean> {
-  if (!shotId) return false
-  const rightN = words.filter(w => w.ok === true).length
+/* ── 判分结论的待补队列 ────────────────────────────────
+ * 2026-11-03 踩的坑：孩子判完分了、答案流水也落了，可 paper_shots.judged_at
+ * 还是 0——那一枪 marks 发出去没回来，`post` 把失败吞掉，页面上没有任何痕迹。
+ * 后果是家长端拿到的 words 全是 ok:null，连「判得对/判错了」那块都不渲染，
+ * 家长看着照片上写错的词，界面上却没有地方能改。
+ *
+ * 所以判分结论先落本地，发成功才删；没发成功等下次开页面补。
+ * 这条队列比照片重要：照片丢了可以重拍，判分结论丢了家长就没法核对。
+ */
+const PENDING_KEY = 'eng-dict-papermarks'
+interface PendingMarks { shotId: string; marks: { word: string; ok: boolean | null }[]; at: number }
+
+function readPending(): PendingMarks[] {
+  try {
+    const raw = localStorage.getItem(PENDING_KEY)
+    const list = raw ? JSON.parse(raw) as PendingMarks[] : []
+    return Array.isArray(list) ? list.filter(x => x && x.shotId) : []
+  } catch { return [] }
+}
+
+function writePending(list: PendingMarks[]): void {
+  try {
+    if (!list.length) localStorage.removeItem(PENDING_KEY)
+    else localStorage.setItem(PENDING_KEY, JSON.stringify(list.slice(-20)))
+  } catch { /* 配额满就算了，不能因为补发队列把答题搞崩 */ }
+}
+
+function stashMarks(shotId: string, marks: { word: string; ok: boolean | null }[]): void {
+  writePending([...readPending().filter(x => x.shotId !== shotId), { shotId, marks, at: Date.now() }])
+}
+
+function unmarkPending(shotId: string): void {
+  writePending(readPending().filter(x => x.shotId !== shotId))
+}
+
+async function sendMarks(shotId: string, marks: { word: string; ok: boolean | null }[]): Promise<boolean> {
   const r = await post('/paper-shots', {
     shotId,
     action: 'marks',
-    marks: words.map(w => ({ word: w.word, ok: w.ok })),
-    rightN,
-    totalN: words.length,
+    marks,
+    rightN: marks.filter(w => w.ok === true).length,
+    totalN: marks.length,
   })
   return !!r
+}
+
+/**
+ * 判完分回写结论。shotId 为空就跳过（离线时服务端没落上，本地账照走）。
+ *
+ * 先落本地再发，发失败留在队列里。重试两次，间隔递增——
+ * 晚高峰走 VPS 反代回 CF，第一次 5xx 第二次成功很常见。
+ */
+export async function saveMarks(shotId: string, words: PaperShotWord[], tries = 2): Promise<boolean> {
+  if (!shotId) return false
+  const marks = words.map(w => ({ word: w.word, ok: w.ok }))
+  stashMarks(shotId, marks)
+  for (let i = 0; i <= tries; i++) {
+    if (await sendMarks(shotId, marks)) { unmarkPending(shotId); return true }
+    if (i < tries) await new Promise(r => setTimeout(r, 600 * (i + 1)))
+  }
+  return false
+}
+
+/** 补发之前没送出去的判分结论。开页面、进家长端时各调一次，失败就留着下次 */
+export async function flushPendingMarks(): Promise<number> {
+  const list = readPending()
+  if (!list.length) return 0
+  let done = 0
+  for (const p of list) {
+    if (await sendMarks(p.shotId, p.marks)) { unmarkPending(p.shotId); done++ }
+  }
+  return done
 }
 
 /** 家长改判：一条一条改，每条都留痕，不覆盖孩子的原始判断 */

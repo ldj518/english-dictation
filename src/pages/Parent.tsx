@@ -19,7 +19,7 @@ import {
 } from '../lib/api'
 import { getPlanTrack } from '../lib/data'
 import { todayStr, load, weekStartStr } from '../lib/storage'
-import { fetchShots, auditWord, type ShotRow } from '../lib/paperShot'
+import { fetchShots, auditWord, flushPendingMarks, type ShotRow } from '../lib/paperShot'
 import type { PaperShotWord } from '../types'
 import { reviewSummary } from '../lib/reviewQueue'
 import { sharePoster, weekPoster } from '../lib/poster'
@@ -71,20 +71,16 @@ function fmtWhen(ts: number): string {
  * 抽哪两个必须是「同一天永远一样」：不然家长刷新一次换两个词，
  * 等于把全卷都批了一遍，孩子也永远不知道会被抽到哪。
  */
-function pickAudit(words: PaperShotWord[], seed: string, k = 2): PaperShotWord[] {
-  if (!words.length) return []
-  let h = 2166136261
-  for (let i = 0; i < seed.length; i += 1) {
-    h ^= seed.charCodeAt(i)
-    h = Math.imul(h, 16777619) >>> 0
-  }
-  const idx = words.map((_, i) => i)
-  for (let i = idx.length - 1; i > 0; i -= 1) {
-    h = (Math.imul(h, 1103515245) + 12345) >>> 0
-    const j = h % (i + 1)
-    const t = idx[i]; idx[i] = idx[j]; idx[j] = t
-  }
-  return idx.slice(0, Math.min(k, words.length)).map(i => words[i])
+/**
+ * 全部列出，不做抽检。
+ *
+ * 之前只随机抽 2 个：一天 3 个词也就算了，字写错了常常正好没抽到；
+ * 而且 2026-11-03 那次判分结论没落库（words 全是 ok:null），
+ * 抽检区直接从「判过分的词」里取，结果一个都不显示——
+ * 家长对着照片看见错字，界面上却没有地方能改。
+ */
+function auditCands(words: PaperShotWord[]): PaperShotWord[] {
+  return words
 }
 
 function prevDay(d: string): string {
@@ -110,7 +106,7 @@ function ShotBlock({ row, day, onAudit }: {
   const judged = row.words.filter(w => finalOf(w) !== null)
   const right = judged.filter(w => finalOf(w) === true).length
   const pending = row.words.filter(w => finalOf(w) === null).length
-  const picks = pickAudit(row.words.filter(w => w.parentOk === undefined && w.ok !== null), day + row.id)
+  const picks = auditCands(row.words)
 
   return (
     <div style={{ border: '1px solid var(--line)', borderRadius: 12, padding: 12, marginBottom: 10, background: '#fbfcfe' }}>
@@ -151,22 +147,33 @@ function ShotBlock({ row, day, onAudit }: {
 
       {picks.length > 0 && (
         <div style={{ marginTop: 12, padding: 10, borderRadius: 10, background: 'var(--gold-soft)' }}>
-          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>抽检 2 个（随手看一眼纸上就行）</div>
-          {picks.map(w => (
-            <div key={w.word} className="between" style={{ gap: 8, marginTop: 6 }}>
-              <div style={{ fontSize: 13, lineHeight: 1.5, minWidth: 0 }}>
-                <b>{w.word}</b>
-                <span className="sub small" style={{ marginLeft: 6 }}>{w.cn}</span>
-                <span className="sub small" style={{ marginLeft: 6, whiteSpace: 'nowrap' }}>他判{w.ok ? '对' : '错'}</span>
+          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>
+            对着照片逐个核（改了会写进记忆）
+          </div>
+          <div className="sub small" style={{ marginBottom: 4, lineHeight: 1.6 }}>
+            判错的词第二天会重新考一遍。孩子没判过的（显示「—」）也可以在这里直接给结论。
+          </div>
+          {picks.map(w => {
+            const cur = w.parentOk === undefined ? w.ok : w.parentOk
+            return (
+              <div key={w.word} className="between" style={{ gap: 8, marginTop: 6 }}>
+                <div style={{ fontSize: 13, lineHeight: 1.5, minWidth: 0 }}>
+                  <b>{w.word}</b>
+                  <span className="sub small" style={{ marginLeft: 6 }}>{w.cn}</span>
+                  <span className="sub small" style={{ marginLeft: 6, whiteSpace: 'nowrap' }}>
+                    {w.ok === null || w.ok === undefined ? '他没判' : `他判${w.ok ? '对' : '错'}`}
+                    {w.parentOk !== undefined && <b style={{ color: 'var(--blue)', marginLeft: 3 }}>已改</b>}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: 6, flex: 'none' }}>
+                  <button className={'btn sm' + (cur === true ? '' : ' ghost')} style={{ fontSize: 12, padding: '5px 10px' }}
+                    onClick={() => onAudit(w.word, w.ok ?? null, true)}>写对了</button>
+                  <button className={'btn sm' + (cur === false ? '' : ' ghost')} style={{ fontSize: 12, padding: '5px 10px' }}
+                    onClick={() => onAudit(w.word, w.ok ?? null, false)}>写错了</button>
+                </div>
               </div>
-              <div style={{ display: 'flex', gap: 6, flex: 'none' }}>
-                <button className="btn sm" style={{ fontSize: 12, padding: '5px 10px' }}
-                  onClick={() => onAudit(w.word, w.ok, !!w.ok)}>判得对</button>
-                <button className="btn ghost sm" style={{ fontSize: 12, padding: '5px 10px' }}
-                  onClick={() => onAudit(w.word, w.ok, !w.ok)}>判错了</button>
-              </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       )}
 
@@ -292,6 +299,9 @@ export default function Parent() {
   useEffect(() => {
     if (online !== true) return
     let cancel = false
+    // 先把孩子那边没送出去的判分结论补一遍，再拉留底——
+    // 否则拉到的还是 ok:null，家长端一个可改的词都不显示
+    void flushPendingMarks().catch(() => 0)
     fetchPapers(profile.id).then(list => { if (!cancel) setPhotos(list) })
     fetchRecordings(profile.id).then(list => { if (!cancel) setRecs(list) })
     return () => { cancel = true }
@@ -323,17 +333,19 @@ export default function Parent() {
   }, [online, profile.id, shotsRev])
 
   /**
-   * 家长抽检：改判会同步修正当天 answers 里那一条的 correct，
+   * 家长改判：改判会同步修正当天 answers 里那一条的 correct，
    * 所以家长页的「纸笔正确率」和这里的自评数会对上。
    *
-   * 不改 word_state（记忆强度）：那是孩子手机上算的，下次同步会把它推回来，
-   * 服务端改了也留不住。所以改判影响的是「记录准不准」，不是「明天复习哪些词」。
+   * 判错还会把 word_state 的 S 打回 1、明天重考（见 /api/paper-shots 的 audit）。
+   * 这一点 2026-11-03 之前没做，改判只是改数字，孩子第二天照样不复习。
    */
   const doAudit = async (shotId: string, word: string, from: boolean | null, to: boolean) => {
     setAuditMsg('')
     const okRes = await auditWord({ shotId, word, from, to })
     if (!okRes) { setAuditMsg('没连上云端，这次核对没保存'); return }
-    setAuditMsg('已记录，当天的纸笔正确率跟着改了。')
+    setAuditMsg(to
+      ? '已记录。这个词按写对算。'
+      : '已记录：写错的词明天会重新考一遍。')
     setShotsRev(v => v + 1)
   }
 

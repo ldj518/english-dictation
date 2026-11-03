@@ -46,6 +46,14 @@ export interface DayLog {
   qN: number
   rightN: number
   peekN: number
+  /**
+   * 去重前的原始记录条数（诊断用）。
+   *
+   * 2026-11-03 账面 qN=69，可答案流水按 (seq,word) 去重只有 53 道题。
+   * 光看 qN 分不清是「多做了 16 题」还是「同一题被记了两遍」，
+   * 把原始条数一起存下来，下次一眼就能看出差额。
+   */
+  qRaw?: number
   /** 今天是否完成（必做清空 + 看答案不超 40%；时长不参与判定） */
   done: boolean
   /** 分段流水账（战报按它画时间条） */

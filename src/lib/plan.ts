@@ -151,6 +151,15 @@ export interface PlanInput {
   weakN: number
   /** 钉子词数（lapses ≥ 4） */
   nailN: number
+  /**
+   * 手上有几个「拼写没过」的词（v11）。
+   *
+   * 只有它 > 0，工作日与清账档才排纸笔段——原来排不排只看 «今天有没有到期词»。
+   * 到期池迟早会被清空，可拼写错词是另一条独立的线：词到期复习时
+   * 只用选择题就能答对，S 涨到 4 之后拼写关才会再考它，那时候早就忘了。
+   * 这一段的存在理由是「写」，理由在就不该被到期数关掉。
+   */
+  paperN?: number
   /** 近 7 天遗忘率 0–1 */
   forgetRate: number
   /** 近 7 天单题中位耗时（秒），没有历史用 20 */
@@ -320,6 +329,7 @@ export function buildPlan(inp: PlanInput): DayPlan {
     : baseMin
   const maxMin = weekend ? cfg.maxMinWeekend : cfg.maxMinWork
   const tier = tierOf(inp.gapDays, inp.dueN, cfg, inp.dayKey)
+  const paperN = inp.paperN || 0
 
   // 目标交互次数：时间下限 ÷ 单题耗时。手快 → 题多，手慢 → 题少，时间一样。
   const perItem = Math.min(60, Math.max(6, inp.perItemSec || 20))
@@ -410,7 +420,7 @@ export function buildPlan(inp: PlanInput): DayPlan {
      * 积压档一天只有 39 题，他工作日就做 20–40 题——排在第 37 题等于没排。
      * 刚复习完的词正好拿来写，是这一段最该验的东西。
      */
-    if (dueToday > 0) segs.push(seg('paper', '纸笔 3 词', 3, 3))
+    if (dueToday > 0 || paperN > 0) segs.push(seg('paper', '纸笔 3 词', 3, 3))
     // 钉子词从 5 词 10 题收到 3 词 6 题：错 ≥4 次的词本来就在到期池里排最前，
     // review 段第一个就考它们，这一段只是换题型的补充，不需要再来 10 道
     if (inp.nailN > 0) segs.push(seg('drill', `钉子词 ${Math.min(3, inp.nailN)} 个`, Math.min(3, inp.nailN), Math.min(3, inp.nailN) * 2))
@@ -458,7 +468,7 @@ export function buildPlan(inp: PlanInput): DayPlan {
      * 排在「巩固」之后是第 40 题，等于不存在（11-01 周日版纸笔 0 词就是这么来的）。
      * 3 个词连写带拍照判分约 2 分钟。到期池空的时候不排——没有词可写，qbank 会产出空段。
      */
-    if (dueToday > 0) segs.push(seg('paper', '纸笔 3 词', 3, 3))
+    if (dueToday > 0 || paperN > 0) segs.push(seg('paper', '纸笔 3 词', 3, 3))
     segs.push(seg('choice', '听音选义', Math.max(5, Math.min(dueToday, 10)), Math.max(5, Math.min(dueToday, 10))))
     // 段名写「巩固」不写「拼写」：这一段按词的 S 分流，
     // S 低的词出的是听音选义，写「拼写」就和实际题型对不上

@@ -183,6 +183,16 @@ export function mergeProgress(a: Progress, b: Progress): Progress {
       : (v.at || 0) === (r.at || 0) && (v.n || 0) > (r.n || 0) ? v : r
   }
 
+  // 拼写错词（v11）：并集，同一个词取更晚的那天（越近越该练）。
+  // 注意不能「取并集就算完」——一边拼对了会删词，另一边还留着旧的错记。
+  // 这里没有「拼对」的时间戳可对比，所以宁可留着：多写一个已经会写的词，
+  // 成本是多写一遍；漏写一个写不出的词，成本是明天再错一次。
+  const spellMiss: NonNullable<Progress['spellMiss']> = { ...(b.spellMiss || {}) }
+  for (const [k, v] of Object.entries(a.spellMiss || {})) {
+    const r = spellMiss[k]
+    if (!r || v > r) spellMiss[k] = v
+  }
+
   // 日账本：同一天取最后写入的那份（同天重做以后一次为准）
   const dayLog: NonNullable<Progress['dayLog']> = { ...(b.dayLog || {}) }
   for (const [k, v] of Object.entries(a.dayLog || {})) {
@@ -226,6 +236,7 @@ export function mergeProgress(a: Progress, b: Progress): Progress {
     settings: { ...a.settings },
     // v4/v5
     wordState,
+    spellMiss,
     dayLog,
     tests,
     // 学习参数与迁移标记：本地优先（每台设备自己调过什么，不该被云端改回去）。

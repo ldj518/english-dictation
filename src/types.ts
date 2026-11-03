@@ -257,6 +257,18 @@ export interface Progress {
 
   /** 词级记忆强度：word -> 状态。取代 review 固定档位，日队列的唯一来源 */
   wordState?: Record<string, WordState>
+  /**
+   * 拼写这一关没过的词：word -> 最近一次拼错的北京日（2026-11-03）。
+   *
+   * 为什么要单独记：`wordState.S` 只说明「现在多强」，分不出这个词是
+   * 认不出（选择题错了）还是写不出（拼写错了）。而纸笔段该练的恰恰是后者——
+   * 11-03 那场拼写 10 题只对 2 题，`succeed in doing sth` 磨了 26 秒还是错，
+   * 这些词在到期池里和「只是没记住意思」的词混在一起，纸笔段按到期顺序
+   * 随便抓 3 个，经常抓到的不是最该动笔的那几个。
+   *
+   * 拼对一次就删掉：记的是「现在还写不出来」，不是「曾经错过」。
+   */
+  spellMiss?: Record<string, string>
   /** 每日会话账本：yyyy-mm-dd -> 当日进度与成绩（战报、家长后台、续做都读它） */
   dayLog?: Record<string, DayLog>
   /** 学习配置（家长后台可改，与 parent_rules 分开存，避免整体替换抹字段） */

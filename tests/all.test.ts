@@ -23,6 +23,7 @@ import {
   GATE_PASS, SPELL_PASS, PATCH_DAYS,
 } from '../src/lib/gate'
 import { bjAddDays, bjDayKey, bjDiffDays } from '../src/lib/bj'
+import { mergeSpellMiss } from '../src/lib/spellMiss'
 import { mergeProgress } from '../src/lib/sync'
 import { buildReport, reportText } from '../src/lib/report'
 import { EffTimer } from '../src/lib/timer'
@@ -1302,6 +1303,89 @@ t('到期池空的时候不排纸笔段（否则会多出一个空壳段）', (x
   x.ck(!paper, '没有词可写就不排这一段')
 })
 
+
+/* ══════════ 纸笔选词（v11）：先写拼写没过的词 ══════════ */
+
+t('纸笔段优先练拼写没过的词，而不是从到期池顺序抓', (x: T) => {
+  // 背景（2026-11-03）：拼写 10 题只对 2 题，succeed in doing sth 磨了 26 秒还是错。
+  // 这 8 个错词和「只是没记住意思」的词混在一个到期池里，纸笔段按顺序抓 3 个，
+  // 经常抓不到它们——那一段是全流程唯一练「写」的地方，抓错词等于白花 3 分钟。
+  const wj = wordsJson as { word: string; cn: string }[]
+  const due = wj.slice(0, 60).map(w => ({ word: w.word, cn: w.cn, S: 1 }))
+
+  // 挑 3 个「拼写没过」的词，故意放在到期池的末尾
+  const missSrc = wj.slice(54, 57)
+  const miss = missSrc.map(w => ({ word: w.word, cn: w.cn, S: 1 }))
+  x.ck(!due.slice(0, 3).some(d => miss.some(m => m.word === d.word)), '前提：错词不在到期池前三个')
+
+  const plan = buildPlan(planIn({ dayKey: '2026-11-04', gapDays: 1, dueN: 60, weakN: 40, nailN: 0 }))
+  const bank = buildQBank({
+    plan, dueWords: due, newWords: [], fileMap: new Map(), profileId: 't', enter: 1, paperMiss: miss,
+  })
+  const pi = plan.segs.findIndex(s => s.k === 'paper')
+  x.ck(pi >= 0, '工作日要排纸笔段')
+  const qs = bank.qs.filter(q => q.seg === pi)
+  x.eq(qs.length, 3, '纸笔段 3 个词')
+  x.ck(qs.every(q => miss.some(m => m.word === q.word)), `纸笔段应全是拼写错词：${qs.map(q => q.word).join(',')}`)
+})
+
+t('没有拼写错词时，纸笔段照旧从到期池抓（老行为不能变）', (x: T) => {
+  const wj = wordsJson as { word: string; cn: string }[]
+  const due = wj.slice(0, 20).map(w => ({ word: w.word, cn: w.cn, S: 1 }))
+  const plan = buildPlan(planIn({ dayKey: '2026-11-04', gapDays: 1, dueN: 20, weakN: 30, nailN: 0 }))
+  const bank = buildQBank({
+    plan, dueWords: due, newWords: [], fileMap: new Map(), profileId: 't', enter: 1,
+  })
+  const pi = plan.segs.findIndex(s => s.k === 'paper')
+  const qs = bank.qs.filter(q => q.seg === pi)
+  x.eq(qs.length, 3, '还是 3 个词，不能因为没传 paperMiss 就变空')
+  x.ck(qs.every(q => due.some(d => d.word === q.word)), '词都来自到期池')
+})
+
+t('拼写错词够多时，纸笔段不掺到期池的词', (x: T) => {
+  const wj = wordsJson as { word: string; cn: string }[]
+  const due = wj.slice(0, 20).map(w => ({ word: w.word, cn: w.cn, S: 1 }))
+  const miss = wj.slice(100, 108).map(w => ({ word: w.word, cn: w.cn, S: 1 }))
+  const plan = buildPlan(planIn({ dayKey: '2026-11-04', gapDays: 1, dueN: 20, weakN: 30, nailN: 0 }))
+  const bank = buildQBank({
+    plan, dueWords: due, newWords: [], fileMap: new Map(), profileId: 't', enter: 1, paperMiss: miss,
+  })
+  const pi = plan.segs.findIndex(s => s.k === 'paper')
+  const qs = bank.qs.filter(q => q.seg === pi)
+  x.eq(qs.length, 3, '只要 3 个')
+  x.ck(qs.every(q => miss.some(m => m.word === q.word)), '一个到期池的词都不该混进来')
+})
+
+t('到期池空了、但手上还有拼写错词 → 纸笔段照样排', (x: T) => {
+  // 只看到期数决定排不排，等于让拼写这条线跟着到期池一起消失。
+  // 而这些词 S=1，拼写关要 S≥4 才出题，它们以后根本不会再被考「写」。
+  const p1 = buildPlan(planIn({ dayKey: '2026-11-04', gapDays: 1, dueN: 0, weakN: 0, nailN: 0, paperN: 0 }))
+  x.ck(!p1.segs.some(s => s.k === 'paper'), '没有词可写就不排')
+
+  const p2 = buildPlan(planIn({ dayKey: '2026-11-04', gapDays: 1, dueN: 0, weakN: 0, nailN: 0, paperN: 5 }))
+  const paper = p2.segs.find(s => s.k === 'paper')
+  x.ck(!!paper, '有拼写错词就要排')
+  x.eq(paper?.words, 3, '还是 3 个词，不加量')
+})
+
+
+t('纸笔词池：服务端的账和本地的账取并集，同词取更近那天', (x: T) => {
+  // 两边判定口径一样（当天首次拼写判定为错），并集不会打架。
+  // 取更近的日期只是为了排序说得通：越近的越该先写。
+  const local = { rich: '2026-11-03', ride: '2026-11-01' }
+  const remote = [
+    { word: 'ride', day: '2026-11-03' },      // 服务端有更近的记录
+    { word: 'stay in', day: '2026-11-02' },
+  ]
+  const m = mergeSpellMiss(local, remote)
+  x.eq(m.length, 3, '并集三个词')
+  x.eq(m[0].word, 'rich', '最近的排最前')
+  x.eq(m.find(i => i.word === 'ride')?.day, '2026-11-03', '同词取更近的那天')
+  x.ck(m.some(i => i.word === 'stay in'), '服务端独有的词也进来')
+
+  // 本地空、服务端也空 → 空数组，调用方要能退回到期池
+  x.eq(mergeSpellMiss(undefined, []).length, 0, '都没有就是空')
+})
 export default { results }
 t('同一道题重复提交只算一道（11-01 假完成）', (x: T) => {
   // 真实形状：30 道题 65 条流水，其中 to one's surprise 一条题被提交 11 次

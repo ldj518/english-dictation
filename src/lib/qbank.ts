@@ -196,6 +196,15 @@ export interface BuildOpts {
    * 这里不硬排除（库里句数有限），只是让 pickSents 把它们排到队尾。
    */
   recentSents?: string[]
+  /**
+   * 最近拼写这一关没过的词（v11），按「错得越近排越前」。
+   *
+   * 纸笔段优先用它，而不是从到期池里按顺序抓。
+   * 依据是 11-03 的实账：拼写 10 题只对 2 题，而这 8 个错词和
+   * 「只是没记住意思」的词混在同一个到期池里，按顺序抓 3 个经常抓不到它们。
+   * 纸上写一遍是唯一能练「写」的通道，抓错了词，这一段就白花 3 分钟。
+   */
+  paperMiss?: WordItem[]
 }
 
 /**
@@ -516,11 +525,40 @@ export function buildQBank(opts: BuildOpts): QBank {
       }
       case 'paper': {
         // 纸笔：屏幕只给中文，纸上写；写完拍照，再逐个对照答案自判。
-        // 词池必须给兜底：工作日也会排这一段（3 词），如果哪天到期池刚好清空了，
+        //
+        // 选词顺序（v11）：拼写没过的词 → 到期池 → 钉子词 → 新词。
+        // 第一条是这次改的重点：这一段是全流程唯一练「写」的地方，
+        // 写谁比写几个更重要。抓一堆「意思都还没记住」的词去写，
+        // 他连写什么都不知道（11-03 拼写 10 题只对 2 题，错词全没进过纸笔）。
+        const miss = opts.paperMiss || []
+        const picked: WordItem[] = []
+        const has = (w: string) => picked.some(x => x.word === w)
+        for (const w of miss) {
+          if (picked.length >= s.words) break
+          if (!has(w.word)) picked.push(w)
+        }
+        // 不够再用到期池补。takeDue 会把游标往后推，后面的段接着吃后面的词，
+        // 所以这里多要一点（要 2 倍）——被去重挡掉的不会再进池子。
+        if (picked.length < s.words) {
+          for (const w of takeDue(s.words * 2)) {
+            if (picked.length >= s.words) break
+            if (!has(w.word)) picked.push(w)
+          }
+        }
+        // 池子必须给兜底：工作日也会排这一段（3 词），如果哪天到期池刚好清空了，
         // takeDue 会返回空数组，这一段就变成「0.5 分钟、0 道题」的空壳。
-        let picked = takeDue(s.words)
-        if (!picked.length) picked = nail.slice(0, s.words)
-        if (!picked.length) picked = fresh.slice(0, s.words)
+        if (picked.length < s.words) {
+          for (const w of nail) {
+            if (picked.length >= s.words) break
+            if (!has(w.word)) picked.push(w)
+          }
+        }
+        if (picked.length < s.words) {
+          for (const w of fresh) {
+            if (picked.length >= s.words) break
+            if (!has(w.word)) picked.push(w)
+          }
+        }
         for (const w of picked) {
           push({
             kind: 'paper', word: w.word, cn: cn(w.word), file: fileOf(w.word),

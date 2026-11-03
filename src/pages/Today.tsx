@@ -24,7 +24,7 @@ import LetterKeyboard from '../components/LetterKeyboard'
 import { useStore } from '../lib/store'
 import { WORDS } from '../lib/data'
 import { wordFileMap, playWordText } from '../lib/data'
-import { bjDayKey, bjDiffDays, fmtSec, fmtSecCn } from '../lib/bj'
+import { bjDayKey, bjDiffDays, bjAddDays, fmtSec, fmtSecCn } from '../lib/bj'
 import { buildPlan, gateCheck, mergeCfg, mustTotalOf, settleDaysLeft, perItemSecOf, rampWeekOf, capHit, gapDaysOf, rotateByUnit, rotateUnitOf, recentSentsOf, dedupeRecs, type DayPlan } from '../lib/plan'
 import { queueHealth, dueWordList, RETRY_CAP, type Channel } from '../lib/memory'
 import { buildReport, reportText, reportImage } from '../lib/report'
@@ -44,6 +44,7 @@ import { judge, judgeWithFirst } from '../lib/storage'
 import { syllableText } from '../lib/syllables'
 import { readHintOf } from '../lib/readHint'
 import { uploadPaperPhoto, createShot, saveMarks, flushPendingMarks, photoUrl } from '../lib/paperShot'
+import { fetchSpellMiss, mergeSpellMiss } from '../lib/spellMiss'
 import type { DayLog, PaperShotWord } from '../types'
 
 /** 单题结果（首答计入分数） */
@@ -115,7 +116,7 @@ function normGraded(raw: Iterable<[string, unknown]>): Map<string, GradMark> {
 
 export default function Today() {
   const nav = useNavigate()
-  const { progress, profile, gradeOne, saveDay, saveLive } = useStore()
+  const { progress, profile, gradeOne, noteSpellMiss, saveDay, saveLive } = useStore()
 
   const day = todayStr()
   const cfg = useMemo(() => mergeCfg(progress.studyCfg), [progress.studyCfg])
@@ -205,7 +206,12 @@ export default function Today() {
 
   const build = useCallback(async () => {
     const pg = progRef.current
-    const fm = await wordFileMap().catch(() => new Map<string, string>())
+    // 音频映射要等（本地缓存查一遍），拼写错词是「选词优化」——
+    // 两件事并行，别让后者给开局加一次往返延迟
+    const [fm, remoteMiss] = await Promise.all([
+      wordFileMap().catch(() => new Map<string, string>()),
+      fetchSpellMiss(profile.id).catch(() => []),
+    ])
     setFileMap(fm)
     audioRef.current = fm
 
@@ -257,6 +263,22 @@ export default function Today() {
     const schoolUnit = sch.unit
     const schoolLeft = sch.left
 
+    /*
+     * 纸笔段优先练「拼写没过」的词（v11）。
+     *
+     * 账有两份：服务端从 answers 算（最全，11-03 之前的老错词也在里面），
+     * 本地 progress.spellMiss 兜底（离线时照排）。取并集，同词取更近那天。
+     *
+     * 只取近两周：更早的错记已经不说明现在写不写得出来，
+     * 而且这些词明天到期复习照样会碰见，不必在纸上补一遍。
+     * 取 8 个是周日纸笔段的上限，多的给后面的场次留着。
+     */
+    const missSince = bjAddDays(day, -14)
+    const paperMiss = mergeSpellMiss(pg.spellMiss, remoteMiss)
+      .filter(m => m.day >= missSince && !!pg.wordState?.[m.word])
+      .slice(0, 8)
+      .map(m => ({ word: m.word, cn: cnOf(m.word), S: pg.wordState?.[m.word]?.S }))
+
     const p = buildPlan({
       dayKey: day,
       gapDays: gap,
@@ -267,6 +289,7 @@ export default function Today() {
       perItemSec: perItem,
       hasNew,
       schoolLeft,
+      paperN: paperMiss.length,
       rampWeek: rampWeekOf(pg.rampFrom || day, day),
       cfg: pg.studyCfg,
     })
@@ -289,7 +312,7 @@ export default function Today() {
     ]
     const newWords = freshSorted.slice(0, p.newN).map(w => ({ word: w.word, cn: cnOf(w.word) }))
 
-    if (!due.length && !newWords.length) {
+    if (!due.length && !newWords.length && !paperMiss.length) {
       setErr('还没有可学的词。先去做一次听写或单元测，系统会建立记忆状态。')
       setPhase('start')
       return
@@ -298,6 +321,7 @@ export default function Today() {
     const b = buildQBank({
       plan: p, dueWords: due, newWords, nailWords: nails,
       unit: schoolUnit, fileMap: fm, profileId: profile.id,
+      paperMiss,
       // 跨天去重：前几天做过的句子今天排到队尾（一个单元只有 23–34 句，
       // 每天 3–5 句，不去重的话第二周开始全是上周原句）
       recentSents: recentSentsOf(pg, day),
@@ -603,6 +627,7 @@ export default function Today() {
     // 实测一天里 search for 写 8 遍才对，S 仍然是 1，第二天照常到期——
     // 孩子最费力的那部分练习，系统一点都没接住。
     if (q.scored) {
+
       const ch: Channel = q.kind === 'spell' ? 'spell'
         : q.kind === 'paper' ? 'paper'
           : q.kind === 'sent' ? 'sent'
@@ -620,6 +645,13 @@ export default function Today() {
       const retryOk = !first && !!mark && mark.bad && rec.correct && mark.retry < RETRY_MAX
 
       if (first || retryOk) {
+        /*
+         * 拼写关的错词记在**首次判定**上（v11），补救不算：
+         * 第一次写不出来就是他真实的水平，后面照着提示写对了，
+         * 不改变「明天纸上还得写一遍」这件事。记错题不是记分，不适用补判规则。
+         */
+        if (first && ch === 'spell') noteSpellMiss(q.word, rec.correct)
+
         gradedRef.current.set(q.word, {
           first: first ? (recog ? 'recog' : 'prod') : mark!.first,
           bad: first ? !rec.correct : mark!.bad,
@@ -636,7 +668,7 @@ export default function Today() {
         })
       }
     }
-  }, [q, cfg.fastMs, gradeOne])
+  }, [q, cfg.fastMs, gradeOne, noteSpellMiss])
 
   /** 下一题 */
   const next = useCallback(() => {
@@ -829,6 +861,17 @@ export default function Today() {
       if (hasPhoto && x.scored && !gradedRef.current.has(x.word)) {
         gradedRef.current.set(x.word, { first: 'prod', bad: !ok, retry: 0 })
         gradeOne(x.word, ok, { channel: 'paper' })
+        /*
+         * 纸笔是拼写错词唯一的「出口」（v11）。
+         *
+         * 拼错的词 S 归 1，而拼写题要 S≥4 才出——它以后再也不会进拼写关，
+         * 只可能到期复习时用选择题出现。所以「写对就把它从 spellMiss 里删掉」
+         * 只能挂在这里，否则这个词会被永远钉在纸笔段里，一周写七遍。
+         *
+         * 自评偏乐观的风险这里能认：判错的是「明天还写不写」，不是分数；
+         * 而且家长端可以改判，改判打回 S 之后它照样会再进纸笔。
+         */
+        noteSpellMiss(x.word, ok)
       }
     }
 
@@ -851,7 +894,7 @@ export default function Today() {
 
     const nxt = bank.qs.findIndex(x => x.seg > seg)
     jumpTo(nxt === -1 ? bank.qs.length : nxt)
-  }, [bank, paperQs, paperMarks, profile.id, day, gradeOne, jumpTo, shotKey])
+  }, [bank, paperQs, paperMarks, profile.id, day, gradeOne, noteSpellMiss, jumpTo, shotKey])
 
 
   /** 结算落库 */

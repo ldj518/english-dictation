@@ -21,7 +21,7 @@ import { reportSession, syncStudent, checkBackend, fetchShuffleSalt, pushProgres
 import type { ParentRules } from './api'
 import { syncProfiles, pullAndMerge } from './sync'
 import { flowAdvance, flowRecordStep } from './flow'
-import { bjAddDays, bjDiffDays } from './bj'
+import { bjAddDays, bjDiffDays, bjDayKey } from './bj'
 import { WORD_MAP } from './data'
 
 /** 词 → 中文释义（词性在前，与错词本其他条目格式一致） */
@@ -76,6 +76,11 @@ interface Ctx {
 
   /** 判一个词：写 wordState（S/lapses/streak/master），答错同时记进错词本 */
   gradeOne: (word: string, correct: boolean, opts?: { hinted?: boolean; fast?: boolean; channel?: Channel; capS?: number }) => void
+  /**
+   * 记一笔「拼写这一关过没过」（v11）。
+   * 错了写进 spellMiss（明天纸笔段优先抓它），对了把它删掉——记的是「现在还写不出来」。
+   */
+  noteSpellMiss: (word: string, correct: boolean) => void
   /** 保存当日会话账本（战报/后台/续做都读它） */
   saveDay: (log: DayLog) => void
   /** 记一次测验（v5）：本地 append + 上报 test_runs */
@@ -497,8 +502,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     })
   }, [])
 
-  const saveDay = useCallback((log: DayLog) => {
+  /**
+   * 拼写关的错词（v11）。
+   *
+   * 只记「拼写这一关」，不记选义/句子：选义错了说明还没记住意思，
+   * 该回去认；拼写错了才是「认得但写不出」，那正是纸上该练的。
+   * 两者混在一起记，纸笔段就会抓一堆「意思都还没记住」的词去写，
+   * 他连写什么都不知道，写十遍也没用。
+   */
+  const noteSpellMiss = useCallback((word: string, correct: boolean) => {
+    const today = bjDayKey()
     setProgress(p => {
+      const cur = p.spellMiss || {}
+      if (correct) {
+        if (!cur[word]) return p
+        const next = { ...cur }
+        delete next[word]
+        return { ...p, spellMiss: next }
+      }
+      if (cur[word] === today) return p
+      return { ...p, spellMiss: { ...cur, [word]: today } }
+    })
+  }, [])
+
+  const saveDay = useCallback((log: DayLog) => {    setProgress(p => {
       const np: Progress = { ...p, dayLog: { ...(p.dayLog || {}), [log.dayKey]: log } }
       // 完成了才算「学过一天」。
       // 原来这里只写 dayLog、不碰 lastDay，而 lastDay 只由老页面（听写/单元测）
@@ -584,12 +611,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     recordAnswer, submitSession, recordReview, updateSettings, clearWrong, doReset, addPoints, markPlanDone,
     markLearned, awardDailyBonus, passUnit, advanceFlow, recordFlowStep,
     removeWrong, graduateWrong, addWrongManual,
-    gradeOne, saveDay, saveTest, setStudyCfg, saveLive, runMigrateV4,
+    gradeOne, noteSpellMiss, saveDay, saveTest, setStudyCfg, saveLive, runMigrateV4,
   }), [progress, profiles, profile, switchProfile, updateProfile,
        recordAnswer, submitSession, recordReview, updateSettings, clearWrong, doReset, addPoints, markPlanDone,
        markLearned, awardDailyBonus, passUnit, advanceFlow, recordFlowStep,
        removeWrong, graduateWrong, addWrongManual,
-       gradeOne, saveDay, saveTest, setStudyCfg, saveLive, runMigrateV4])
+       gradeOne, noteSpellMiss, saveDay, saveTest, setStudyCfg, saveLive, runMigrateV4])
 
   return (
     <C.Provider value={value}>

@@ -40,11 +40,10 @@ import { compressImage, uploadPaperPhoto, createShot, photoUrl } from '../lib/pa
 import { ESSAY, EXAM_DAYS, RULE_LABEL, spellTip } from '../data/midterm'
 import { judgeWord, judgePast, judgeBlank } from '../lib/examJudge'
 import { buildSteps, stepCount, type Step } from '../lib/examPlan'
+import { copySeconds, addWrongOnce, gateLeft, type Wrong } from '../lib/examGate'
 
 type Phase = 'list' | 'run' | 'paper' | 'wrap'
 
-
-interface Wrong { cn: string; ans: string }
 
 const RK = 'eng-dict-exam-v1'
 
@@ -55,6 +54,15 @@ interface Resume {
   right: number
   /** 题已经答完、卡在拍照那一步。回头进来直接回到拍照，不用重答 */
   paper?: boolean
+  /**
+   * 答错、正在抄：这一题卡住，倒计时到 `until` 为止。
+   *
+   * 11-05 晚上实测出来的口子——原来答错只在内存里改了 verdict，
+   * 一刷新 `qi` 还是这道题，但 verdict 回到空、键盘又冒出来，
+   * 他照着刚给的答案敲一遍就记「对」。12 个词首答全错，账面 11 对。
+   * 现在把这个状态落盘：没到点就还是「答案 + 倒计时」，键盘不出现。
+   */
+  gate?: { qi: number; ans: string; until: number }
 }
 interface Save {
   cur?: Resume
@@ -79,19 +87,23 @@ function putSave(s: Save) {
  *
  * 为什么要卡时间：这个按钮长得就像「下一步」，不卡的话他会直接点过去，
  * 纸上一个字没写——「必须抄 3 遍」就成了纸笔段那个「这次不拍，直接判」的翻版。
- * 3 遍大约 12–20 秒，所以门槛按词长算，最长 30 秒。倒计时写在按钮上，
- * 他知道为什么点不动，不会以为界面坏了。
+ *
+ * 门槛给的是**绝对时刻**（`until`），不是「还剩几秒」。
+ * 11-05 晚上的教训：原来的倒计时只活在内存里，他一刷新就归零，
+ * 连按钮都不见了，键盘又冒出来——照着刚看到的答案敲一遍就算「对」。
+ * 现在只要没到点，这一屏就只能是「答案 + 倒计时」，刷新也接着数。
  *
  * 和 11-03 那个「先看意思」的区别：那个是**永久** disabled（永远出不去），
  * 这个是限时 disabled，到点自己亮。前者是死路，后者是减速带。
  */
-function CopyGate({ seconds, onDone }: { seconds: number; onDone: () => void }) {
-  const [left, setLeft] = useState(seconds)
+function CopyGate({ until, onDone }: { until: number; onDone: () => void }) {
+  const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    if (left <= 0) return
-    const id = setTimeout(() => setLeft(v => v - 1), 1000)
-    return () => clearTimeout(id)
-  }, [left])
+    if (!until) return
+    const id = setInterval(() => setNow(Date.now()), 500)
+    return () => clearInterval(id)
+  }, [until])
+  const left = gateLeft(until, now)
   return (
     <>
       <div className="sub small" style={{ marginTop: 8, lineHeight: 1.7 }}>
@@ -140,6 +152,8 @@ export default function Midterm() {
   const [steps, setSteps] = useState<Step[]>([])
   const [input, setInput] = useState('')
   const [verdict, setVerdict] = useState<'' | 'ok' | 'bad'>('')
+  /** 这一次答错要卡到什么时候（绝对时刻）。0 = 没卡 */
+  const [gateUntil, setGateUntil] = useState(0)
   const [wrong, setWrong] = useState<Wrong[]>([])
   const [right, setRight] = useState(0)
   const [filled, setFilled] = useState<Record<string, Record<number, string>>>({})
@@ -172,6 +186,8 @@ export default function Midterm() {
     setTook(0)
     started.current = Date.now()
     const same = s.cur && s.cur.date === d.date
+    /** 上次答错没抄完，回来接着卡在这一题 */
+    let gateUntil = 0
     if (same && s.cur!.paper) {
       // 上次答完题、卡在拍照那一步就退出了：直接回拍照，不让他重答一遍
       setQi(list.length - 1)
@@ -181,14 +197,20 @@ export default function Midterm() {
       setQi(s.cur!.qi)
       setWrong(s.cur!.wrong || [])
       setRight(s.cur!.right || 0)
+      // 这一题答错过、还没抄完：恢复「答案 + 倒计时」，绝不让键盘再出现。
+      // 就算倒计时早过了也照样恢复——按钮是亮的，点一下就走，
+      // 但「重敲一遍算对」这条路从此没有。
+      const g = s.cur!.gate
+      if (g && g.qi === s.cur!.qi) gateUntil = g.until
     } else {
       setQi(0)
       setWrong([])
       setRight(0)
     }
     setInput('')
-    setVerdict('')
     setFilled({})
+    setGateUntil(gateUntil)
+    setVerdict(gateUntil ? 'bad' : '')
     setPhotoKey('')
     setShotId('')
     setPhase(same && s.cur!.paper ? 'paper' : 'run')
@@ -247,6 +269,7 @@ export default function Midterm() {
   const advance = useCallback(() => {
     setVerdict('')
     setInput('')
+    setGateUntil(0)
     const nextQi = qi + 1
     if (nextQi >= steps.length) { finish(wrong, right); return }
     setQi(nextQi)
@@ -292,7 +315,24 @@ export default function Midterm() {
 
     setVerdict(ok ? 'ok' : 'bad')
     if (ok) setRight(r => r + 1)
-    else setWrong(w => [...w, { cn, ans }])
+    else {
+      // 1) 错题清单去重入账 2) 立刻落盘并锁住这一题
+      //
+      // 第 2 步是 11-05 晚上补的洞：原来只在内存里 push 一条，
+      // 他一刷新，`qi` 没变、`wrong` 又从上次断点恢复，
+      // 刚记的这条错就没了；然后照着屏幕上的答案重敲一遍 → 记「对」。
+      // 一晚上 12 个词首答全错，结算页却显示「11/12」，照片只要求抄 1 个。
+      const next = addWrongOnce(wrong, { cn, ans })
+      setWrong(next)
+      const until = Date.now() + copySeconds(ans) * 1000
+      setGateUntil(until)
+      if (di >= 0) {
+        const s = loadSave()
+        s.cur = { date: EXAM_DAYS[di].date, qi, wrong: next, right, gate: { qi, ans, until } }
+        putSave(s)
+        setSave(s)
+      }
+    }
 
     if (step.t === 'blank') {
       setFilled(f => ({ ...f, [step.b.text]: { ...(f[step.b.text] || {}), [step.b.k]: ans } }))
@@ -328,13 +368,17 @@ export default function Midterm() {
       const key = await uploadPaperPhoto(small, profile.id)
       if (!key) { setPhotoErr('没传上去，再试一次'); return }
       setPhotoKey(key)
-      const id = await createShot({
-        studentId: profile.id, dayKey: today, photoKey: key,
-        // 90 + 天数：避开排课里的段号，家长端按段号排也不会跟纸笔段打架
-        segIndex: 90 + (di >= 0 ? di : 0),
-        words: wrong.map(w => ({ word: w.ans, cn: w.cn })),
-      })
-      setShotId(id)
+      // 拍第二张（重拍/换相册）不再建新记录：
+      // 11-05 晚上他连拍两次，家长端就多出一条「只抄了 tent」的空账。
+      if (!shotId) {
+        const id = await createShot({
+          studentId: profile.id, dayKey: today, photoKey: key,
+          // 90 + 天数：避开排课里的段号，家长端按段号排也不会跟纸笔段打架
+          segIndex: 90 + (di >= 0 ? di : 0),
+          words: wrong.map(w => ({ word: w.ans, cn: w.cn })),
+        })
+        setShotId(id)
+      }
     } catch {
       setPhotoErr('没传上去，再试一次')
     } finally {
@@ -712,10 +756,7 @@ export default function Midterm() {
                 {RULE_LABEL[step.v.rule]} —— 记住这条，下次错也错不到别处去。
               </div>
             )}
-            <CopyGate
-              seconds={Math.max(12, Math.min(30, answer.replace(/[^a-zA-Z]/g, '').length * 2))}
-              onDone={advance}
-            />
+            <CopyGate until={gateUntil} onDone={advance} />
           </>
         )}
         {verdict === '' && <QuitLink onQuit={quit} />}

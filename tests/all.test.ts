@@ -13,6 +13,7 @@ import { BATCH, QUEUE_MAX, capQueue, shouldFlush } from '../src/lib/answerQueue'
 import { MID_WORDS, PAST_VERBS, EXAM_DAYS, spellTip } from '../src/data/midterm'
 import { FLAT_BLANKS, judgeWord, judgePast, judgeBlank } from '../src/lib/examJudge'
 import { buildSteps } from '../src/lib/examPlan'
+import { copySeconds, addWrongOnce, gateLeft, type Wrong } from '../src/lib/examGate'
 import { readHintOf } from '../src/lib/readHint'
 import {
   buildPlan, tierOf, gateCheck, mustTotalOf, mergeCfg, newAllowOf,
@@ -1594,4 +1595,52 @@ t('跳过纸笔：必做可以满，但当天不算完成', (x: T) => {
   const g3 = gateCheck({ effSec: 0, plan, mustDone: 0, mustTotal: 24, peekN: 0, qN: 0 })
   x.ck(!g3.done, '没做完当然不算完成')
   x.eq(g3.needQ, 24, '还差多少题照旧')
+})
+
+/* ── 11-05 晚上在真机上跑出来的洞：答错没落盘，一刷新就能重敲 ── */
+
+t('期中冲刺：抄写门槛是绝对时刻，刷新后接着数（11-05 的洞）', (x: T) => {
+  // 那晚 12 个词首答全错，账面却是「11 对」：
+  // 每错一个他就刷新，因为答错时没落盘、qi 没前进，重进还是同一题，
+  // 而答案刚在屏幕上给过他，照着敲一遍就记「对」。
+  // 现在门槛记的是「卡到几点」，刷新、返回、换设备都绕不过去。
+  const until = 1_800_000_000_000
+  x.eq(gateLeft(until, until - 30_000), 30, '刚答错，还差 30 秒')
+  x.eq(gateLeft(until, until - 1), 1, '差 1 毫秒也要向上取整成 1 秒')
+  x.eq(gateLeft(until, until), 0, '到点了，按钮亮')
+  x.eq(gateLeft(until, until + 60_000), 0, '过了点也不能变成负数')
+  x.eq(gateLeft(0, 12345), 0, '没有门槛就是立即可点')
+})
+
+t('期中冲刺：同一个词答错多次，清单里只算一个', (x: T) => {
+  // 'terrible' 那晚错了 4 遍。不去重的话，照片上会写
+  // 「把纸上这 4 个词抄 3 遍」，其实只是一个词——等于变相加倍惩罚。
+  let list: Wrong[] = []
+  const bad = { cn: '可怕的', ans: 'terrible' }
+  list = addWrongOnce(list, bad)
+  list = addWrongOnce(list, bad)
+  list = addWrongOnce(list, bad)
+  list = addWrongOnce(list, bad)
+  x.eq(list.length, 1, '错 4 遍只记一条')
+  list = addWrongOnce(list, { cn: '帐篷', ans: 'tent' })
+  x.eq(list.length, 2, '不同的词照常入账')
+  x.eq(list[1].ans, 'tent', '顺序不乱')
+})
+
+t('期中冲刺：抄写秒数按词长算，最短 12 秒最长 30 秒', (x: T) => {
+  x.eq(copySeconds('gun'), 12, '3 个字母也要 12 秒——门槛太短等于没有')
+  x.eq(copySeconds('terrible'), 16, '8 个字母 16 秒')
+  x.eq(copySeconds('a'.repeat(40)), 30, '再长也封顶 30 秒，不能把人困住')
+  x.eq(copySeconds('from ...to...'), 12, '省略号不算字母')
+})
+
+t('期中冲刺：12 个词每个都错两次，照片上仍然是 12 个词', (x: T) => {
+  const words = MID_WORDS.slice(0, 12)
+  let list: Wrong[] = []
+  for (const w of words) {
+    list = addWrongOnce(list, { cn: w.cn, ans: w.word })
+    list = addWrongOnce(list, { cn: w.cn, ans: w.word })
+  }
+  x.eq(list.length, 12, '12 个词就是 12 条，不多不少')
+  x.eq(new Set(list.map(w => w.ans)).size, 12, '没有重复')
 })

@@ -1,20 +1,22 @@
 /**
  * GET /api/spell-miss?studentId=p1&days=14
  *
- * 返回「拼写这一关没过」的词，供纸笔段选词（v11）。
+ * 返回「这个孩子还写不出来的词」。两个地方用它：
+ *   · 纸笔段选词（v11）——全流程唯一练「写」的地方，写谁比写几个重要
+ *   · 错词补写页（v12）——一天里的第二场，纸上再写一遍
  *
- * 为什么不只靠客户端记：孩子 11-03 之前拼错的词，本地一个字都没有
- * （那版代码还不记这个），可到期池里明明躺着这些词、`succeed in doing sth`
- * 磨了 26 秒还是错。真正的账在 answers 表里——kind='spell' 的流水一条不缺，
- * 直接算就行，不用等新版本跑一天攒出来。
+ * 为什么算在服务端：孩子 11-03 之前拼错的词，客户端一个字都没有
+ * （那版代码还不记这个），可 `succeed in doing sth` 磨了 26 秒还是错。
+ * 真正的账在 answers 表里，直接算就行，不用等新版本跑一天攒出来。
  *
- * 判定用「首答」不用「最终」：
- *   一个词当天第一次拼不出来，后面照着首字母提示补对了，那是提示的功劳。
- *   纸笔段要练的是「看到中文能不能独立写出来」，所以首答错就算没过。
+ * 判定规则（一句话）：**最后一次失败，比最后一次成功更晚**。
+ *   · 失败 = 拼写关的首答错，或者纸笔判错
+ *   · 成功 = 拼写关的首答对，或者纸笔判对
+ *   · 拼写只认当天首答——后面照着首字母提示补对，那是提示的功劳
  *
- * 判定取「最近一个有拼写记录的那天」：
- *   昨天错了、今天首答对了 → 今天已经会写了，不该再进纸笔。
- *   今天首答错了 → 进。
+ * 为什么用时间戳比大小、而不是「近 N 天判对过」这种时间窗：
+ *   窗口一过，旧错记还在，词又回来了——纸上写对三天、第四天再写一遍，
+ *   永远出不去。按先后比才干净：先错后对 → 会写了；先对后错 → 还是不会。
  */
 
 import { type Env, ok, fail, preflight, dayKey } from './_utils'
@@ -34,47 +36,43 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   const since = dayKey(Date.now() - days * 86400_000)
 
   const rs = await env.DB.prepare(
-    `SELECT word, day_key, correct, at
+    `SELECT word, day_key, kind, correct, at
        FROM answers
-      WHERE student_id = ? AND kind = 'spell' AND day_key >= ?
+      WHERE student_id = ? AND kind IN ('spell', 'paper') AND day_key >= ?
       ORDER BY day_key ASC, at ASC`
-  ).bind(sid, since).all<{ word: string; day_key: string; correct: number; at: number }>()
-
-  /*
-   * 纸笔判对过的词要放过，但「判对」得比「拼错」更晚才算数。
-   *
-   * 一开始用的是「近 3 天纸笔判对过」这么一个时间窗，是错的：
-   * 窗口一过，那个词的拼写错记录还在，它就又回来了——纸上写对三天、
-   * 第四天再写一遍，永远出不去。
-   * 按时间戳比就干净了：先拼错、后纸笔写对 → 会写了；先纸笔写对、后拼错 → 还是不会写。
-   */
-  const paperOk = await env.DB.prepare(
-    `SELECT word, MAX(at) AS at FROM answers
-      WHERE student_id = ? AND kind = 'paper' AND correct = 1
-      GROUP BY word`
-  ).bind(sid).all<{ word: string; at: number }>()
-  const writtenAt = new Map((paperOk.results || []).map(r => [r.word, r.at || 0]))
+  ).bind(sid, since).all<{ word: string; day_key: string; kind: string; correct: number; at: number }>()
 
   const rows = rs.results || []
-  /** 每个词「最近一天的首答」：word -> { day, ok, at } */
-  const latest = new Map<string, { day: string; ok: boolean; at: number }>()
-  const firstSeenOfDay = new Set<string>()
+
+  /** 每个词最后一次失败的 at 与那天 */
+  const lastBad = new Map<string, { at: number; day: string }>()
+  /** 每个词最后一次成功的 at */
+  const lastOk = new Map<string, number>()
+  /** 拼写只认当天首答：同一个词同一天的第二条及以后直接跳过 */
+  const spellSeen = new Set<string>()
 
   for (const r of rows) {
-    const k = `${r.word}|${r.day_key}`
-    if (firstSeenOfDay.has(k)) continue     // 同一天只认首答
-    firstSeenOfDay.add(k)
-    const cur = latest.get(r.word)
-    // 行是按 day_key、at 升序来的，后到的就是更近的一天
-    if (!cur || r.day_key >= cur.day) {
-      latest.set(r.word, { day: r.day_key, ok: !!r.correct, at: r.at || 0 })
+    const at = r.at || 0
+    const isOk = !!r.correct
+
+    if (r.kind === 'spell') {
+      const k = `${r.word}|${r.day_key}`
+      if (spellSeen.has(k)) continue
+      spellSeen.add(k)
+    }
+
+    if (isOk) {
+      if (at > (lastOk.get(r.word) || 0)) lastOk.set(r.word, at)
+    } else {
+      const cur = lastBad.get(r.word)
+      // 行是按 day_key、at 升序的，后到即更近；同刻也算（同批提交）
+      if (!cur || at >= cur.at) lastBad.set(r.word, { at, day: r.day_key })
     }
   }
 
-  const miss = [...latest.entries()]
-    // 拼错之后在纸上写对过 → 已经会写了，别再进纸笔
-    .filter(([word, v]) => !v.ok && !((writtenAt.get(word) || 0) > v.at))
-    .map(([word, v]) => ({ word, day: v.day }))
+  const miss = [...lastBad.entries()]
+    .filter(([word, bad]) => bad.at > (lastOk.get(word) || 0))
+    .map(([word, bad]) => ({ word, day: bad.day }))
     // 错得越近越该练
     .sort((a, b) => (a.day === b.day ? 0 : a.day < b.day ? 1 : -1))
     .slice(0, 30)

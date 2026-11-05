@@ -1143,6 +1143,23 @@ export default function Today() {
               ▶ 开始
             </button>
           )}
+
+          {/*
+            * 今天已经做完 → 摆一个「第二场」的入口（v12）。
+            * 不再跑一遍全套：同一个词当天答对满 2 次后 S 就不涨了，第二遍是原地转。
+            * 真正有用的是把今天没写出来的词再写一遍。
+            */}
+          {progress.dayLog?.[day]?.done && (
+            <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--line)' }}>
+              <div className="sub small" style={{ lineHeight: 1.7 }}>
+                今天那一场已经做完了。想再加练，别从头再做一遍——同样的词当天已经算过分，
+                再做一遍强度不涨。<b>要练就练今天没写出来的那几个。</b>
+              </div>
+              <button className="btn ghost" style={{ marginTop: 10, width: '100%' }} onClick={() => nav('/redo')}>
+                写今天的错词 ›
+              </button>
+            </div>
+          )}
         </div>
       </Shell>
     )
@@ -1301,13 +1318,21 @@ export default function Today() {
           <div className="row" style={{ gap: 8, marginTop: 16 }}>
             {gate.done ? (
               <>
+                {/*
+                  * 一天里的第二场（v12）。
+                  * 再跑一遍今天这一场几乎没用——同一个词当天答对满 2 次后 S 就不涨了。
+                  * 还有收益的只有「今天没写出来的那几个词」，走补救通道能推到 4，
+                  * 明天就不用再来一遍。假期每天下午就靠这个加量。
+                  */}
+                <button className="btn ghost" style={{ flex: 1 }} onClick={() => nav('/redo')}>
+                  再写今天的错词
+                </button>
                 {gateNext && (
                   <button className="btn" style={{ flex: 1.3 }} onClick={() => nav('/gate/' + gateNext.unit)}>
                     去考{unitName(gateNext.unit)}
                   </button>
                 )}
                 <button className="btn" style={{ flex: 1 }} onClick={() => nav('/')}>回首页</button>
-                <button className="btn ghost" style={{ flex: 1 }} onClick={() => nav('/review')}>看错词本</button>
               </>
             ) : (
               <>

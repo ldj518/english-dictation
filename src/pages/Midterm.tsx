@@ -39,13 +39,38 @@ import { RETRY_CAP } from '../lib/memory'
 import { compressImage, uploadPaperPhoto, createShot, photoUrl } from '../lib/paperShot'
 import { ESSAY, EXAM_DAYS, RULE_LABEL, spellTip } from '../data/midterm'
 import { judgeWord, judgePast, judgeBlank } from '../lib/examJudge'
-import { buildSteps, stepCount, type Step } from '../lib/examPlan'
+import { buildSteps, stepCount, retryStepsOf, type Step } from '../lib/examPlan'
 import { copySeconds, addWrongOnce, gateLeft, type Wrong } from '../lib/examGate'
 
 type Phase = 'list' | 'run' | 'paper' | 'wrap'
 
 
 const RK = 'eng-dict-exam-v1'
+
+/**
+ * 取某天期中冲刺「首答就错」的默写词。
+ *
+ * 只在一处用：第 2 天开头想回炉昨天的词，但本地没有账
+ * （11-05 那晚是修好之前，错词没落进 localStorage）。
+ * 拉不到就返回空——宁可少一段回炉，也不能把这一档搞成空壳。
+ */
+async function fetchExamMiss(studentId: string, day: string): Promise<string[]> {
+  const ac = new AbortController()
+  const t = setTimeout(() => ac.abort(), 2500)
+  try {
+    const r = await fetch(
+      `/api/exam-miss?studentId=${encodeURIComponent(studentId)}&day=${encodeURIComponent(day)}`,
+      { signal: ac.signal },
+    )
+    if (!r.ok) return []
+    const j = await r.json() as { ok?: boolean; words?: string[] }
+    return j.ok && Array.isArray(j.words) ? j.words : []
+  } catch {
+    return []
+  } finally {
+    clearTimeout(t)
+  }
+}
 
 interface Resume {
   date: string
@@ -67,15 +92,27 @@ interface Resume {
 interface Save {
   cur?: Resume
   done: string[]
+  /**
+   * 每天收工时留下的错词清单。
+   *
+   * 为什么不能只靠 `cur.wrong`：那一份在结算时就清掉了，
+   * 第二天想「把昨天错的词先过一遍」就没有账可查。
+   * 单独存一份，第 2 天开头才能真的重考（`retryStepsOf`）。
+   */
+  wrongByDay?: Record<string, Wrong[]>
 }
 
 function loadSave(): Save {
   try {
     const raw = localStorage.getItem(RK)
     const o = raw ? JSON.parse(raw) as Save : null
-    return { cur: o?.cur, done: Array.isArray(o?.done) ? o!.done : [] }
+    return {
+      cur: o?.cur,
+      done: Array.isArray(o?.done) ? o!.done : [],
+      wrongByDay: o?.wrongByDay && typeof o.wrongByDay === 'object' ? o.wrongByDay : {},
+    }
   } catch {
-    return { done: [] }
+    return { done: [], wrongByDay: {} }
   }
 }
 function putSave(s: Save) {
@@ -168,6 +205,9 @@ export default function Midterm() {
   const started = useRef(Date.now())
   const sid = useRef(newSessionId())
   const opened = useRef(false)
+  /** openDay 里那个异步补拉要用最新的 qi 判断「是不是还没开始答」 */
+  const qiRef = useRef(0)
+  useEffect(() => { qiRef.current = qi }, [qi])
 
   // 本机测试身份可以提前打开后面的档：验收和「家长先看一眼」都要用。
   // 生产身份（p1）拿不到这个口子，孩子没法跳着做。
@@ -179,8 +219,14 @@ export default function Midterm() {
   /** 进某一天。断点如果正好是这一天，接着上次的题号往下走 */
   const openDay = useCallback((idx: number) => {
     const d = EXAM_DAYS[idx]
-    const list = buildSteps(d)
     const s = loadSave()
+    // 前一天没写出来的词，开头先过一遍。
+    // 结算页写着「明天会再考一遍」——五天的词表是写死的切片，
+    // 不主动捡回来，第 2 天就只有 24 个新词，昨天错的 12 个再也不出现。
+    const prevDate = idx > 0 ? EXAM_DAYS[idx - 1].date : ''
+    const cached = prevDate ? (s.wrongByDay?.[prevDate] || []) : []
+    const retry = retryStepsOf(cached.map(w => w.ans))
+    const list = [...retry, ...buildSteps(d)]
     setDi(idx)
     setSteps(list)
     setTook(0)
@@ -214,7 +260,26 @@ export default function Midterm() {
     setPhotoKey('')
     setShotId('')
     setPhase(same && s.cur!.paper ? 'paper' : 'run')
-  }, [])
+
+    // 本地没有昨天的账（11-05 那晚是修好之前记的），问一次服务端。
+    // 只在“还一道题都没答”的时候插进去——答到一半再插，
+    // 题号整体后移，会把他甩回刚做完的那道。
+    if (prevDate && !cached.length) {
+      void fetchExamMiss(profile.id, prevDate).then(words => {
+        if (!words.length) return
+        const s2 = loadSave()
+        s2.wrongByDay = {
+          ...(s2.wrongByDay || {}),
+          [prevDate]: words.map(a => ({ cn: '', ans: a })),
+        }
+        putSave(s2)
+        setSave(s2)
+        const extra = retryStepsOf(words)
+        if (!extra.length) return
+        setSteps(cur => (cur.length === list.length && qiRef.current === 0 ? [...extra, ...cur] : cur))
+      })
+    }
+  }, [profile.id])
 
   // 打开就进今天那一档：他不需要选，页面上只有一件事
   useEffect(() => {
@@ -247,11 +312,17 @@ export default function Midterm() {
   const completeDay = useCallback(() => {
     const s = loadSave()
     s.cur = undefined
-    if (di >= 0 && !s.done.includes(EXAM_DAYS[di].date)) s.done = [...s.done, EXAM_DAYS[di].date]
+    if (di >= 0) {
+      const date = EXAM_DAYS[di].date
+      if (!s.done.includes(date)) s.done = [...s.done, date]
+      // 把今天的错词留一份：明天开头要拿它们回炉。
+      // 之前只存在 cur.wrong 里，结算一清就没了，第 2 天只能排新词。
+      s.wrongByDay = { ...(s.wrongByDay || {}), [date]: wrong }
+    }
     putSave(s)
     setSave(s)
     setPhase('wrap')
-  }, [di])
+  }, [di, wrong])
 
   const finish = useCallback((w: Wrong[], r: number) => {
     setTook(Math.round((Date.now() - started.current) / 1000))
@@ -550,10 +621,13 @@ export default function Midterm() {
   /* ────────────────────────── 答题 ────────────────────────── */
 
   const cnt = stepCount(step)
+  /** 前一天错的词插在开头先过一遍，标题上要说清楚是哪一段 */
+  const isRetry = step.t === 'word' && !!step.retry
   const head = (
     <div className="between" style={{ marginBottom: 6 }}>
       <span className="sub small">
-        {curDay ? `第 ${curDay.d} 天` : ''}{cnt ? ` · ${cnt.n}/${cnt.tot}` : ''}
+        {isRetry ? `昨天错的 · 回炉` : (curDay ? `第 ${curDay.d} 天` : '')}
+        {cnt ? ` · ${cnt.n}/${cnt.tot}` : ''}
       </span>
       <span className="sub small">{right} 对 · {wrong.length} 错</span>
     </div>

@@ -12,7 +12,7 @@ import {
 import { BATCH, QUEUE_MAX, capQueue, shouldFlush } from '../src/lib/answerQueue'
 import { MID_WORDS, PAST_VERBS, EXAM_DAYS, spellTip } from '../src/data/midterm'
 import { FLAT_BLANKS, judgeWord, judgePast, judgeBlank } from '../src/lib/examJudge'
-import { buildSteps } from '../src/lib/examPlan'
+import { buildSteps, retryStepsOf } from '../src/lib/examPlan'
 import { copySeconds, addWrongOnce, gateLeft, type Wrong } from '../src/lib/examGate'
 import { readHintOf } from '../src/lib/readHint'
 import {
@@ -1643,4 +1643,30 @@ t('期中冲刺：12 个词每个都错两次，照片上仍然是 12 个词', (
   }
   x.eq(list.length, 12, '12 个词就是 12 条，不多不少')
   x.eq(new Set(list.map(w => w.ans)).size, 12, '没有重复')
+})
+
+t('期中冲刺：昨天错的词会插到第 2 天最前面重考', (x: T) => {
+  // 结算页写着「明天会再考一遍」。可五天的词表是写死的切片，
+  // 第 2 天只排 [12,36) 那 24 个新词——不主动捡回来，昨天错的就真不考了。
+  const steps = retryStepsOf(['gun', 'grain', 'tent'])
+  x.eq(steps.length, 3, '错几个就回炉几个')
+  x.ck(steps.every(s => s.t === 'word' && s.retry === true), '都是默写步且标了 retry')
+  x.eq((steps[0] as any).w.word, 'gun', '顺序照他错的先后')
+  x.eq((steps[2] as any).w.word, 'tent', '最后一个也对')
+  x.eq((steps[1] as any).n, 2, '回炉段自己从 1 数到 3')
+  x.eq((steps[1] as any).tot, 3, '分母是回炉的词数，不是当天总题数')
+})
+
+t('期中冲刺：回炉段只收默写词，过去式和填空的答案丢掉', (x: T) => {
+  // 接口返回的是那天所有 exam 记录，但答案里可能混进 'met'、'was'
+  // 这种过去式，它们不在 MID_WORDS 里，硬塞进去会拿到 undefined
+  const steps = retryStepsOf(['met', 'gun', 'was', '', 'gun'])
+  x.eq(steps.length, 1, '查不到的词丢掉，重复的也只留一个')
+  x.eq((steps[0] as any).w.word, 'gun', '留下的是真的默写词')
+})
+
+t('期中冲刺：没有错词时，第 1 天不多出回炉段', (x: T) => {
+  x.eq(retryStepsOf([]).length, 0, '空清单就是 0 段')
+  const day1 = buildSteps(EXAM_DAYS[0])
+  x.eq(day1.filter(s => s.t === 'word').length, 12, '第 1 天还是 12 个词')
 })

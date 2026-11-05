@@ -10,6 +10,9 @@ import {
   type WordState,
 } from '../src/lib/memory'
 import { BATCH, QUEUE_MAX, capQueue, shouldFlush } from '../src/lib/answerQueue'
+import { MID_WORDS, PAST_VERBS, EXAM_DAYS, spellTip } from '../src/data/midterm'
+import { FLAT_BLANKS, judgeWord, judgePast, judgeBlank } from '../src/lib/examJudge'
+import { buildSteps } from '../src/lib/examPlan'
 import { readHintOf } from '../src/lib/readHint'
 import {
   buildPlan, tierOf, gateCheck, mustTotalOf, mergeCfg, newAllowOf,
@@ -1386,6 +1389,103 @@ t('纸笔词池：服务端的账和本地的账取并集，同词取更近那�
   // 本地空、服务端也空 → 空数组，调用方要能退回到期池
   x.eq(mergeSpellMiss(undefined, []).length, 0, '都没有就是空')
 })
+
+/* ══════════ 期中冲刺（v13）：五天切片 + 三种判分 ══════════ */
+
+t('期中冲刺：108 个词分五天，不重不漏', (x: T) => {
+  // 这条只能靠测试兜。他要在纸上按「第 12 个」找词，
+  // 切片错一位，屏幕考的和他写的就不是同一个词。
+  
+  const seen: string[] = []
+  for (const d of EXAM_DAYS) {
+    for (let i = d.words[0]; i < d.words[1]; i += 1) seen.push(MID_WORDS[i].word)
+  }
+  x.eq(seen.length, MID_WORDS.length, '五天加起来正好覆盖全部词')
+  const uniq = new Set(seen)
+  // 词表本身有重复（老师卷子里 plant 出现两次），所以只查「切片有没有漏」，
+  // 不查「词有没有重复」——那是老师卷子的原始状态，改了反而对不上编号。
+  x.ck(uniq.size >= 100, `去重后至少 100 个词，实际 ${uniq.size}`)
+  x.ck(seen.every(w => typeof w === 'string' && w.length > 0), '不能有空词')
+})
+
+t('期中冲刺：50 个过去式、31 个空，全部排进五天', (x: T) => {
+  
+  const v: string[] = []
+  const b: number[] = []
+  for (const d of EXAM_DAYS) {
+    for (let i = d.verbs[0]; i < d.verbs[1]; i += 1) v.push(PAST_VERBS[i].base)
+    for (let i = d.blanks[0]; i < d.blanks[1]; i += 1) b.push(i)
+  }
+  x.eq(new Set(v).size, PAST_VERBS.length, '每个过去式都被排到')
+  x.eq(new Set(b).size, FLAT_BLANKS.length, '每个空都被排到')
+  x.eq(v.length, PAST_VERBS.length, '过去式不能有重复排')
+  x.eq(b.length, FLAT_BLANKS.length, '空不能有重复排')
+})
+
+t('期中冲刺：第一天是轻启动，不塞过去式和填空', (x: T) => {
+  // 11-05 是下午才开始的半天，塞满了他会直接放弃。
+  
+  const d1 = EXAM_DAYS[0]
+  x.eq(d1.verbs[1] - d1.verbs[0], 0, '第一天不排过去式')
+  x.eq(d1.blanks[1] - d1.blanks[0], 0, '第一天不排填空')
+  const steps = buildSteps(d1)
+  x.eq(steps[0].t, 'listen', '第一天先给听力指令卡')
+  x.eq(steps.filter(s => s.t === 'word').length, 12, '第一天 12 个词')
+})
+
+t('期中冲刺：词的文字提示只给首字母和字母数，不给答案', (x: T) => {
+  
+  const a = spellTip('lightning')
+  x.eq(a.first, 'l', '首字母')
+  x.eq(a.len, 9, '字母数')
+  // 词组：字母数只算字母，不算空格
+  const b = spellTip('take part in')
+  x.eq(b.len, 10, '词组只数字母')
+  x.eq(b.words, 3, '词组有三个词')
+})
+
+t('默写判分：整词、只写首字母后面那几位都算对；空不算', (x: T) => {
+  
+  const w = { word: 'lightning' }
+  x.ck(judgeWord('lightning', w), '整词对')
+  x.ck(judgeWord('Lightning', w), '大小写不管')
+  x.ck(judgeWord('ightning', w), '屏幕上给了首字母 l，他敲剩下的也算对')
+  x.ck(!judgeWord('', w), '空不能算对')
+  x.ck(!judgeWord('lighting', w), '少一个 n 就是错')
+  // 带省略号的词组按 typeAs 判
+  // 省略号词组：判分用 typeAs（'from to'）。spellTip 也按 typeAs 数，屏幕上不会
+  // 显示「11 个字母」然后让他只敲出 10 个。
+  x.ck(judgeWord('from to', { word: 'from ...to...', typeAs: 'from to' }), '省略号词组按可敲形式判')
+  x.eq(spellTip('from to').len, 6, '提示的字母数要跟能敲出来的长度一致')
+})
+
+t('过去式判分：写原型算错，learned / learnt 都算对', (x: T) => {
+  
+  x.ck(judgePast('met', { past: 'met' }), 'met 对')
+  x.ck(!judgePast('meet', { past: 'met' }), '写原型不能算对——这是「变形」，不是「默写」')
+  x.ck(judgePast('learnt', { past: 'learned', alt: 'learnt' }), 'learnt 也对')
+  x.ck(judgePast('LEARNED', { past: 'learned', alt: 'learnt' }), '大小写不管')
+  x.ck(judgePast('were', { past: 'was', alt: 'were' }), 'be 的 were 也算对')
+  x.ck(!judgePast('', { past: 'met' }), '空不算对')
+})
+
+t('填空判分：一个空一个词，严格', (x: T) => {
+  
+  x.ck(judgeBlank('went', 'went'), '对')
+  x.ck(!judgeBlank('go', 'went'), '原型不算对')
+  x.ck(!judgeBlank('', 'went'), '空不算对')
+  x.ck(judgeBlank('Bought', 'bought'), '大小写不管')
+})
+
+t('填空摊平：每个空的切片长度 = 空数 + 1', (x: T) => {
+  x.ck(FLAT_BLANKS.length >= 28, `至少 28 个空，实际 ${FLAT_BLANKS.length}`)
+  for (const b of FLAT_BLANKS) {
+    x.eq(b.parts.length, b.total + 1, `「${b.text.slice(0, 20)}…」第 ${b.k + 1} 个空切片数不对`)
+    x.ck(b.ans.length > 0, '每个空都要有答案')
+    x.ck(b.k >= 0 && b.k < b.total, '空的下标要在范围内')
+  }
+})
+
 export default { results }
 t('同一道题重复提交只算一道（11-01 假完成）', (x: T) => {
   // 真实形状：30 道题 65 条流水，其中 to one's surprise 一条题被提交 11 次

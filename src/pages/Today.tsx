@@ -25,6 +25,7 @@ import { useStore } from '../lib/store'
 import { WORDS } from '../lib/data'
 import { wordFileMap, playWordText } from '../lib/data'
 import { bjDayKey, bjDiffDays, bjAddDays, fmtSec, fmtSecCn } from '../lib/bj'
+import { EXAM_DAYS } from '../data/midterm'
 import { buildPlan, gateCheck, mergeCfg, mustTotalOf, settleDaysLeft, perItemSecOf, rampWeekOf, capHit, gapDaysOf, rotateByUnit, rotateUnitOf, recentSentsOf, dedupeRecs, type DayPlan } from '../lib/plan'
 import { queueHealth, dueWordList, RETRY_CAP, type Channel } from '../lib/memory'
 import { buildReport, reportText, reportImage } from '../lib/report'
@@ -112,6 +113,12 @@ function normGraded(raw: Iterable<[string, unknown]>): Map<string, GradMark> {
     }
   }
   return m
+}
+
+/** 期中冲刺某一天要默写多少个词（不在窗口内返回 0） */
+function midtermWordsOf(day: string): number {
+  const d = EXAM_DAYS.find(x => x.date === day)
+  return d ? d.words[1] - d.words[0] : 0
 }
 
 export default function Today() {
@@ -1141,6 +1148,13 @@ export default function Today() {
               setPhase('run')
             }}>
               ▶ 开始
+            </button>
+          )}
+
+          {/* 期中冲刺（v13）：这五天里，主页面上留一条到冲刺页的路 */}
+          {day >= EXAM_DAYS[0].date && day <= EXAM_DAYS[EXAM_DAYS.length - 1].date && !progress.dayLog?.[day]?.done && (
+            <button className="btn ghost" style={{ marginTop: 10, width: '100%' }} onClick={() => nav('/midterm')}>
+              📝 期中冲刺：今天的 {midtermWordsOf(day)} 个词 ›
             </button>
           )}
 

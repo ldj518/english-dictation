@@ -1,0 +1,725 @@
+/**
+ * 期中冲刺（v13）—— 11-05 到 11-09 五天。
+ *
+ * 为什么要有这个页面，而不是把五天的东西塞进 Today：
+ * Today 是「按到期池排课」，这套是「按考卷排」。期中考范围是 U1–U4，
+ * 但孩子的强度分布是 U1 21.3 / U2 7.1 / U3 1.58 / U4 2.19 —— 到期池
+ * 一天只清 16 个，五天天天满负荷也清不完 U3+U4 这 108 个词。
+ * 考试不等到期，所以这五天得有一条独立的线。
+ *
+ * 路由用 /midterm 不是 /exam：/exam/:id 是早就有的「期末模考」（整卷连续作答），
+ * 两件事不一样，别混。
+ *
+ * 三条设计上的硬规矩（都是被他的实际行为逼出来的）：
+ *
+ * 1. **屏幕上绝不出现英文答案**。老师那份默写卷他是直接抄的，
+ *    抄了一个月，拼写正确率还是 23%。所以这一页只给中文、词性、
+ *    首字母、字母数——没有可抄的东西。
+ *
+ * 2. **答错才给答案，给了就得抄三遍**。抄的成本必须高于回忆的成本，
+ *    否则他一定选抄。这是唯一能让「乱点」变成亏本买卖的办法。
+ *
+ * 3. **一屏一件事，只有一个出口**。他「一顿点」的根源是界面上有一堆
+ *    看起来能点的东西；这一页进来只有一句话和「开始」，
+ *    答题时只有键盘和提交，判完只有「下一个」。
+ *
+ * 一天最多一张照片：错的词抄完、句子写完，最后一起拍。
+ * 拍完这张照片就是家长端的入口，也是他今天真的动过笔的证据。
+ */
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import Shell from '../components/Shell'
+import LetterKeyboard from '../components/LetterKeyboard'
+import { useStore } from '../lib/store'
+import { bjDayKey, fmtSec } from '../lib/bj'
+import { newSessionId } from '../lib/api'
+import { enqueueAnswer } from '../lib/answerQueue'
+import { RETRY_CAP } from '../lib/memory'
+import { compressImage, uploadPaperPhoto, createShot, photoUrl } from '../lib/paperShot'
+import { ESSAY, EXAM_DAYS, RULE_LABEL, spellTip } from '../data/midterm'
+import { judgeWord, judgePast, judgeBlank } from '../lib/examJudge'
+import { buildSteps, stepCount, type Step } from '../lib/examPlan'
+
+type Phase = 'list' | 'run' | 'paper' | 'wrap'
+
+
+interface Wrong { cn: string; ans: string }
+
+const RK = 'eng-dict-exam-v1'
+
+interface Resume {
+  date: string
+  qi: number
+  wrong: Wrong[]
+  right: number
+  /** 题已经答完、卡在拍照那一步。回头进来直接回到拍照，不用重答 */
+  paper?: boolean
+}
+interface Save {
+  cur?: Resume
+  done: string[]
+}
+
+function loadSave(): Save {
+  try {
+    const raw = localStorage.getItem(RK)
+    const o = raw ? JSON.parse(raw) as Save : null
+    return { cur: o?.cur, done: Array.isArray(o?.done) ? o!.done : [] }
+  } catch {
+    return { done: [] }
+  }
+}
+function putSave(s: Save) {
+  try { localStorage.setItem(RK, JSON.stringify(s)) } catch { /* 无痕模式忽略 */ }
+}
+
+/**
+ * 答错之后的出口，带一道时间门槛。
+ *
+ * 为什么要卡时间：这个按钮长得就像「下一步」，不卡的话他会直接点过去，
+ * 纸上一个字没写——「必须抄 3 遍」就成了纸笔段那个「这次不拍，直接判」的翻版。
+ * 3 遍大约 12–20 秒，所以门槛按词长算，最长 30 秒。倒计时写在按钮上，
+ * 他知道为什么点不动，不会以为界面坏了。
+ *
+ * 和 11-03 那个「先看意思」的区别：那个是**永久** disabled（永远出不去），
+ * 这个是限时 disabled，到点自己亮。前者是死路，后者是减速带。
+ */
+function CopyGate({ seconds, onDone }: { seconds: number; onDone: () => void }) {
+  const [left, setLeft] = useState(seconds)
+  useEffect(() => {
+    if (left <= 0) return
+    const id = setTimeout(() => setLeft(v => v - 1), 1000)
+    return () => clearTimeout(id)
+  }, [left])
+  return (
+    <>
+      <div className="sub small" style={{ marginTop: 8, lineHeight: 1.7 }}>
+        在纸上把这个词抄 3 遍，抄完再点下面。抄的纸最后一起拍照。
+      </div>
+      <button className="btn" style={{ marginTop: 12 }} disabled={left > 0} onClick={onDone}>
+        {left > 0 ? `抄 3 遍…还有 ${left} 秒` : '抄完了 ›'}
+      </button>
+    </>
+  )
+}
+
+/**
+ * 退出这一档的小字出口。
+ *
+ * 「一屏一件事、只有一个出口」这条规矩说的是**答题**这一屏——不给第二个更省事的路。
+ * 但整个一档不能没有出口：万一他打开错了、或者想先看看五天怎么排的，得有路回去。
+ * 所以放一行灰字，点一下还要二次确认，不会误触。
+ *
+ * 退出不丢进度：断点在每答完一题就落了盘，回来接着做。
+ */
+function QuitLink({ onQuit }: { onQuit: () => void }) {
+  return (
+    <button
+      style={{
+        display: 'block', width: '100%', marginTop: 18, padding: 12, background: 'none',
+        border: 'none', color: 'var(--sub)', fontSize: 13, textAlign: 'center',
+      }}
+      onClick={() => {
+        if (window.confirm('今天这一档先放下？做到哪儿会记住，回头点同一个格子接着做。')) onQuit()
+      }}
+    >
+      今天先不做了，回去看五天的安排 ›
+    </button>
+  )
+}
+
+export default function Midterm() {
+  const { profile, gradeOne } = useStore()
+  const today = bjDayKey()
+
+  const [save, setSave] = useState<Save>(() => loadSave())
+  const [phase, setPhase] = useState<Phase>('list')
+  const [di, setDi] = useState(-1)
+  const [qi, setQi] = useState(0)
+  const [steps, setSteps] = useState<Step[]>([])
+  const [input, setInput] = useState('')
+  const [verdict, setVerdict] = useState<'' | 'ok' | 'bad'>('')
+  const [wrong, setWrong] = useState<Wrong[]>([])
+  const [right, setRight] = useState(0)
+  const [filled, setFilled] = useState<Record<string, Record<number, string>>>({})
+  const [took, setTook] = useState(0)
+
+  const [photoKey, setPhotoKey] = useState('')
+  const [shotId, setShotId] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [photoErr, setPhotoErr] = useState('')
+
+  const t0 = useRef(Date.now())
+  const started = useRef(Date.now())
+  const sid = useRef(newSessionId())
+  const opened = useRef(false)
+
+  // 本机测试身份可以提前打开后面的档：验收和「家长先看一眼」都要用。
+  // 生产身份（p1）拿不到这个口子，孩子没法跳着做。
+  const canPeek = profile.id === 'dev'
+
+  const todayIdx = EXAM_DAYS.findIndex(d => d.date === today)
+  const curDay = di >= 0 ? EXAM_DAYS[di] : null
+
+  /** 进某一天。断点如果正好是这一天，接着上次的题号往下走 */
+  const openDay = useCallback((idx: number) => {
+    const d = EXAM_DAYS[idx]
+    const list = buildSteps(d)
+    const s = loadSave()
+    setDi(idx)
+    setSteps(list)
+    setTook(0)
+    started.current = Date.now()
+    const same = s.cur && s.cur.date === d.date
+    if (same && s.cur!.paper) {
+      // 上次答完题、卡在拍照那一步就退出了：直接回拍照，不让他重答一遍
+      setQi(list.length - 1)
+      setWrong(s.cur!.wrong || [])
+      setRight(s.cur!.right || 0)
+    } else if (same && s.cur!.qi < list.length) {
+      setQi(s.cur!.qi)
+      setWrong(s.cur!.wrong || [])
+      setRight(s.cur!.right || 0)
+    } else {
+      setQi(0)
+      setWrong([])
+      setRight(0)
+    }
+    setInput('')
+    setVerdict('')
+    setFilled({})
+    setPhotoKey('')
+    setShotId('')
+    setPhase(same && s.cur!.paper ? 'paper' : 'run')
+  }, [])
+
+  // 打开就进今天那一档：他不需要选，页面上只有一件事
+  useEffect(() => {
+    if (opened.current) return
+    if (todayIdx >= 0) { opened.current = true; openDay(todayIdx) }
+    else if (canPeek) { opened.current = true; openDay(0) }
+  }, [todayIdx, openDay, canPeek])
+
+  useEffect(() => { t0.current = Date.now() }, [qi])
+
+  const step: Step | undefined = steps[qi]
+
+  /** 存断点。只在答题阶段存，结算了就清掉 */
+  const persist = useCallback((nextQi: number, w: Wrong[], r: number) => {
+    if (di < 0) return
+    const s = loadSave()
+    s.cur = { date: EXAM_DAYS[di].date, qi: nextQi, wrong: w, right: r }
+    putSave(s)
+    setSave(s)
+  }, [di])
+
+  /**
+   * 真正把这一天记成「完成」。
+   *
+   * 为什么要单独一个函数：原来答完最后一题就记完成、然后才进拍照页——
+   * 结果他在拍照页直接退出，这一天照样打钩，等于「不拍照也算做完」。
+   * 跟纸笔段那个「这次不拍，直接判」是同一类漏洞。
+   * 现在只有两条路会走到这里：不需要拍照，或者照片已经传上去了。
+   */
+  const completeDay = useCallback(() => {
+    const s = loadSave()
+    s.cur = undefined
+    if (di >= 0 && !s.done.includes(EXAM_DAYS[di].date)) s.done = [...s.done, EXAM_DAYS[di].date]
+    putSave(s)
+    setSave(s)
+    setPhase('wrap')
+  }, [di])
+
+  const finish = useCallback((w: Wrong[], r: number) => {
+    setTook(Math.round((Date.now() - started.current) / 1000))
+    const d = di >= 0 ? EXAM_DAYS[di] : null
+    const needPaper = w.length > 0 || !!d?.essay || (d ? d.sents[1] > d.sents[0] : false)
+    if (!needPaper) { completeDay(); return }
+    // 卡在拍照这一步也要留断点：题都答完了，别让他回头再答一遍
+    const s = loadSave()
+    if (di >= 0) s.cur = { date: EXAM_DAYS[di].date, qi: 9999, wrong: w, right: r, paper: true }
+    putSave(s)
+    setSave(s)
+    setPhase('paper')
+  }, [di, completeDay])
+
+  const advance = useCallback(() => {
+    setVerdict('')
+    setInput('')
+    const nextQi = qi + 1
+    if (nextQi >= steps.length) { finish(wrong, right); return }
+    setQi(nextQi)
+    persist(nextQi, wrong, right)
+  }, [qi, steps.length, wrong, right, finish, persist])
+
+  /** 退出当前档：断点已经落盘，回总览不丢进度 */
+  const quit = useCallback(() => { setPhase('list'); setDi(-1) }, [])
+
+  /** 判一题：三种题型各自有判分函数，判定之后统一记账 */
+  const submit = useCallback(() => {
+    if (!step) return
+    if (!input.trim()) return
+    const ms = Date.now() - t0.current
+
+    let ok = false
+    let ans = ''
+    let cn = ''
+    let kind = ''
+    let word = ''
+
+    if (step.t === 'word') {
+      ok = judgeWord(input, step.w)
+      ans = step.w.word
+      cn = step.w.cn
+      word = step.w.word
+      kind = 'exam'
+    } else if (step.t === 'verb') {
+      ok = judgePast(input, step.v)
+      ans = step.v.alt ? `${step.v.past} / ${step.v.alt}` : step.v.past
+      cn = step.v.cn
+      word = step.v.base
+      kind = 'verb'
+    } else if (step.t === 'blank') {
+      ok = judgeBlank(input, step.b.ans)
+      ans = step.b.ans
+      cn = step.b.hint
+      word = step.b.ans
+      kind = 'blank'
+    } else {
+      return
+    }
+
+    setVerdict(ok ? 'ok' : 'bad')
+    if (ok) setRight(r => r + 1)
+    else setWrong(w => [...w, { cn, ans }])
+
+    if (step.t === 'blank') {
+      setFilled(f => ({ ...f, [step.b.text]: { ...(f[step.b.text] || {}), [step.b.k]: ans } }))
+    }
+
+    // 默写词写进记忆引擎（明天正常排课会复习到）；
+    // 过去式和填空不算——那是「变形」的功课，不该改动这个词本身的强度。
+    if (step.t === 'word') {
+      gradeOne(step.w.word, ok, { channel: 'spell', capS: RETRY_CAP, fast: ms < 1500 })
+    }
+
+    enqueueAnswer({
+      studentId: profile.id,
+      sessionId: sid.current,
+      dayKey: today,
+      word,
+      cn,
+      correct: ok,
+      kind,
+      seq: qi + 1,
+      ms,
+      attempts: 1,
+      peek: false,
+      fast: ms < 1500,
+    })
+  }, [step, input, gradeOne, profile.id, today, qi])
+
+  const upPhoto = useCallback(async (f: File) => {
+    setPhotoErr('')
+    setBusy(true)
+    try {
+      const small = await compressImage(f)
+      const key = await uploadPaperPhoto(small, profile.id)
+      if (!key) { setPhotoErr('没传上去，再试一次'); return }
+      setPhotoKey(key)
+      const id = await createShot({
+        studentId: profile.id, dayKey: today, photoKey: key,
+        // 90 + 天数：避开排课里的段号，家长端按段号排也不会跟纸笔段打架
+        segIndex: 90 + (di >= 0 ? di : 0),
+        words: wrong.map(w => ({ word: w.ans, cn: w.cn })),
+      })
+      setShotId(id)
+    } catch {
+      setPhotoErr('没传上去，再试一次')
+    } finally {
+      setBusy(false)
+    }
+  }, [profile.id, today, wrong, di])
+
+  /* ────────────────────────── 结算 ────────────────────────── */
+
+  if (phase === 'wrap') {
+    const total = right + wrong.length
+    const pct = total ? Math.round((right / total) * 100) : 0
+    return (
+      <Shell title="期中冲刺" back noNav>
+        <div className="card">
+          <div className="exprompt">今天做完了</div>
+          <div className="exbig" style={{ marginTop: 4 }}>{right} / {total}</div>
+          <div className="sub" style={{ marginTop: 6 }}>
+            用时 {fmtSec(took)} · 正确率 {pct}%
+          </div>
+          {wrong.length > 0 ? (
+            <>
+              <div className="sub" style={{ marginTop: 14, fontWeight: 700 }}>
+                这 {wrong.length} 个还没拿下，明天会再考一遍
+              </div>
+              <div style={{ marginTop: 8 }}>
+                {wrong.map((w, i) => (
+                  <div key={i} className="between" style={{ gap: 8, padding: '5px 0', borderBottom: '1px solid var(--line)' }}>
+                    <span className="small" style={{ minWidth: 0 }}>{w.cn}</span>
+                    <b className="v4ans" style={{ flex: 'none' }}>{w.ans}</b>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="sub" style={{ marginTop: 14 }}>
+              全对。这一档的词可以放过去了，明天再看新的。
+            </div>
+          )}
+          <div className="row" style={{ gap: 8, marginTop: 18 }}>
+            <button className="btn" style={{ flex: 1 }} onClick={() => { setPhase('list'); setDi(-1) }}>
+              看这五天
+            </button>
+            <Link className="btn ghost" style={{ flex: 1 }} to="/">回首页</Link>
+          </div>
+        </div>
+      </Shell>
+    )
+  }
+
+  /* ────────────────────────── 拍照 ────────────────────────── */
+
+  if (phase === 'paper') {
+    const d = curDay
+    const hasSent = !!d && d.sents[1] > d.sents[0]
+    const hasEssay = !!d?.essay
+    const what = [
+      wrong.length ? `错的 ${wrong.length} 个词（每个抄 3 遍）` : '',
+      hasSent ? '看图写话那几句' : '',
+      hasEssay ? '作文' : '',
+    ].filter(Boolean).join(' + ')
+
+    return (
+      <Shell title="拍一张" back={false} noNav>
+        <div className="card">
+          <div className="exprompt">最后一步：拍张照</div>
+          <div className="sub" style={{ marginTop: 8, lineHeight: 1.75 }}>
+            把纸上写的{what}拍一张。这张照片是给家长看的——<b>拍不了就没法往下走</b>。
+          </div>
+
+          {!photoKey ? (
+            <>
+              <div className="row" style={{ gap: 8, marginTop: 16 }}>
+                <label className="btn" style={{ flex: 1.4, textAlign: 'center' }}>
+                  📷 拍一张
+                  <input type="file" accept="image/*" capture="environment" style={{ display: 'none' }}
+                    onChange={e => { const f = e.target.files?.[0]; if (f) void upPhoto(f); e.currentTarget.value = '' }} />
+                </label>
+                <label className="btn ghost" style={{ flex: 1, textAlign: 'center' }}>
+                  相册
+                  <input type="file" accept="image/*" style={{ display: 'none' }}
+                    onChange={e => { const f = e.target.files?.[0]; if (f) void upPhoto(f); e.currentTarget.value = '' }} />
+                </label>
+              </div>
+              {busy && <div className="sub" style={{ marginTop: 10 }}>正在上传…</div>}
+              {photoErr && <div className="v4note bad" style={{ marginTop: 10 }}>{photoErr}</div>}
+              <button
+                style={{
+                  display: 'block', width: '100%', marginTop: 16, padding: 12, background: 'none',
+                  border: 'none', color: 'var(--sub)', fontSize: 13, textAlign: 'center',
+                }}
+                onClick={() => {
+                  if (window.confirm('这次先不拍？题已经做完了，回头点同一档会回到这一步。\n今天不算完成。')) quit()
+                }}
+              >
+                先不拍了，今天不算完成 ›
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="v4shotbar" style={{ marginTop: 14 }}>
+                <img src={photoUrl(photoKey, profile.id)} alt="今天写的" />
+                <span>已上传</span>
+              </div>
+              <button className="btn" style={{ marginTop: 16 }} onClick={completeDay}>
+                拍好了，今天结束 ›
+              </button>
+              <div className="sub small" style={{ marginTop: 8 }}>
+                {shotId ? '家长手机上能看到这张。' : '照片传上去了，记录稍后补。'}
+              </div>
+            </>
+          )}
+        </div>
+      </Shell>
+    )
+  }
+
+  /* ────────────────────────── 五天总览 ────────────────────────── */
+
+  if (phase === 'list' || !step) {
+    return (
+      <Shell title="期中冲刺" back noNav>
+        <div className="card">
+          <div className="exprompt" style={{ fontSize: 20, textAlign: 'left' }}>五天一档，一天一件事</div>
+          <div className="sub" style={{ marginTop: 8, lineHeight: 1.75 }}>
+            U3、U4 一共 108 个词，加上 50 个过去式和 31 个空。
+            每天 15–25 分钟，跟周末一样长。
+          </div>
+        </div>
+
+        {EXAM_DAYS.map((d, i) => {
+          const open = d.date <= today || canPeek
+          const done = save.done.includes(d.date)
+          const nw = d.words[1] - d.words[0]
+          const nv = d.verbs[1] - d.verbs[0]
+          const nb = d.blanks[1] - d.blanks[0]
+          const extra = [
+            nv ? `${nv} 个过去式` : '',
+            nb ? `${nb} 个空` : '',
+            d.sents[1] > d.sents[0] ? '看图写话' : '',
+            d.essay ? '作文' : '',
+            d.listen ? '听力' : '',
+          ].filter(Boolean).join(' · ')
+          return (
+            <div className="card" key={d.d} style={{ opacity: open ? 1 : 0.55 }}>
+              <div className="between">
+                <b>第 {d.d} 天 · {d.name}</b>
+                <span className="sub small">{d.date.slice(5)}</span>
+              </div>
+              <div className="sub small" style={{ marginTop: 6, lineHeight: 1.7 }}>
+                {nw} 个词{extra ? ' · ' + extra : ''} · 约 {d.min} 分钟
+              </div>
+              {done ? (
+                <div className="sub small" style={{ marginTop: 8 }}>✓ 已完成</div>
+              ) : open ? (
+                <button className="btn" style={{ marginTop: 10 }} onClick={() => openDay(i)}>
+                  {d.date === today ? '开始今天 ›' : d.date < today ? '补做 ›' : '提前看 ›'}
+                </button>
+              ) : (
+                <div className="sub small" style={{ marginTop: 8 }}>{d.date.slice(5)} 才开</div>
+              )}
+            </div>
+          )
+        })}
+      </Shell>
+    )
+  }
+
+  /* ────────────────────────── 答题 ────────────────────────── */
+
+  const cnt = stepCount(step)
+  const head = (
+    <div className="between" style={{ marginBottom: 6 }}>
+      <span className="sub small">
+        {curDay ? `第 ${curDay.d} 天` : ''}{cnt ? ` · ${cnt.n}/${cnt.tot}` : ''}
+      </span>
+      <span className="sub small">{right} 对 · {wrong.length} 错</span>
+    </div>
+  )
+
+  /* 听力只给一张指令卡：音频在课本上，这一页造不出来 */
+  if (step.t === 'listen') {
+    return (
+      <Shell title="期中冲刺" back={false} noNav>
+        {head}
+        <div className="card">
+          <div className="exprompt">先做听力</div>
+          <div className="sub" style={{ marginTop: 10, lineHeight: 1.8 }}>
+            听力 20 分，占卷子五分之一，而且是<b>唯一不用写一个字</b>的一块。
+            这也是这五天最容易拿分的。
+          </div>
+          <div className="card" style={{ background: 'var(--gold-soft)', marginTop: 14 }}>
+            <div className="small" style={{ lineHeight: 1.9 }}>
+              用课本配套音频（每个单元 Section A/B 的 2d、3a），或者老师发的听力材料。
+              <br />· 手机外放，<b>先看选项</b>再开始听
+              <br />· 每段听两遍，听完不要回头改
+              <br />· 答案写在纸上，最后和抄写一起拍照
+            </div>
+          </div>
+          <button className="btn" style={{ marginTop: 16 }} onClick={advance}>
+            听完了，接着默写 ›
+          </button>
+          <QuitLink onQuit={quit} />
+        </div>
+      </Shell>
+    )
+  }
+
+  const photoPicker = (
+    <>
+      <div className="row" style={{ gap: 8, marginTop: 16 }}>
+        <label className="btn" style={{ flex: 1.4, textAlign: 'center' }}>
+          📷 写完了，拍一张
+          <input type="file" accept="image/*" capture="environment" style={{ display: 'none' }}
+            onChange={e => { const f = e.target.files?.[0]; if (f) void upPhoto(f); e.currentTarget.value = '' }} />
+        </label>
+        <label className="btn ghost" style={{ flex: 1, textAlign: 'center' }}>
+          相册
+          <input type="file" accept="image/*" style={{ display: 'none' }}
+            onChange={e => { const f = e.target.files?.[0]; if (f) void upPhoto(f); e.currentTarget.value = '' }} />
+        </label>
+      </div>
+      {busy && <div className="sub" style={{ marginTop: 10 }}>正在上传…</div>}
+      {photoErr && <div className="v4note bad" style={{ marginTop: 10 }}>{photoErr}</div>}
+    </>
+  )
+
+  /* 看图写话：纸上写整句，拍完照再给答案 */
+  if (step.t === 'sent') {
+    return (
+      <Shell title="期中冲刺" back={false} noNav>
+        {head}
+        <div className="card">
+          <div className="exprompt" style={{ fontSize: 20 }}>看图写话 · {step.items.length} 句</div>
+          <div className="sub" style={{ marginTop: 8, lineHeight: 1.75 }}>
+            在纸上把这 {step.items.length} 句写成完整的英文句子，写完拍照。答案拍完才给。
+          </div>
+          {step.items.map((s, i) => (
+            <div key={i} style={{ marginTop: 12, padding: 10, borderRadius: 10, background: 'var(--bg)' }}>
+              <div className="small" style={{ fontWeight: 700 }}>{i + 1}. {s.cn}</div>
+              <div className="sub small" style={{ marginTop: 4 }}>提示词：{s.tip}</div>
+            </div>
+          ))}
+          {!photoKey
+            ? photoPicker
+            : <button className="btn" style={{ marginTop: 16 }} onClick={advance}>拍好了，看答案 ›</button>}
+          <QuitLink onQuit={quit} />
+        </div>
+        {photoKey && (
+          <div className="card">
+            <div className="sub" style={{ fontWeight: 700 }}>参考答案</div>
+            {step.items.map((s, i) => (
+              <div key={i} style={{ marginTop: 10 }}>
+                <div className="small">{i + 1}. <b className="v4ans">{s.ans}</b></div>
+                <div className="sub small">{s.cn}</div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Shell>
+    )
+  }
+
+  /* 作文：同上，先写后给范文 */
+  if (step.t === 'essay') {
+    return (
+      <Shell title="期中冲刺" back={false} noNav>
+        {head}
+        <div className="card">
+          <div className="exprompt" style={{ fontSize: 20 }}>作文 · 10 分</div>
+          <div className="small" style={{ marginTop: 10, lineHeight: 1.8 }}>{ESSAY.title}</div>
+          <div className="sub small" style={{ marginTop: 6 }}>{ESSAY.req}</div>
+          <div className="card" style={{ background: 'var(--gold-soft)', marginTop: 14 }}>
+            <div className="small" style={{ lineHeight: 1.9 }}>
+              背模板就够，考场上改三处：
+              <br />· 地点：Qingdao → 题目给的
+              <br />· 天气：sunny and hot → 题目给的
+              <br />· 人名：Frank → 题目给的
+            </div>
+          </div>
+          {!photoKey
+            ? photoPicker
+            : <button className="btn" style={{ marginTop: 16 }} onClick={advance}>拍好了，看范文 ›</button>}
+          <QuitLink onQuit={quit} />
+        </div>
+        {photoKey && (
+          <div className="card">
+            <div className="sub" style={{ fontWeight: 700 }}>范文（CD 层，80 词）</div>
+            <div className="small" style={{ marginTop: 10, whiteSpace: 'pre-wrap', lineHeight: 1.9 }}>{ESSAY.en}</div>
+            <div className="sub small" style={{ marginTop: 12, whiteSpace: 'pre-wrap', lineHeight: 1.8 }}>{ESSAY.cn}</div>
+          </div>
+        )}
+      </Shell>
+    )
+  }
+
+  /* 默写词 / 过去式 / 填空：一屏一题 */
+  const isWord = step.t === 'word'
+  const isVerb = step.t === 'verb'
+
+  let prompt = ''
+  let hint = ''
+  if (step.t === 'word') {
+    const t = spellTip(step.w.typeAs || step.w.word)
+    prompt = step.w.cn
+    hint = `${step.w.pos ? step.w.pos + ' · ' : ''}首字母 ${t.first} · ${t.len} 个字母${t.words > 1 ? ` · ${t.words} 个词` : ''}`
+  } else if (step.t === 'verb') {
+    prompt = step.v.cn
+    hint = `原形 ${step.v.base} → 过去式`
+  } else {
+    hint = `这个空填 (${step.b.hint})`
+  }
+
+  const answer = step.t === 'word' ? step.w.word
+    : step.t === 'verb' ? (step.v.alt ? `${step.v.past} / ${step.v.alt}` : step.v.past)
+      : step.b.ans
+
+  return (
+    <Shell title="期中冲刺" back={false} noNav>
+      {head}
+      <div className="card">
+        {step.t === 'blank' ? (
+          <>
+            <div className="exsent">
+              {step.b.parts.map((p, i) => (
+                <span key={i}>
+                  {p}
+                  {i < step.b.parts.length - 1 && (
+                    <b className={'exblk' + (i === step.b.k ? ' exblk-cur' : '')}>
+                      {filled[step.b.text]?.[i] || '　'}
+                    </b>
+                  )}
+                </span>
+              ))}
+            </div>
+            <div className="exhint">{hint}</div>
+          </>
+        ) : (
+          <>
+            <div className="exprompt">{prompt}</div>
+            <div className="v4hint" style={{ textAlign: 'center' }}>{hint}</div>
+          </>
+        )}
+
+        {verdict === '' && (
+          <>
+            <input className="v4input" value={input} readOnly inputMode="none"
+              onChange={e => setInput(e.target.value)} placeholder={isVerb ? '写过去式' : '在这里拼出来'} />
+            <LetterKeyboard
+              onKey={ch => setInput(v => v + ch)}
+              onBackspace={() => setInput(v => v.slice(0, -1))}
+              onSubmit={() => { if (input.trim()) submit() }}
+            />
+          </>
+        )}
+
+        {verdict === 'ok' && (
+          <>
+            <div className="v4note ok" style={{ marginTop: 10 }}>
+              对了 · <b className="v4ans">{answer}</b>
+            </div>
+            <button className="btn" style={{ marginTop: 12 }} onClick={advance}>
+              下一个 ›
+            </button>
+          </>
+        )}
+
+        {verdict === 'bad' && (
+          <>
+            <div className="v4note bad" style={{ marginTop: 10 }}>
+              正确答案 <b className="v4ans">{answer}</b>
+            </div>
+            {isVerb && (
+              <div className="sub small" style={{ marginTop: 6, lineHeight: 1.7 }}>
+                {RULE_LABEL[step.v.rule]} —— 记住这条，下次错也错不到别处去。
+              </div>
+            )}
+            <CopyGate
+              seconds={Math.max(12, Math.min(30, answer.replace(/[^a-zA-Z]/g, '').length * 2))}
+              onDone={advance}
+            />
+          </>
+        )}
+        {verdict === '' && <QuitLink onQuit={quit} />}
+      </div>
+    </Shell>
+  )
+}

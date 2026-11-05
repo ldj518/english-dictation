@@ -678,3 +678,20 @@ button.fg:active{transform:scale(.96)}
   display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px}
 .shotbig img{max-width:100%;max-height:82vh;border-radius:10px;object-fit:contain}
 .shotbigtip{margin-top:14px;font-size:13px;color:#fff;opacity:.7}
+
+
+/* ── 期中冲刺（v13） ──────────────────────────────────────
+ * .v4prompt 只有 12.5px，是「小标签」的尺寸，当主提示用会小得看不清，
+ * 所以这一页另起一套：中文提示 26px、数字 34px。
+ * 填空句要能一眼看出「哪个空在等我填」，所以当前空用蓝底 + 蓝下划线，
+ * 已经填过的用灰字实底——不能让他分不清哪个是空的。
+ */
+.exprompt{font-size:26px;font-weight:800;color:var(--ink);line-height:1.4;
+  text-align:center;margin:8px 0 2px;word-break:break-word}
+.exbig{font-size:34px;font-weight:800;color:var(--ink);letter-spacing:1px;line-height:1.2}
+.exsent{font-size:16px;line-height:1.95;color:var(--ink);letter-spacing:.2px}
+.exblk{display:inline-block;min-width:64px;text-align:center;color:var(--sub);font-weight:600;
+  padding:0 6px;margin:0 3px;border-radius:5px;border-bottom:1.5px solid var(--line);
+  font-family:ui-monospace,Menlo,monospace}
+.exblk-cur{color:var(--blue);background:var(--blue-soft);border-bottom:2px solid var(--blue)}
+.exhint{font-size:13px;color:var(--sub);margin-top:12px;line-height:1.7}

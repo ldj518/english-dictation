@@ -33,6 +33,7 @@ import Hall from './pages/Hall'
 import Extra from './pages/Extra'
 import FlowDay from './pages/FlowDay'
 import Today from './pages/Today'
+import Midterm from './pages/Midterm'
 import Redo from './pages/Redo'
 import Text from './pages/Text'
 import AudioFailToast from './components/AudioFailToast'
@@ -51,6 +52,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           <Route path="/days" element={<Days />} />
           <Route path="/flow/:no" element={<FlowDay />} />
           <Route path="/today" element={<Today />} />
+          <Route path="/midterm" element={<Midterm />} />
           <Route path="/redo" element={<Redo />} />
           <Route path="/text/:unit" element={<Text />} />
           <Route path="/gate" element={<Gate />} />

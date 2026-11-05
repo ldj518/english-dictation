@@ -35,7 +35,13 @@ const SID_RE = /^s_[a-zA-Z0-9_]{6,40}$/
  * 这一列要拿去 GROUP BY 出家长看的条形图，混进任意串就会多出
  * 「Other」这种没法解释的行。不认识的题型落空串，前端归到「未分型」。
  */
-const KINDS = new Set(['flash', 'teach', 'pick', 'spell', 'sent', 'mean', 'paper'])
+/**
+ * 题型白名单。不在名单里的 kind 会被写成空串，家长端分型统计就丢了。
+ * 2026-11-05 加 exam / verb / blank：期中冲刺三种题（默写词、过去式、句子填空）。
+ * 不复用 spell 是因为拼写关的正确率要跟这三块分开看——
+ * 一个考「词」，一个考「变形」，一个考「在句子里用」。
+ */
+const KINDS = new Set(['flash', 'teach', 'pick', 'spell', 'sent', 'mean', 'paper', 'exam', 'verb', 'blank'])
 
 /** 一次请求最多写多少条。50 条 × 14 参数远低于 D1 单语句上限，留足余量 */
 const BATCH_MAX = 50

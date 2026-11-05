@@ -11,6 +11,8 @@ import { dueWrongWords, todayStr } from '../lib/storage'
 import { dueReviews } from '../lib/reviewQueue'
 import { FLOW_STEPS, flowStepOf, FLOW_SCORED, flowEntryOfDay } from '../lib/flow'
 import TodayCard from '../components/TodayCard'
+import { EXAM_DAYS } from '../data/midterm'
+import { bjDayKey } from '../lib/bj'
 import GateCard from '../components/GateCard'
 
 /**
@@ -195,6 +197,11 @@ export default function Home() {
     return () => { cancel = true }
   }, [])
 
+  // 期中冲刺窗口：只有这五天内才亮这个入口，考完就自动消失，不用手动关
+  const todayKey = bjDayKey()
+  const midtermOn = todayKey >= EXAM_DAYS[0].date && todayKey <= EXAM_DAYS[EXAM_DAYS.length - 1].date
+  const midtermDay = EXAM_DAYS.findIndex(d => d.date === todayKey) + 1
+
   return (
     <Shell title="英语听写" right={
       <button className="iconbtn" onClick={() => nav('/settings')} aria-label="设置">⚙️</button>
@@ -360,6 +367,13 @@ export default function Home() {
 
       {/* ── 状态行：按需亮灯，没有的项直接消失 ── */}
       <div className="chips">
+        {/* 期中冲刺（v13）：只在 11-05 到 11-09 这五天出现。
+            放第一个是因为这五天的优先级高于每日闯关——期中考不等到期池清空。 */}
+        {midtermOn && (
+          <button className="chip hot" onClick={() => nav('/midterm')}>
+            📝 期中冲刺 · 第 {midtermDay} 天
+          </button>
+        )}
         <button className={'chip' + (trio.n === 3 ? ' ok' : '')} onClick={goTrio}>
           {trio.n === 3 ? '✓ 三件事齐了 +30' : `✅ 三件事 ${trio.n}/3`}
         </button>

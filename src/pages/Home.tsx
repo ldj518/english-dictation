@@ -224,6 +224,43 @@ export default function Home() {
         </div>
       )}
 
+      {/* ── 期中冲刺（v13）：这五天它才是主线，所以放在「今天这一场」上面 ──
+          11-05 现场：原来只是个中部的小 chip，最像「下一步」的还是下面那个大蓝块，
+          孩子一定点大的。这次把冲刺做成第一块主卡，主按钮就是它。 */}
+      {midtermOn && (() => {
+        const d = EXAM_DAYS[midtermDay - 1]
+        const nWords = d.words[1] - d.words[0]
+        const nVerbs = d.verbs[1] - d.verbs[0]
+        const nBlanks = d.blanks[1] - d.blanks[0]
+        const nSents = d.sents[1] - d.sents[0]
+        const parts = [
+          nWords ? `${nWords} 个词` : '',
+          nVerbs ? `${nVerbs} 个过去式` : '',
+          nBlanks ? `${nBlanks} 个填空` : '',
+          nSents ? `${nSents} 句写话` : '',
+          d.essay ? '一篇作文' : '',
+          d.listen ? '听力' : '',
+        ].filter(Boolean).join(' + ')
+        return (
+          <div className="card pad" style={{ marginBottom: 14, borderColor: '#f2b8b8', background: 'linear-gradient(180deg,#fff7f7,#fff)' }}>
+            <div className="between" style={{ marginBottom: 8 }}>
+              <div>
+                <div style={{ fontWeight: 800, fontSize: 17 }}>📝 期中冲刺 · 第 {midtermDay} 天</div>
+                <div className="sub small" style={{ marginTop: 3 }}>{d.name} · 约 {d.min} 分钟</div>
+              </div>
+              <div className="tcStep">{midtermDay}/5</div>
+            </div>
+            <div className="sub small" style={{ marginBottom: 12, lineHeight: 1.6 }}>{parts}</div>
+            <button className="btn v4homeGo" onClick={() => nav('/midterm')}>
+              ▶ 开始今天的冲刺
+            </button>
+            <div className="sub small" style={{ marginTop: 10, textAlign: 'center', lineHeight: 1.6 }}>
+              先做这条 · 下面那场是常规的，做不做都行
+            </div>
+          </div>
+        )
+      })()}
+
       {/* ── 主区（v4）：今天这一场。必做题 + 看答案比例判定完成 ── */}
       <TodayCard />
 
@@ -367,13 +404,6 @@ export default function Home() {
 
       {/* ── 状态行：按需亮灯，没有的项直接消失 ── */}
       <div className="chips">
-        {/* 期中冲刺（v13）：只在 11-05 到 11-09 这五天出现。
-            放第一个是因为这五天的优先级高于每日闯关——期中考不等到期池清空。 */}
-        {midtermOn && (
-          <button className="chip hot" onClick={() => nav('/midterm')}>
-            📝 期中冲刺 · 第 {midtermDay} 天
-          </button>
-        )}
         <button className={'chip' + (trio.n === 3 ? ' ok' : '')} onClick={goTrio}>
           {trio.n === 3 ? '✓ 三件事齐了 +30' : `✅ 三件事 ${trio.n}/3`}
         </button>

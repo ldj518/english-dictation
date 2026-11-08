@@ -20,6 +20,20 @@
 export interface Wrong {
   cn: string
   ans: string
+  /**
+   * 第二次（不给答案、只多给一点提示）想起来了。
+   *
+   * 为什么要分这个：11-06 到 11-07 三天实测，他每题都是「点错 → 看答案 →
+   * 抄 3 遍 → 下一题」，22 分钟里有一半在罚抄，正确率还从 59% 掉到 33%。
+   * 抄写这一步是动手不动脑，抄完只记得词长什么样。
+   *
+   * 改成「答错先不给答案，再试一次」之后，会分出两种错：
+   *   · `second` 有值 = 第二次自己写出来了，只需要抄一遍巩固
+   *   · 没有 = 两次都没写出来，老老实实抄 3 遍
+   * 两者的账都算首答错（记忆引擎照降），但照片上的要求不一样——
+   * 不然「抄 3 遍」的清单里会混进他已经会了的词，罚得没道理。
+   */
+  second?: boolean
 }
 
 /** 答错要抄几秒：按字母数算，3 遍大约 12–20 秒，最长 30 秒 */
@@ -39,6 +53,22 @@ export function addWrongOnce(list: Wrong[], w: Wrong): Wrong[] {
   if (!w.ans) return list
   if (list.some(x => x.ans === w.ans)) return list
   return [...list, w]
+}
+
+/**
+ * 第二次自己写出来了：把这条标成 `second`。
+ *
+ * 只是打标记，不从清单里删——首答错就是首答错，明天的回炉还得带上它。
+ * 照片上分两句说：「这 5 个两次都没写出来，抄 3 遍；这 3 个第二次想起来了，抄 1 遍」。
+ */
+export function markSecond(list: Wrong[], ans: string): Wrong[] {
+  if (!ans) return list
+  return list.map(w => (w.ans === ans ? { ...w, second: true } : w))
+}
+
+/** 要抄几遍：两次都错的抄 3 遍，第二次想起来的抄 1 遍 */
+export function copiesOf(w: Wrong): number {
+  return w.second ? 1 : 3
 }
 
 /** 还剩几秒（向上取整，到点就是 0）。按绝对时刻算，刷新后接着走 */

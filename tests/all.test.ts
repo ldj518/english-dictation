@@ -12,8 +12,8 @@ import {
 import { BATCH, QUEUE_MAX, capQueue, shouldFlush } from '../src/lib/answerQueue'
 import { MID_WORDS, PAST_VERBS, EXAM_DAYS, spellTip } from '../src/data/midterm'
 import { FLAT_BLANKS, judgeWord, judgePast, judgeBlank } from '../src/lib/examJudge'
-import { buildSteps, retryStepsOf } from '../src/lib/examPlan'
-import { copySeconds, addWrongOnce, gateLeft, type Wrong } from '../src/lib/examGate'
+import { buildSteps, retryStepsOf, RETRY_DAY_MAX } from '../src/lib/examPlan'
+import { copySeconds, addWrongOnce, markSecond, copiesOf, gateLeft, type Wrong } from '../src/lib/examGate'
 import { readHintOf } from '../src/lib/readHint'
 import {
   buildPlan, tierOf, gateCheck, mustTotalOf, mergeCfg, newAllowOf,
@@ -1669,4 +1669,43 @@ t('期中冲刺：没有错词时，第 1 天不多出回炉段', (x: T) => {
   x.eq(retryStepsOf([]).length, 0, '空清单就是 0 段')
   const day1 = buildSteps(EXAM_DAYS[0])
   x.eq(day1.filter(s => s.t === 'word').length, 12, '第 1 天还是 12 个词')
+})
+
+
+/* ── 11-08：答错先不给答案，让他再拼一次 ── */
+
+t('期中冲刺：回炉段最多 4 个，不把 12 个全堆在开局', (x: T) => {
+  // 11-06 和 11-07 两天，回炉段都是同样那 12 个词，他每次做到第 7 个就走，
+  // 从来没往后走过。不是懒——12 次「不会 + 看答案 + 抄 3 遍」连着来，谁都想跑。
+  const twelve = ['gun', 'grain', 'finally', 'terrible', 'teach', 'remove',
+    'meet up', 'create', 'road', 'theatre', 'tent', 'from ...to...']
+  const steps = retryStepsOf(twelve)
+  x.eq(steps.length, RETRY_DAY_MAX, '只取前 4 个')
+  x.eq(RETRY_DAY_MAX, 4, '上限就是 4')
+  x.eq((steps[0] as any).w.word, 'gun', '顺序照他错的先后')
+  x.eq((steps[3] as any).w.word, 'terrible', '第 4 个是 terrible')
+  x.eq((steps[0] as any).tot, 4, '分母跟着变成 4，不是 12')
+})
+
+t('期中冲刺：第二次想起来的词，只抄一遍', (x: T) => {
+  // 原来答错就直接给答案 + 抄 3 遍，抄是动手不动脑，三天下来正确率还降了。
+  // 现在第一次错不给答案；第二次自己写出来的，照片上只要求抄 1 遍——
+  // 毕竟他想起来了，没必要罚 3 遍；两次都写不出来的才抄 3 遍。
+  let list: Wrong[] = []
+  list = addWrongOnce(list, { cn: '枪', ans: 'gun' })
+  list = addWrongOnce(list, { cn: '谷物', ans: 'grain' })
+  list = markSecond(list, 'gun')
+  x.eq(list.length, 2, '标记不增删条目')
+  x.eq(copiesOf(list[0]), 1, '想起来的抄 1 遍')
+  x.eq(copiesOf(list[1]), 3, '没写出来的照旧抄 3 遍')
+  x.ck(list[0].second === true, 'gun 标上了 second')
+  x.ck(!list[1].second, 'grain 没标')
+})
+
+t('期中冲刺：标记一个不在清单里的词，不会凭空造一条', (x: T) => {
+  const list = addWrongOnce([], { cn: '帐篷', ans: 'tent' })
+  const after = markSecond(list, 'gun')
+  x.eq(after.length, 1, '还是 1 条')
+  x.ck(!after[0].second, 'tent 没被误标')
+  x.eq(markSecond(list, '').length, 1, '空答案也不出错')
 })

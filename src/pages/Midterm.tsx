@@ -40,7 +40,7 @@ import { compressImage, uploadPaperPhoto, createShot, photoUrl } from '../lib/pa
 import { ESSAY, EXAM_DAYS, RULE_LABEL, spellTip } from '../data/midterm'
 import { judgeWord, judgePast, judgeBlank } from '../lib/examJudge'
 import { buildSteps, stepCount, retryStepsOf, type Step } from '../lib/examPlan'
-import { copySeconds, addWrongOnce, gateLeft, type Wrong } from '../lib/examGate'
+import { copySeconds, addWrongOnce, markSecond, gateLeft, type Wrong } from '../lib/examGate'
 
 type Phase = 'list' | 'run' | 'paper' | 'wrap'
 
@@ -88,6 +88,17 @@ interface Resume {
    * 现在把这个状态落盘：没到点就还是「答案 + 倒计时」，键盘不出现。
    */
   gate?: { qi: number; ans: string; until: number }
+  /**
+   * 这道题第一次答错了，正在第二次尝试（还没给答案）。
+   *
+   * 和 `gate` 是先后两步：
+   *   1. 第一次错 → `retry`：不给答案，多给一点提示，再拼一次
+   *   2. 第二次还错 → `gate`：这时候才给答案，抄 3 遍
+   *
+   * 也要落盘。不落的话他一刷新就回到第一次尝试，等于无限次试错；
+   * 而且屏幕上不会有任何提示告诉他已经错了一次。
+   */
+  retry?: { qi: number }
 }
 interface Save {
   cur?: Resume
@@ -188,7 +199,16 @@ export default function Midterm() {
   const [qi, setQi] = useState(0)
   const [steps, setSteps] = useState<Step[]>([])
   const [input, setInput] = useState('')
-  const [verdict, setVerdict] = useState<'' | 'ok' | 'bad'>('')
+  /**
+   * '' 还没答 · 'ok' 对 · 'retry' 第一次错、再试一次 · 'bad' 两次都错、给答案
+   *
+   * 'retry' 这个状态是 11-08 加的。原来第一次错就直接给答案，
+   * 结果三天数据摆在那儿：选项题中位 4 秒、拼写 0/9、
+   * 同一个词当场考第二遍还是错——他根本没在「想」，只是等着看答案然后抄。
+   */
+  const [verdict, setVerdict] = useState<'' | 'ok' | 'retry' | 'bad'>('')
+  /** 这是第几次尝试：1 = 首答，2 = 不给答案的再试。落盘在 Resume.retry 里 */
+  const [attempt, setAttempt] = useState(1)
   /** 这一次答错要卡到什么时候（绝对时刻）。0 = 没卡 */
   const [gateUntil, setGateUntil] = useState(0)
   const [wrong, setWrong] = useState<Wrong[]>([])
@@ -234,6 +254,8 @@ export default function Midterm() {
     const same = s.cur && s.cur.date === d.date
     /** 上次答错没抄完，回来接着卡在这一题 */
     let gateUntil = 0
+    /** 上次第一次答错、还没试第二次：回来还是「再想一次」，键盘照常，但不给答案 */
+    let retryNow = false
     if (same && s.cur!.paper) {
       // 上次答完题、卡在拍照那一步就退出了：直接回拍照，不让他重答一遍
       setQi(list.length - 1)
@@ -248,6 +270,10 @@ export default function Midterm() {
       // 但「重敲一遍算对」这条路从此没有。
       const g = s.cur!.gate
       if (g && g.qi === s.cur!.qi) gateUntil = g.until
+      // 只错了一次、还没给答案：回到第二次尝试。这条不需要倒计时，
+      // 因为屏幕上根本不给答案，重来多少次都得自己想。
+      const rt = s.cur!.retry
+      if (!gateUntil && rt && rt.qi === s.cur!.qi) retryNow = true
     } else {
       setQi(0)
       setWrong([])
@@ -256,7 +282,8 @@ export default function Midterm() {
     setInput('')
     setFilled({})
     setGateUntil(gateUntil)
-    setVerdict(gateUntil ? 'bad' : '')
+    setAttempt(retryNow ? 2 : 1)
+    setVerdict(gateUntil ? 'bad' : retryNow ? 'retry' : '')
     setPhotoKey('')
     setShotId('')
     setPhase(same && s.cur!.paper ? 'paper' : 'run')
@@ -341,6 +368,7 @@ export default function Midterm() {
     setVerdict('')
     setInput('')
     setGateUntil(0)
+    setAttempt(1)
     const nextQi = qi + 1
     if (nextQi >= steps.length) { finish(wrong, right); return }
     setQi(nextQi)
@@ -384,52 +412,94 @@ export default function Midterm() {
       return
     }
 
-    setVerdict(ok ? 'ok' : 'bad')
-    if (ok) setRight(r => r + 1)
-    else {
-      // 1) 错题清单去重入账 2) 立刻落盘并锁住这一题
-      //
-      // 第 2 步是 11-05 晚上补的洞：原来只在内存里 push 一条，
-      // 他一刷新，`qi` 没变、`wrong` 又从上次断点恢复，
-      // 刚记的这条错就没了；然后照着屏幕上的答案重敲一遍 → 记「对」。
-      // 一晚上 12 个词首答全错，结算页却显示「11/12」，照片只要求抄 1 个。
+    /**
+     * 这是第几次尝试。
+     *
+     * 第一次错了先不给答案，只多给一点提示，让他再拼一次——这是 11-08 改的核心。
+     * 11-06 到 11-07 三天的数据：选项题中位 4 秒、拼写 9 题 0 对、
+     * 同一个词当场考第二遍还是错。原因不是题太难，是「点错就有答案」，
+     * 于是他根本不用想，点错了看答案、抄 3 遍、下一题，22 分钟全耗在罚抄上。
+     *
+     * 现在点错拿不到答案，只能自己想。第二次还写不出来，才给答案 + 抄 3 遍。
+     */
+    const second = attempt >= 2
+
+    if (ok) {
+      setVerdict('ok')
+      // 首答对才算「对」。第二次才写出来的，仍然记首答错——账不能虚高。
+      if (!second) setRight(r => r + 1)
+      else {
+        // 但要把「他想起来了」这件事记下来：照片上只需要抄 1 遍，不是 3 遍
+        const marked = markSecond(wrong, ans)
+        setWrong(marked)
+        if (di >= 0) {
+          const s = loadSave()
+          s.cur = { date: EXAM_DAYS[di].date, qi, wrong: marked, right }
+          putSave(s)
+          setSave(s)
+        }
+      }
+    } else if (!second) {
+      // ── 第一次错：不给答案 ──
+      // 错词照样入账（首答错是唯一可信的指标），然后落盘成「正在再试」。
+      // 刷新回来还是这一屏，屏幕上没有答案可抄。
       const next = addWrongOnce(wrong, { cn, ans })
       setWrong(next)
+      setVerdict('retry')
+      setAttempt(2)
+      setInput('')
+      if (di >= 0) {
+        const s = loadSave()
+        s.cur = { date: EXAM_DAYS[di].date, qi, wrong: next, right, retry: { qi } }
+        putSave(s)
+        setSave(s)
+      }
+    } else {
+      // ── 第二次还错：这时候才给答案，抄 3 遍 ──
+      setVerdict('bad')
       const until = Date.now() + copySeconds(ans) * 1000
       setGateUntil(until)
       if (di >= 0) {
         const s = loadSave()
-        s.cur = { date: EXAM_DAYS[di].date, qi, wrong: next, right, gate: { qi, ans, until } }
+        s.cur = { date: EXAM_DAYS[di].date, qi, wrong, right, gate: { qi, ans, until } }
         putSave(s)
         setSave(s)
       }
     }
 
-    if (step.t === 'blank') {
+    // 填空只在给答案那一步落进句子里；第一次错的时候句子不能变，
+    // 变了就等于把答案摆在上面了。
+    if (step.t === 'blank' && !ok && second) {
       setFilled(f => ({ ...f, [step.b.text]: { ...(f[step.b.text] || {}), [step.b.k]: ans } }))
     }
 
     // 默写词写进记忆引擎（明天正常排课会复习到）；
     // 过去式和填空不算——那是「变形」的功课，不该改动这个词本身的强度。
-    if (step.t === 'word') {
+    //
+    // 只在首答记：第二次不管对错都不再调，否则一个词一趟会降两回强度。
+    if (step.t === 'word' && !second) {
       gradeOne(step.w.word, ok, { channel: 'spell', capS: RETRY_CAP, fast: ms < 1500 })
     }
 
-    enqueueAnswer({
-      studentId: profile.id,
-      sessionId: sid.current,
-      dayKey: today,
-      word,
-      cn,
-      correct: ok,
-      kind,
-      seq: qi + 1,
-      ms,
-      attempts: 1,
-      peek: false,
-      fast: ms < 1500,
-    })
-  }, [step, input, gradeOne, profile.id, today, qi])
+    // 第二次答错不再写一条：首答那条已经记着 false 了，
+    // 再写一条只会让同一个词在同一天出现两遍错账。
+    if (!second || ok) {
+      enqueueAnswer({
+        studentId: profile.id,
+        sessionId: sid.current,
+        dayKey: today,
+        word,
+        cn,
+        correct: ok,
+        kind,
+        seq: qi + 1,
+        ms,
+        attempts: attempt,
+        peek: false,
+        fast: ms < 1500,
+      })
+    }
+  }, [step, input, gradeOne, profile.id, today, qi, attempt, wrong, right, di])
 
   const upPhoto = useCallback(async (f: File) => {
     setPhotoErr('')
@@ -462,23 +532,30 @@ export default function Midterm() {
   if (phase === 'wrap') {
     const total = right + wrong.length
     const pct = total ? Math.round((right / total) * 100) : 0
+    /** 第二次（不给答案）自己想起来的：账仍算错，但只抄 1 遍 */
+    const secondN = wrong.filter(w => w.second).length
     return (
       <Shell title="期中冲刺" back noNav>
         <div className="card">
           <div className="exprompt">今天做完了</div>
           <div className="exbig" style={{ marginTop: 4 }}>{right} / {total}</div>
           <div className="sub" style={{ marginTop: 6 }}>
-            用时 {fmtSec(took)} · 正确率 {pct}%
+            用时 {fmtSec(took)} · 首答正确率 {pct}%
           </div>
           {wrong.length > 0 ? (
             <>
               <div className="sub" style={{ marginTop: 14, fontWeight: 700 }}>
-                这 {wrong.length} 个还没拿下，明天会再考一遍
+                这 {wrong.length} 个第一次都没写出来
+                {secondN > 0 ? `，其中 ${secondN} 个第二次想起来了` : ''}
+                ，明天会再考一遍
               </div>
               <div style={{ marginTop: 8 }}>
                 {wrong.map((w, i) => (
                   <div key={i} className="between" style={{ gap: 8, padding: '5px 0', borderBottom: '1px solid var(--line)' }}>
-                    <span className="small" style={{ minWidth: 0 }}>{w.cn}</span>
+                    <span className="small" style={{ minWidth: 0 }}>
+                      {w.cn}
+                      {w.second && <span className="sub small"> · 第二次写出来了</span>}
+                    </span>
                     <b className="v4ans" style={{ flex: 'none' }}>{w.ans}</b>
                   </div>
                 ))}
@@ -506,8 +583,11 @@ export default function Midterm() {
     const d = curDay
     const hasSent = !!d && d.sents[1] > d.sents[0]
     const hasEssay = !!d?.essay
+    const full = wrong.filter(w => !w.second)
+    const half = wrong.filter(w => w.second)
     const what = [
-      wrong.length ? `错的 ${wrong.length} 个词（每个抄 3 遍）` : '',
+      full.length ? `两次都没写出来的 ${full.length} 个词（每个抄 3 遍）` : '',
+      half.length ? `第二次才想起来的 ${half.length} 个词（每个抄 1 遍）` : '',
       hasSent ? '看图写话那几句' : '',
       hasEssay ? '作文' : '',
     ].filter(Boolean).join(' + ')
@@ -770,6 +850,24 @@ export default function Midterm() {
     : step.t === 'verb' ? (step.v.alt ? `${step.v.past} / ${step.v.alt}` : step.v.past)
       : step.b.ans
 
+  /**
+   * 第二次尝试时多给的那一点提示。
+   *
+   * 只多给「开头两个字母」，而且只在 5 个字母以上才给——
+   * 3、4 个字母的词给两个等于给了一半，那就成泄题了。
+   * 短词还是只说字母数，让他自己想。
+   */
+  const retryHint = (() => {
+    const raw = step.t === 'word' ? (step.w.typeAs || step.w.word)
+      : step.t === 'verb' ? step.v.past
+        : step.b.ans
+    const letters = raw.replace(/[^a-zA-Z]/g, '')
+    if (letters.length >= 5) {
+      return `开头两个字母是 ${letters.slice(0, 2).toLowerCase()}，一共 ${letters.length} 个字母`
+    }
+    return `一共 ${letters.length} 个字母，再想一次`
+  })()
+
   return (
     <Shell title="期中冲刺" back={false} noNav>
       {head}
@@ -797,23 +895,39 @@ export default function Midterm() {
           </>
         )}
 
-        {verdict === '' && (
+        {(verdict === '' || verdict === 'retry') && (
           <>
+            {verdict === 'retry' && (
+              <div className="v4note" style={{ marginTop: 10, background: 'var(--gold-soft)' }}>
+                不对，再想一次。这次<b>不给你答案</b>——写错才给。
+              </div>
+            )}
             <input className="v4input" value={input} readOnly inputMode="none"
-              onChange={e => setInput(e.target.value)} placeholder={isVerb ? '写过去式' : '在这里拼出来'} />
+              onChange={e => setInput(e.target.value)}
+              placeholder={verdict === 'retry' ? '再拼一次' : (isVerb ? '写过去式' : '在这里拼出来')} />
             <LetterKeyboard
               onKey={ch => setInput(v => v + ch)}
               onBackspace={() => setInput(v => v.slice(0, -1))}
               onSubmit={() => { if (input.trim()) submit() }}
             />
+            {verdict === 'retry' && (
+              <div className="sub small" style={{ marginTop: 10, lineHeight: 1.7, textAlign: 'center' }}>
+                {retryHint}
+              </div>
+            )}
           </>
         )}
 
         {verdict === 'ok' && (
           <>
             <div className="v4note ok" style={{ marginTop: 10 }}>
-              对了 · <b className="v4ans">{answer}</b>
+              {attempt >= 2 ? '想起来了 · ' : '对了 · '}<b className="v4ans">{answer}</b>
             </div>
+            {attempt >= 2 && (
+              <div className="sub small" style={{ marginTop: 6, lineHeight: 1.7 }}>
+                第一次没写出来，这一题算错——明天还会考它。
+              </div>
+            )}
             <button className="btn" style={{ marginTop: 12 }} onClick={advance}>
               下一个 ›
             </button>
@@ -833,7 +947,7 @@ export default function Midterm() {
             <CopyGate until={gateUntil} onDone={advance} />
           </>
         )}
-        {verdict === '' && <QuitLink onQuit={quit} />}
+        {(verdict === '' || verdict === 'retry') && <QuitLink onQuit={quit} />}
       </div>
     </Shell>
   )

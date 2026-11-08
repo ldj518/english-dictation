@@ -1,13 +1,17 @@
 /**
- * 本地验收：期中冲刺（v13 /midterm）。
+ * 本地验收：期中冲刺（/midterm）。
  *
  * 要验的六件事，每一件都是「孩子会钻空子」的地方：
  *  1. 打开就进今天那一档，不需要他选
  *  2. 默写题屏幕上**没有英文答案**（他真的会翻书抄）
- *  3. 敲错 → 给出正确答案 + 要求抄 3 遍，才放行
- *  4. 敲对 → 一个「下一个」，没有别的出口
- *  5. 进度计数对（第 1/12 → 第 2/12）
- *  6. 题号连续，不会跳题、不会重复同一题
+ *  3. 第一次敲错 → **不给答案**，只提示再试一次（11-08 改的）
+ *  4. 第二次还错 → 才给答案 + 要求抄 3 遍，且按钮倒计时锁住
+ *  5. 敲对 → 一个「下一个」，没有别的出口
+ *  6. 题号连续、刷新从原处接着做，不跳题不重复
+ *
+ * 不写死「第 1 天 12 个词」——脚本随时可能在别的日子跑（11-08 就撞上了，
+ * 打开是第 4 天 25 个词，原来那版断言全歪）。所有数量都从页面上读，
+ * 答案按题干的中文反查词表。
  *
  * 全程只连本地 vite preview，所有 /api 请求拦截，不碰线上。
  */
@@ -15,15 +19,14 @@ import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
 
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
-const BASE = 'http://localhost:4173'
+const BASE = process.env.BASE || 'http://127.0.0.1:4173'
 const OUT = 'C:/Users/51183/WorkBuddy/2026-10-01-15-56-41'
 const wait = ms => new Promise(r => setTimeout(r, ms))
 
-/* 从源码里读出第一天的 12 个词（和页面用的是同一份数据） */
+/* 从源码里读出词表（和页面用的是同一份数据） */
 const src = fs.readFileSync(OUT + '/english-dictation/src/data/midterm.ts', 'utf8')
-const WORDS = [...src.matchAll(/\{ unit: "U(3|4)", no: (\d+), pos: "([^"]*)", cn: "([^"]*)", word: "([^"]*)"/g)]
-  .map(m => ({ unit: 'U' + m[1], no: +m[2], cn: m[4], word: m[5] }))
-const DAY1 = WORDS.slice(0, 12)
+const WORDS = [...src.matchAll(/\{ unit: "U(3|4)", no: (\d+), pos: "([^"]*)", cn: "([^"]*)", word: "([^"]*)"(?:, typeAs: "([^"]*)")?/g)]
+  .map(m => ({ cn: m[4], word: m[5], typeAs: m[6] || '' }))
 
 const fails = []
 const ok = (cond, msg) => { if (!cond) fails.push(msg); else console.log('  ok   ' + msg) }
@@ -37,7 +40,6 @@ const browser = await puppeteer.launch({
 const page = await browser.newPage()
 await page.setViewport({ width: 430, height: 1000, deviceScaleFactor: 2 })
 page.on('pageerror', e => console.log('  [pageerror]', String(e).slice(0, 200)))
-page.on('console', m => { if (m.type() === 'error') console.log('  [console]', m.text().slice(0, 160)) })
 
 await page.evaluateOnNewDocument(() => {
   // evaluateOnNewDocument 每次导航都会跑，包括「刷新」。
@@ -57,9 +59,8 @@ await page.evaluateOnNewDocument(() => {
 
 await page.setRequestInterception(true)
 page.on('request', r => {
-  const u = r.url()
-  if (u.includes('/api/')) {
-    return r.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) })
+  if (r.url().includes('/api/')) {
+    return r.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, shotId: 'x' }) })
   }
   r.continue()
 })
@@ -67,76 +68,93 @@ page.on('request', r => {
 /* ── 敲一个词：逐字符点键盘 ── */
 async function typeWord(word) {
   for (const ch of word.toLowerCase()) {
-    if (ch === ' ') {
-      await page.evaluate(() => {
-        const b = [...document.querySelectorAll('.kb-key')].find(x => x.textContent.trim() === '空格')
-        b?.click()
-      })
-    } else {
-      const hit = await page.evaluate(c => {
-        const b = [...document.querySelectorAll('.kb-key')].find(x => x.textContent.trim() === c)
-        if (!b) return false
-        b.click(); return true
-      }, ch)
-      if (!hit) return false
-    }
+    const key = ch === ' ' ? '空格' : ch
+    const hit = await page.evaluate(k => {
+      const b = [...document.querySelectorAll('.kb-key')].find(x => x.textContent.trim() === k)
+      if (!b) return false
+      b.click(); return true
+    }, key)
+    if (!hit) return false
     await wait(12)
   }
-  return true
+  return page.evaluate(() => {
+    const b = document.querySelector('.kb-key.kb-go') || document.querySelector('button[aria-label="确认"]')
+    if (!b) return false
+    b.click(); return true
+  })
 }
-const submit = () => page.evaluate(() => document.querySelector('button[aria-label="确认"]')?.click())
-// 计数（第 3/12）在卡片外面一行，所以整页取文本，别只看 .card
+// 计数（第 3/25）在卡片外面一行，所以整页取文本，别只看 .card
 const screenText = () => page.evaluate(() => document.body.innerText)
+const btnTexts = () => page.evaluate(() => [...document.querySelectorAll('button')].map(b => (b.textContent || '').trim()).filter(Boolean))
+/** 当前题干的答案：页面只给中文，按中文反查词表 */
+async function answerNow() {
+  const cn = await page.evaluate(() => (document.querySelector('.exprompt')?.innerText || '').trim())
+  const w = WORDS.find(x => x.cn === cn)
+  return w ? { cn, ans: w.typeAs || w.word } : { cn, ans: '' }
+}
 
 console.log('== 1. 打开 /midterm ==')
-await page.goto(BASE + '/midterm', { waitUntil: 'networkidle2' })
-await wait(1200)
-let body = await page.evaluate(() => document.body.innerText)
+await page.goto(BASE + '/midterm', { waitUntil: 'networkidle2', timeout: 40000 })
+await wait(1400)
+let body = await screenText()
 ok(body.includes('期中冲刺'), '页面标题是「期中冲刺」')
-ok(body.includes('先做听力'), '自动进了今天那一档，第一屏是听力指令')
-await page.screenshot({ path: OUT + '/shot-mid-listen.png', fullPage: false })
+ok(/1\/\d+/.test(body) || /先做听力/.test(body), '自动进了今天那一档，不需要选')
 
-console.log('== 2. 听力卡 → 第一个词 ==')
-await page.evaluate(() => {
-  const b = [...document.querySelectorAll('button')].find(x => (x.textContent || '').includes('听完了'))
-  b?.click()
-})
-await wait(600)
-let card = await screenText()
-ok(card.includes('1/12'), `进度显示 1/12：${card.split('\n')[0]}`)
-ok(card.includes(DAY1[0].cn), `屏幕上出现中文「${DAY1[0].cn}」`)
+/* 听力卡只在第 1 天有，别的日子直接是题 */
+if (/先做听力/.test(body)) {
+  await page.evaluate(() => {
+    const b = [...document.querySelectorAll('button')].find(x => (x.textContent || '').includes('听完了'))
+    b?.click()
+  })
+  await wait(700)
+  body = await screenText()
+}
+await page.screenshot({ path: OUT + '/shot-mid-word.png' })
+
+console.log('== 2. 计数与题干 ==')
+const cnt = body.match(/1\/(\d+)/)
+ok(!!cnt, `进度显示 1/N（1/${cnt?.[1] || '?'}）`)
+const q1 = await answerNow()
+ok(!!q1.ans, `题干「${q1.cn}」在词表里查得到（${q1.ans}）`)
 
 console.log('== 3. 防泄题：屏幕上不能有英文答案 ==')
-const leaked = DAY1.slice(0, 3).filter(w => card.toLowerCase().includes(w.word.toLowerCase()))
-ok(leaked.length === 0, `前三个词的英文都没出现${leaked.length ? '（漏了 ' + leaked.map(x => x.word).join(',') + '）' : ''}`)
-await page.screenshot({ path: OUT + '/shot-mid-word.png', fullPage: false })
+ok(!body.toLowerCase().includes(q1.ans.toLowerCase()), `屏幕上没有「${q1.ans}」`)
 
-console.log('== 4. 故意写错 → 给答案 + 抄 3 遍 ==')
-await typeWord(DAY1[0].word + 'x')
-await submit()
-await wait(400)
+console.log('== 4. 第一次写错 → 不给答案，让他再试 ==')
+await typeWord('zzz')
+await wait(700)
+let card = await screenText()
+ok(card.includes('再想一次'), '提示「再想一次」')
+ok(!card.includes('正确答案'), '没有给答案——没得抄')
+ok(!card.toLowerCase().includes(q1.ans.toLowerCase()), '整个屏幕上仍然没有英文答案')
+const kb = await page.evaluate(() => document.querySelectorAll('.kb-key').length)
+ok(kb > 0, `键盘还在（${kb} 个键），可以接着拼`)
+ok(!(await btnTexts()).some(t => t.includes('跳过')), '没有「跳过」后门')
+await page.screenshot({ path: OUT + '/shot-mid-retry.png' })
+
+console.log('== 5. 第二次还错 → 才给答案 + 抄 3 遍 ==')
+await typeWord('yyy')
+await wait(700)
 card = await screenText()
-ok(card.includes('正确答案'), '写错后给出「正确答案」')
-ok(card.includes(DAY1[0].word), `答案确实显示出来了：${DAY1[0].word}`)
+ok(card.includes('正确答案'), '第二次写错才给「正确答案」')
+ok(card.includes(q1.ans), `答案确实显示出来了：${q1.ans}`)
 ok(card.includes('抄 3 遍'), '要求抄 3 遍')
 const gate = await page.evaluate(() => {
   const b = [...document.querySelectorAll('button')].find(x => (x.textContent || '').includes('抄'))
   return b ? { text: b.textContent.trim(), disabled: b.disabled } : null
 })
 ok(!!gate, '有抄写出口的按钮')
-ok(!!gate && gate.disabled, `按钮一开始是禁用的（防止直接点过去）：${gate?.text}`)
+ok(!!gate && gate.disabled, `按钮一开始是禁用的：${gate?.text}`)
 ok(!!gate && /还有 \d+ 秒/.test(gate.text), '按钮上写着倒计时，他知道为什么点不动')
-const btns = await page.evaluate(() => [...document.querySelectorAll('button')].map(b => (b.textContent || '').trim()).filter(Boolean))
-ok(!btns.some(t => t.includes('跳过') || t.includes('下一个')), '写错时不给「跳过」后门')
-await page.screenshot({ path: OUT + '/shot-mid-wrong.png', fullPage: false })
+ok(!(await btnTexts()).some(t => t.includes('跳过') || t.includes('下一个')), '写错时不给「跳过」后门')
+await page.screenshot({ path: OUT + '/shot-mid-wrong.png' })
 
-console.log('== 5. 等倒计时结束 → 点抄完了 → 第 2 题，写对 → 下一个 ==')
-// 倒计时 12–30 秒，轮询到按钮亮为止
+console.log('== 6. 等倒计时结束 → 点抄完了 → 第 2 题写对 ==')
 let waited = 0
 while (waited < 40000) {
   const st = await page.evaluate(() => {
     const b = [...document.querySelectorAll('button')].find(x => (x.textContent || '').includes('抄'))
-    return b ? { disabled: b.disabled, text: b.textContent.trim() } : null
+    return b ? { disabled: b.disabled } : null
   })
   if (st && !st.disabled) break
   await wait(500); waited += 500
@@ -146,38 +164,38 @@ await page.evaluate(() => {
   const b = [...document.querySelectorAll('button')].find(x => (x.textContent || '').includes('抄完了'))
   b?.click()
 })
-await wait(400)
+await wait(600)
 card = await screenText()
-ok(card.includes('2/12'), '进到第 2 题')
-ok(card.includes(DAY1[1].cn), `第 2 题是「${DAY1[1].cn}」，不是重复第 1 题`)
+ok(/2\/\d+/.test(card), '进到第 2 题')
+const q2 = await answerNow()
+ok(!!q2.ans && q2.cn !== q1.cn, `第 2 题换了词（${q2.cn}）`)
 
-await typeWord(DAY1[1].word)
-await submit()
-await wait(400)
+await typeWord(q2.ans)
+await wait(600)
 card = await screenText()
 ok(card.includes('对了'), '写对给出「对了」')
 ok(card.includes('下一个'), '写对后出口是「下一个」')
-const b2 = await page.evaluate(() => [...document.querySelectorAll('button')].map(b => (b.textContent || '').trim()).filter(Boolean))
-ok(!b2.some(t => t.includes('抄')), '写对时不该出现「抄」的要求')
+ok(!(await btnTexts()).some(t => t.includes('抄')), '写对时不该出现「抄」的要求')
 
-console.log('== 6. 继续到第 3 题，计数连续 ==')
+console.log('== 7. 继续到第 3 题，计数连续 ==')
 await page.evaluate(() => {
   const b = [...document.querySelectorAll('button')].find(x => (x.textContent || '').includes('下一个'))
   b?.click()
 })
-await wait(400)
+await wait(600)
 card = await screenText()
-ok(card.includes('3/12'), '进到第 3 题')
-ok(card.includes(DAY1[2].cn), `第 3 题是「${DAY1[2].cn}」`)
+ok(/3\/\d+/.test(card), '进到第 3 题')
+const q3 = await answerNow()
+ok(!!q3.ans && q3.cn !== q2.cn, `第 3 题又是新词（${q3.cn}）`)
 const top = await page.evaluate(() => document.body.innerText.split('\n').slice(0, 4).join(' | '))
 ok(/1 对 · 1 错/.test(top) || /对 · 1 错/.test(top), `顶部记分对得上：${top}`)
-await page.screenshot({ path: OUT + '/shot-mid-ok.png', fullPage: false })
+await page.screenshot({ path: OUT + '/shot-mid-ok.png' })
 
-console.log('== 7. 断点：刷新后接着第 3 题 ==')
-await page.reload({ waitUntil: 'networkidle2' })
-await wait(1200)
+console.log('== 8. 断点：刷新后接着第 3 题 ==')
+await page.reload({ waitUntil: 'networkidle2', timeout: 40000 })
+await wait(1400)
 card = await screenText()
-ok(card.includes('3/12'), '刷新后从第 3 题接着做，不从头开始')
+ok(/3\/\d+/.test(card), '刷新后从第 3 题接着做，不从头开始')
 
 console.log('')
 if (fails.length) {

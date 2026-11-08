@@ -8,7 +8,7 @@
  *
  * 验四件事：
  *  1. 线上包哈希确实是新的（页面里能找到期中冲刺入口）
- *  2. 打开 /midterm 自动落在今天那一档（11-05 = 第 1 天）
+ *  2. 打开 /midterm 自动落在今天那一档（不写死第几天，脚本随时能跑）
  *  3. 默写题题干只有中文/词性/首字母/字母数，**没有一个英文整词**
  *  4. 全程零 POST /api
  */
@@ -66,21 +66,25 @@ let txt = await body()
 if (/今天谁学/.test(txt)) { await clickText('验收'); await wait(1800); txt = await body() }
 console.log('    ' + txt.split('\n').filter(Boolean).slice(0, 14).join(' / '))
 ok(/期中冲刺|冲刺/.test(txt), '页面标题是冲刺')
-ok(/第\s*1\s*天|11-05|11\/05/.test(txt), '落在第 1 天（11-05）')
-ok(/听力/.test(txt), '第 1 天先做听力（20 分，不用写字）')
+const dayM = txt.match(/第\s*(\d+)\s*天/)
+ok(!!dayM, `落在今天那一档（第 ${dayM?.[1] || '?'} 天）`)
 await page.screenshot({ path: OUT + '/shot-online-midterm-list.png' })
 
 console.log('\n=== 3. 进默写第一题：屏幕不许有英文答案 ===')
-/* 听力是指令卡，点「听完了」才进默写 */
-const intoWords = await clickText('听完了') || await clickText('接着默写')
-ok(intoWords, '听力卡有「听完了，接着默写」这个唯一出口')
-await wait(1600)
-txt = await body()
+/* 只有第 1 天有听力指令卡，别的日子打开就是题 */
+if (/先做听力/.test(txt)) {
+  const intoWords = await clickText('听完了') || await clickText('接着默写')
+  ok(intoWords, '听力卡有「听完了，接着默写」这个唯一出口')
+  await wait(1600)
+  txt = await body()
+} else {
+  console.log('    （今天这一档没有听力卡，直接是题）')
+}
 console.log('    ' + txt.split('\n').filter(Boolean).slice(0, 12).join(' / '))
 await page.screenshot({ path: OUT + '/shot-online-midterm-q1.png' })
 
 const hasCounter = /·\s*\d+\s*\/\s*\d+/.test(txt)
-ok(hasCounter, '有「第 1 天 · n/12」计数，不是一屏到底')
+ok(hasCounter, '有「第 n/N」计数，不是一屏到底')
 ok(/首字母/.test(txt), '题型提示是「首字母 g · 3 个字母」（默写关）')
 
 /* 铁律：题干里不许出现完整英文单词（只有首字母提示，形如 t___） */

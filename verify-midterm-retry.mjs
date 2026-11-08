@@ -5,24 +5,39 @@
  * 可五天的词表是写死的切片，第 2 天只排 [12,36) 那 24 个新词——
  * 昨天错的一个都不会出现，那句话是空头承诺。
  *
- * 这个脚本模拟「第 1 天做完、留了 3 个错词，第二天打开」：
- * 第 2 天的第一题应该是「昨天错的 · 回炉 1/3」，而不是新词。
+ * 这个脚本模拟「前一天做完、留了 3 个错词，打开今天这一档」：
+ * 第一题应该是「昨天错的 · 回炉 1/3」，而不是当天的新词。
+ *
+ * 不写死「第 2 天」——11-08 跑的时候打开是第 5 天，原版断言全歪。
+ * 现在从页面读「第 N 天」，从源码读前一天的日期。
+ *
+ * 另外回炉段 11-08 加了上限 4 个：12 个词连着罚抄，他每次做到第 7 个就走。
+ * 这里用 5 个词去验，确认只取前 4 个、分母也跟着变。
  */
 import puppeteer from 'puppeteer-core'
+import fs from 'node:fs'
 
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
-const BASE = process.env.BASE || 'http://localhost:4173'
+const BASE = process.env.BASE || 'http://127.0.0.1:4173'
 const OUT = 'C:/Users/51183/WorkBuddy/2026-10-01-15-56-41'
 const wait = ms => new Promise(r => setTimeout(r, ms))
+
+/* 五天各自的日期与新词数 */
+const src = fs.readFileSync(OUT + '/english-dictation/src/data/midterm.ts', 'utf8')
+const DAYS = [...src.matchAll(/\{ d: (\d+), date: "(\d{4}-\d{2}-\d{2})", name: "[^"]*", words: \[(\d+), (\d+)\]/g)]
+  .map(m => ({ d: +m[1], date: m[2], wn: +m[4] - +m[3] }))
+console.log('五天：' + DAYS.map(x => `第${x.d}天 ${x.date} ${x.wn}词`).join(' · '))
 
 const fails = []
 const ok = (c, m) => { if (!c) { fails.push(m); console.log('  FAIL ' + m) } else console.log('  ok   ' + m) }
 
-/* 第 1 天真实错过的三个词，连中文一起给（页面只用 ans 反查词表） */
+/* 5 个词：比回炉上限多一个，顺便验「只取前 4 个」 */
 const LEFT = [
   { cn: '枪', ans: 'gun' },
   { cn: '谷物；谷粒', ans: 'grain' },
   { cn: '帐篷', ans: 'tent' },
+  { cn: '可怕的', ans: 'terrible' },
+  { cn: '教；讲授', ans: 'teach' },
 ]
 
 const browser = await puppeteer.launch({
@@ -33,7 +48,7 @@ const page = await browser.newPage()
 await page.setViewport({ width: 430, height: 950, deviceScaleFactor: 2 })
 page.on('pageerror', e => console.log('  [pageerror]', String(e).slice(0, 180)))
 
-await page.evaluateOnNewDocument((left) => {
+await page.evaluateOnNewDocument(() => {
   if (sessionStorage.getItem('rt-init')) return
   sessionStorage.setItem('rt-init', '1')
   localStorage.setItem('eng-dict-profiles', JSON.stringify([
@@ -42,12 +57,8 @@ await page.evaluateOnNewDocument((left) => {
   localStorage.setItem('eng-dict-active-profile', 'dev')
   localStorage.setItem('eng-dict-device-owner', 'dev')
   localStorage.removeItem('eng-dict-revert-owner')
-  // 模拟：第 1 天已经收工，留了这三个没写出来
-  localStorage.setItem('eng-dict-exam-v1', JSON.stringify({
-    done: ['2026-11-05'],
-    wrongByDay: { '2026-11-05': left },
-  }))
-}, LEFT)
+  localStorage.removeItem('eng-dict-exam-v1')
+})
 
 await page.setRequestInterception(true)
 page.on('request', r => {
@@ -58,63 +69,63 @@ page.on('request', r => {
     if (u.includes('/api/exam-miss')) {
       return r.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, words: [] }) })
     }
-    return r.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) })
+    return r.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, shotId: 'x' }) })
   }
   r.continue()
 })
 
 const body = () => page.evaluate(() => document.body.innerText)
-const clickText = (t) => page.evaluate((t) => {
-  const el = [...document.querySelectorAll('button')].find(e => (e.innerText || '').includes(t) && !e.disabled)
-  if (!el) return false
-  el.click(); return true
-}, t)
 
-console.log('\n=== 1. 打开，先退出今天这一档 ===')
+console.log('\n=== 1. 打开，看今天是第几天 ===')
 await page.goto(BASE + '/midterm', { waitUntil: 'networkidle2', timeout: 40000 })
 await wait(1400)
-await page.evaluate(() => { window.confirm = () => true })
-const quit = await clickText('今天先不做了')
-ok(quit, '能回到五天的总览')
-
-console.log('\n=== 2. 进第 2 天 ===')
-await wait(700)
-const into = await clickText('提前看')
-ok(into, '进了第 2 天（本地测试身份可以提前打开）')
-await wait(1200)
 let t = await body()
+const m = t.match(/第 (\d+) 天/)
+ok(!!m, `今天落在第 ${m?.[1] || '?'} 天`)
+const n = m ? +m[1] : 0
+const today = DAYS.find(x => x.d === n)
+const prev = DAYS.find(x => x.d === n - 1)
+ok(!!prev, `前一天是 ${prev?.date || '（没有，今天是第一天）'}`)
+
+if (!prev) {
+  console.log('\n今天是第一天，没有「昨天的账」可验，跳过。')
+  await browser.close()
+  process.exit(0)
+}
+
+console.log('\n=== 2. 塞一份「前一天留下 5 个错词」的账，刷新 ===')
+await page.evaluate((date, left) => {
+  localStorage.setItem('eng-dict-exam-v1', JSON.stringify({
+    done: [date],
+    wrongByDay: { [date]: left },
+  }))
+}, prev.date, LEFT)
+await page.reload({ waitUntil: 'networkidle2', timeout: 40000 })
+await wait(1600)
+t = await body()
 console.log('    ' + t.split('\n').filter(Boolean).slice(0, 8).join(' / '))
 await page.screenshot({ path: OUT + '/shot-retry-first.png' })
 
 ok(/回炉/.test(t), '标题写着「回炉」，孩子知道这一段是昨天的')
-ok(/1\/3/.test(t), '回炉段自己计数 1/3')
+ok(/1\/4/.test(t), '回炉段只取前 4 个（给了 5 个），计数 1/4')
 ok(/枪/.test(t), '第一题就是昨天错的那个词（枪 / gun）')
-ok(!/1\/24/.test(t), '不是直接跳到第 2 天的 24 个新词')
+ok(!new RegExp(`1/${today.wn}`).test(t), `没有直接跳到当天的 ${today.wn} 个新词`)
 
-console.log('\n=== 3. 回炉做完才进新词 ===')
-/* 回炉段的标题在，说明顺序对；再退出看一下当天新词的第一题 */
-await page.evaluate(() => { window.confirm = () => true })
-await clickText('今天先不做了')
-await wait(600)
-
-/* 换个玩法：把本地那份账清掉，第 2 天应该回到 24 个新词 */
+console.log('\n=== 3. 把账清掉，刷新——不该硬塞回炉段 ===')
 await page.evaluate(() => {
   const s = JSON.parse(localStorage.getItem('eng-dict-exam-v1') || '{}')
   s.wrongByDay = {}
   localStorage.setItem('eng-dict-exam-v1', JSON.stringify(s))
 })
 await page.reload({ waitUntil: 'networkidle2', timeout: 40000 })
-await wait(1400)
-await page.evaluate(() => { window.confirm = () => true })
-await clickText('今天先不做了')
-await wait(700)
-await clickText('提前看')
-await wait(1200)
+await wait(1600)
 t = await body()
 console.log('    ' + t.split('\n').filter(Boolean).slice(0, 6).join(' / '))
 ok(!/回炉/.test(t), '没有昨天的账就不硬塞回炉段')
-ok(/1\/24/.test(t), '第 2 天照旧是 24 个新词')
+ok(new RegExp(`1/${today.wn}`).test(t), `当天照旧是 ${today.wn} 个词`)
 
 await browser.close()
-console.log('\n' + (fails.length ? `❌ ${fails.length} 项没过:\n - ` + fails.join('\n - ') : '✅ 昨天的错词，今天开头顶上来了'))
+console.log('\n' + (fails.length
+  ? `❌ ${fails.length} 项没过:\n - ` + fails.join('\n - ')
+  : '✅ 昨天的错词顶在最前面，且最多 4 个'))
 process.exit(fails.length ? 1 : 0)

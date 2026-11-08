@@ -23,6 +23,20 @@ export type Step =
   | { t: 'essay' }
 
 /**
+ * 昨天错了、今天开头先过一遍的词，**最多几个**。
+ *
+ * 11-06 和 11-07 两天实测：回炉段 12 个词，他每次做到第 7 个就走，
+ * 而且这两天做的还是同样那 7 个（gun → grain → finally → terrible →
+ * teach → remove → meet up），从来没往后走过。
+ *
+ * 原因不难猜：这 12 个他一个都不会，连着来 12 次「不会 + 看答案 + 抄 3 遍 +
+ * 等倒计时」，到第 7 次就不想坐了。开局连着罚抄十几遍，谁都会跑。
+ *
+ * 所以只留 4 个。剩下的不会漏——它们 S=1、明天到期，常规那场照样会排到。
+ */
+export const RETRY_DAY_MAX = 4
+
+/**
  * 前一天错了的词，做成第二天开头的「回炉」段。
  *
  * 为什么要有：结算页写着「明天会再考一遍」，可五天的词表是写死的切片，
@@ -31,15 +45,17 @@ export type Step =
  *
  * 传进来的是一串答案（`gun`、`tent`……），按词表反查成原词；
  * 查不到的（过去式、填空的答案）直接丢掉——那些不是默写词。
+ * 只取前 `max` 个（默认 4），多了他做不完，见 `RETRY_DAY_MAX` 的注释。
  */
-export function retryStepsOf(ansList: string[]): Step[] {
+export function retryStepsOf(ansList: string[], max = RETRY_DAY_MAX): Step[] {
   const byWord = new Map(MID_WORDS.map(w => [w.word, w]))
   const picked: MidWord[] = []
   for (const a of ansList) {
     const w = byWord.get(a)
     if (w && !picked.includes(w)) picked.push(w)
   }
-  return picked.map((w, i) => ({ t: 'word' as const, w, n: i + 1, tot: picked.length, retry: true }))
+  const cut = picked.slice(0, Math.max(0, max))
+  return cut.map((w, i) => ({ t: 'word' as const, w, n: i + 1, tot: cut.length, retry: true }))
 }
 
 /**

@@ -86,6 +86,29 @@ async function typeWord(word) {
 // 计数（第 3/25）在卡片外面一行，所以整页取文本，别只看 .card
 const screenText = () => page.evaluate(() => document.body.innerText)
 const btnTexts = () => page.evaluate(() => [...document.querySelectorAll('button')].map(b => (b.textContent || '').trim()).filter(Boolean))
+/** 只敲键、不按 ✓ —— 验「敲不够交不上去」用 */
+async function tapKeys(word) {
+  for (const ch of word.toLowerCase()) {
+    const key = ch === ' ' ? '空格' : ch
+    await page.evaluate(k => {
+      const b = [...document.querySelectorAll('.kb-key')].find(x => x.textContent.trim() === k)
+      if (b) b.click()
+    }, key)
+    await wait(12)
+  }
+}
+/** 只按 ✓；灰着就返回 false */
+async function pressGo() {
+  return page.evaluate(() => {
+    const b = document.querySelector('.kb-key.kb-go') || document.querySelector('button[aria-label="确认"]')
+    if (!b || b.disabled) return false
+    b.click(); return true
+  })
+}
+/** 屏幕已给首字母，所以要敲的键数 = 字母数 - 1 */
+const needOf = (w) => Math.max(1, (w || '').replace(/[^a-zA-Z]/g, '').length - 1)
+/** 一个「长度合法、内容错」的答案 */
+const wrongOf = (w) => 'z'.repeat(needOf(w))
 /** 当前题干的答案：页面只给中文，按中文反查词表 */
 async function answerNow() {
   const cn = await page.evaluate(() => (document.querySelector('.exprompt')?.innerText || '').trim())
@@ -120,10 +143,23 @@ ok(!!q1.ans, `题干「${q1.cn}」在词表里查得到（${q1.ans}）`)
 console.log('== 3. 防泄题：屏幕上不能有英文答案 ==')
 ok(!body.toLowerCase().includes(q1.ans.toLowerCase()), `屏幕上没有「${q1.ans}」`)
 
-console.log('== 4. 第一次写错 → 不给答案，让他再试 ==')
-await typeWord('zzz')
-await wait(700)
+console.log('== 4. 敲一个字母，交不上去 ==')
+const need1 = needOf(q1.ans)
+await tapKeys('z')
+const wentThrough = await pressGo()
+await wait(600)
 let card = await screenText()
+ok(wentThrough === false, `✓ 是灰的，点了没用（这题要 ${need1} 键）`)
+ok(/1\//.test(card), '还停在第 1 题，没交上去')
+ok(card.includes('还差'), '明说了还差几个字母，不是「点了没反应」')
+ok((await page.evaluate(() => document.querySelectorAll('.kb-key').length)) > 0, '键盘还在，接着敲')
+await page.screenshot({ path: OUT + '/shot-mid-short.png' })
+
+console.log('== 5. 敲够长度、内容是错的 → 第一次错，不给答案 ==')
+await tapKeys('z'.repeat(need1 - 1))
+await pressGo()
+await wait(700)
+card = await screenText()
 ok(card.includes('再想一次'), '提示「再想一次」')
 ok(!card.includes('正确答案'), '没有给答案——没得抄')
 ok(!card.toLowerCase().includes(q1.ans.toLowerCase()), '整个屏幕上仍然没有英文答案')
@@ -132,41 +168,27 @@ ok(kb > 0, `键盘还在（${kb} 个键），可以接着拼`)
 ok(!(await btnTexts()).some(t => t.includes('跳过')), '没有「跳过」后门')
 await page.screenshot({ path: OUT + '/shot-mid-retry.png' })
 
-console.log('== 5. 第二次还错 → 才给答案 + 抄 3 遍 ==')
-await typeWord('yyy')
+console.log('== 6. 第二次还错 → 给答案，但只给 5 秒 ==')
+await typeWord(wrongOf(q1.ans))
 await wait(700)
 card = await screenText()
 ok(card.includes('正确答案'), '第二次写错才给「正确答案」')
 ok(card.includes(q1.ans), `答案确实显示出来了：${q1.ans}`)
-ok(card.includes('抄 3 遍'), '要求抄 3 遍')
-const gate = await page.evaluate(() => {
-  const b = [...document.querySelectorAll('button')].find(x => (x.textContent || '').includes('抄'))
-  return b ? { text: b.textContent.trim(), disabled: b.disabled } : null
-})
-ok(!!gate, '有抄写出口的按钮')
-ok(!!gate && gate.disabled, `按钮一开始是禁用的：${gate?.text}`)
-ok(!!gate && /还有 \d+ 秒/.test(gate.text), '按钮上写着倒计时，他知道为什么点不动')
-ok(!(await btnTexts()).some(t => t.includes('跳过') || t.includes('下一个')), '写错时不给「跳过」后门')
+ok(/看 \d+ 秒/.test(card), '给答案有倒计时，不是一直挂着')
+ok((await page.evaluate(() => document.querySelectorAll('.kb-key').length)) === 0, '看答案时没有键盘')
+ok(!(await btnTexts()).some(t => t.includes('下一个')), '写错时不给「下一个」后门')
 await page.screenshot({ path: OUT + '/shot-mid-wrong.png' })
 
-console.log('== 6. 等倒计时结束 → 点抄完了 → 第 2 题写对 ==')
-let waited = 0
-while (waited < 40000) {
-  const st = await page.evaluate(() => {
-    const b = [...document.querySelectorAll('button')].find(x => (x.textContent || '').includes('抄'))
-    return b ? { disabled: b.disabled } : null
-  })
-  if (st && !st.disabled) break
-  await wait(500); waited += 500
-}
-ok(waited < 40000, `倒计时结束后按钮亮起（等了 ${(waited / 1000).toFixed(0)} 秒）`)
-await page.evaluate(() => {
-  const b = [...document.querySelectorAll('button')].find(x => (x.textContent || '').includes('抄完了'))
-  b?.click()
-})
-await wait(600)
+console.log('== 7. 5 秒后遮住 → 凭记忆打对 → 第 2 题 ==')
+await wait(6200)
 card = await screenText()
-ok(/2\/\d+/.test(card), '进到第 2 题')
+ok(card.includes('遮住了'), '答案被遮住')
+ok(!card.includes(q1.ans), '屏幕上没有答案了，抄不到')
+ok((await page.evaluate(() => document.querySelectorAll('.kb-key').length)) > 0, '键盘出来，只能凭记忆打')
+await typeWord(q1.ans)
+await wait(900)
+card = await screenText()
+ok(/2\/\d+/.test(card), '打对才放行，进到第 2 题')
 const q2 = await answerNow()
 ok(!!q2.ans && q2.cn !== q1.cn, `第 2 题换了词（${q2.cn}）`)
 

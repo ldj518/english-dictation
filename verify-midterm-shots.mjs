@@ -64,6 +64,18 @@ async function typeWord(word) {
   return true
 }
 const submit = () => page.evaluate(() => document.querySelector('button[aria-label="确认"]')?.click())
+/** 连按退格清空输入框——连续敲两次错答案时要用 */
+async function clearKeys(n = 40) {
+  for (let i = 0; i < n; i += 1) {
+    await page.evaluate(() => {
+      const b = [...document.querySelectorAll('.kb-key')].find(x => x.textContent.trim() === '⌫')
+      if (b) b.click()
+    })
+  }
+}
+/** 屏幕已给首字母，要敲的键数 = 字母数 - 1；错答案得敲够这么长才交得上去 */
+const needOf = (w) => Math.max(1, (w || '').replace(/[^a-zA-Z]/g, '').length - 1)
+const wrongOf = (w) => 'z'.repeat(needOf(w))
 const tapNext = async () => {
   const done = await page.evaluate(() => {
     const b = [...document.querySelectorAll('button')].find(x => (x.textContent || '').trim().startsWith('下一个'))
@@ -120,15 +132,17 @@ async function solveUntil(target, limit = 200) {
     const txt = await page.evaluate(() => document.body.innerText)
     if (txt.includes(target)) return true
     if (await tapNext()) continue
-    // 听力只是一张指令卡；抄写出口有倒计时，等到它亮
+    // 听力是一张指令卡；答错后的「看 5 秒」要等它自己遮住
     const ctrl = await page.evaluate(() => {
+      const txt = document.body.innerText
       const listen = [...document.querySelectorAll('button')].find(x => (x.textContent || '').includes('听完了'))
       if (listen) { listen.click(); return 'listen' }
-      const copy = [...document.querySelectorAll('button')].find(x => (x.textContent || '').includes('抄'))
-      if (copy && !copy.disabled) { copy.click(); return 'copy' }
-      return copy ? 'wait' : ''
+      if (txt.includes('遮住了')) return 'recall'   // 键盘已经出来，往下走打字
+      if (/看 \d+ 秒/.test(txt)) return 'wait'      // 答案还挂着，等它遮住
+      return ''
     })
-    if (ctrl) { await wait(ctrl === 'wait' ? 900 : 250); continue }
+    if (ctrl === 'wait') { await wait(900); continue }
+    if (ctrl === 'listen') { await wait(250); continue }
     const ans = await solveCurrent()
     if (!ans) return false
     await typeWord(ans)
@@ -212,15 +226,30 @@ console.log('   到达结算：' + got)
 console.log('== 第 1 天（重来，故意错一个）→ 拍照那屏 ==')
 await page.evaluate(() => localStorage.removeItem('eng-dict-exam-v1'))
 await openDay(1)
-// 先故意错一个：随便敲三个字母
 await page.evaluate(() => {
   const b = [...document.querySelectorAll('button')].find(x => (x.textContent || '').includes('听完了'))
   b?.click()
 })
 await wait(400)
-await typeWord('zzz')
+// 故意错两次：拿当前题的答案，敲一个长度合法但内容错的
+const aim = await solveCurrent()
+console.log('   这一题是 ' + aim)
+await typeWord(wrongOf(aim))
 await submit()
 await wait(300)
+console.log('   第一次错：' + (await page.evaluate(() => document.body.innerText.split('\n').slice(0, 4).join(' | '))))
+await clearKeys()
+await typeWord(wrongOf(aim))
+await submit()
+await wait(700)
+console.log('   第二次错：' + (await page.evaluate(() => document.body.innerText.split('\n').slice(0, 5).join(' | '))))
+// 等答案遮住，凭记忆打对才放行
+await wait(6000)
+await clearKeys()
+await typeWord(aim)
+await submit()
+await wait(400)
+console.log('   遮住后打对：' + (await page.evaluate(() => document.body.innerText.split('\n').slice(0, 5).join(' | '))))
 console.log('   写错后：' + (await page.evaluate(() => document.body.innerText.split('\n').slice(0, 5).join(' | '))))
 got = await solveUntil('最后一步：拍张照', 120)
 await wait(300)

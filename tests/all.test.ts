@@ -14,6 +14,7 @@ import { MID_WORDS, PAST_VERBS, EXAM_DAYS, spellTip } from '../src/data/midterm'
 import { FLAT_BLANKS, judgeWord, judgePast, judgeBlank } from '../src/lib/examJudge'
 import { buildSteps, retryStepsOf, RETRY_DAY_MAX } from '../src/lib/examPlan'
 import { copySeconds, addWrongOnce, markSecond, copiesOf, gateLeft, type Wrong } from '../src/lib/examGate'
+import { needKeys, enoughKeys, stillNeed, lettersOf, RECALL_SHOW_MS, RECALL_TRIES } from '../src/lib/keyGate'
 import { readHintOf } from '../src/lib/readHint'
 import {
   buildPlan, tierOf, gateCheck, mustTotalOf, mergeCfg, newAllowOf,
@@ -1708,4 +1709,63 @@ t('期中冲刺：标记一个不在清单里的词，不会凭空造一条', (x
   x.eq(after.length, 1, '还是 1 条')
   x.ck(!after[0].second, 'tent 没被误标')
   x.eq(markSecond(list, '').length, 1, '空答案也不出错')
+})
+
+
+/* ── 11-09：键盘没敲够，不准交卷 ── */
+
+t('期中冲刺：敲 1 个字母交不上去（11-07 的 2 秒就是从这个洞漏的）', (x: T) => {
+  // 11-07 那天 9 道拼写题 0 对：fantastic 2 秒、such 3 秒就交了。
+  // 提交条件是 `if (!input.trim())`——一个字母换一个答案，成本为零。
+  // 现在默写词的首字母已在屏幕上了，剩下的必须真敲出来。
+  x.eq(needKeys('fantastic', true), 8, '9 个字母、首字母已给 → 至少 8 键')
+  x.ck(!enoughKeys('f', 'fantastic', true), '敲个 f 交不上去')
+  x.ck(!enoughKeys('fanta', 'fantastic', true), '敲一半也不行')
+  x.ck(enoughKeys('antastic', 'fantastic', true), '补齐后面 8 位可以交')
+  x.ck(enoughKeys('fantastic', 'fantastic', true), '写全词当然也行')
+})
+
+t('期中冲刺：短词也得敲够，但别把短词逼死', (x: T) => {
+  // gun 三个字母、首字母已给 → 2 键。一屏上他至少得动两次手指。
+  x.eq(needKeys('gun', true), 2, 'gun 要 2 键')
+  x.ck(!enoughKeys('g', 'gun', true), '只敲 g 不行')
+  x.ck(enoughKeys('un', 'gun', true), '敲 un 就行')
+  // 极端的：单字母词不能算成 0 键，否则又变成「按一下就交」
+  x.eq(needKeys('a', true), 1, '单字母词最少 1 键')
+  x.eq(needKeys('', true), 1, '空答案也不能是 0')
+})
+
+t('期中冲刺：过去式和填空不给首字母，得整个写出来', (x: T) => {
+  // 过去式那屏写的是「原形 go → 过去式」，屏幕上没有 went 的首字母；
+  // 填空那屏连首字母都没有。所以这两类要全字母数。
+  x.eq(needKeys('went', false), 4, '过去式 4 键')
+  x.eq(needKeys('took', false), 4, 'took 4 键')
+  x.ck(!enoughKeys('wen', 'went', false), '少一个字母就不行')
+  x.ck(enoughKeys('went', 'went', false), '写全才行')
+})
+
+t('期中冲刺：空格、撇号、省略号不用敲', (x: T) => {
+  // `take part in` 得敲 10 个字母，不是 12 个字符——
+  // 空格由键盘上的空格键出，不该算进「还差几个」。
+  x.eq(lettersOf('take part in'), 'takepartin', '去掉空格')
+  x.eq(needKeys('take part in', true), 9, '10 个字母、首字母已给 → 9 键')
+  x.eq(needKeys("to one's surprise", true), 13, '撇号不算，14 个字母 → 13 键')
+  x.eq(needKeys('from ...to...', true), 5, '省略号不算；typeAs 是 from to')
+  x.eq(stillNeed('tak', 'take part in', true), 6, '敲了 3 个，还差 6 个')
+})
+
+t('期中冲刺：还差几个字母要算得准，他才知道按钮为什么是灰的', (x: T) => {
+  x.eq(stillNeed('', 'programme', true), 8, '还没敲，差 8 个')
+  x.eq(stillNeed('progr', 'programme', true), 3, '敲了 5 个，差 3 个')
+  x.eq(stillNeed('programm', 'programme', true), 0, '够了就是 0，不能是负数')
+  x.eq(stillNeed('programme!!', 'programme', true), 0, '敲超了也是 0')
+})
+
+t('期中冲刺：答错后看 5 秒就遮住，凭记忆打一遍才算过', (x: T) => {
+  // 抄 3 遍在屏幕上是假动作：他不动笔（11-08 纸笔段零照片），
+  // 眼睛盯着答案描，描完只记得词长什么样。
+  x.eq(RECALL_SHOW_MS, 5000, '看 5 秒')
+  x.eq(RECALL_TRIES, 3, '给 3 次机会，第 3 次还不出来才给跳过的出口')
+  x.ck(RECALL_SHOW_MS >= 3000, '少于 3 秒等于没看')
+  x.ck(RECALL_TRIES >= 2, '只给 1 次就是死路')
 })

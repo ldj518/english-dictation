@@ -23,17 +23,32 @@ export default function LetterKeyboard({
   onBackspace,
   onSubmit,
   disabled,
+  goOff,
 }: {
   onKey: (ch: string) => void
   onBackspace: () => void
   onSubmit: () => void
   disabled?: boolean
+  /**
+   * 只让 ✓ 变灰，字母键照样能按。
+   *
+   * 为什么不是整个键盘 disabled：敲不够长度时他还要接着敲，
+   * 键盘一灰就卡死了。但 ✓ 必须看得出「现在按了没用」——
+   * 2026-11-09 之前它一直是绿色，点了没反应，他只会以为界面坏了。
+   */
+  goOff?: boolean
 }) {
   const tap = (fn: () => void) => (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault() // 防触摸双击缩放/长按选中
     if (disabled) return
     try { navigator.vibrate?.(8) } catch { /* 桌面无振动，忽略 */ }
     fn()
+  }
+  const tapGo = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault()
+    if (disabled || goOff) return
+    try { navigator.vibrate?.(8) } catch { /* 桌面无振动，忽略 */ }
+    onSubmit()
   }
 
   return (
@@ -49,7 +64,8 @@ export default function LetterKeyboard({
             </button>
           ))}
           {ri === 2 && (
-            <button type="button" className="kb-key kb-go" onClick={tap(onSubmit)} aria-label="确认">✓</button>
+            <button type="button" className={'kb-key kb-go' + (goOff ? ' kb-go-off' : '')}
+              onClick={tapGo} aria-label="确认" disabled={!!goOff}>✓</button>
           )}
         </div>
       ))}

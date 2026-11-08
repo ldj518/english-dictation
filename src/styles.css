@@ -430,6 +430,11 @@ button.fg:active{transform:scale(.96)}
 .kb-key.kb-space{flex:3;background:var(--bg);font-size:14px;color:var(--sub)}
 .kb-key.kb-go{flex:1.5;background:var(--ok);border-color:var(--ok);color:#fff;font-size:19px}
 .kb-key.kb-go:active{background:#0c7f47}
+/* 敲不够长度时的 ✓：灰掉。
+   不能只是「点了没反应」——他点了两下以为坏了就去点退出。
+   要和答错后的「再想一次」区分开：这里不是惩罚，是「还差几个键」。 */
+.kb-key.kb-go-off{background:var(--line);border-color:var(--line);color:var(--sub);opacity:.75}
+.kb-key.kb-go-off:active{background:var(--line)}
 
 /* ══════════════════════════════════════════════════════
    v4 · Today 每日会话（新增，不改动上面任何旧样式）

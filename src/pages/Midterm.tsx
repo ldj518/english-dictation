@@ -40,7 +40,8 @@ import { compressImage, uploadPaperPhoto, createShot, photoUrl } from '../lib/pa
 import { ESSAY, EXAM_DAYS, RULE_LABEL, spellTip } from '../data/midterm'
 import { judgeWord, judgePast, judgeBlank } from '../lib/examJudge'
 import { buildSteps, stepCount, retryStepsOf, type Step } from '../lib/examPlan'
-import { copySeconds, addWrongOnce, markSecond, gateLeft, type Wrong } from '../lib/examGate'
+import { addWrongOnce, markSecond, type Wrong } from '../lib/examGate'
+import { RECALL_SHOW_MS, RECALL_TRIES, enoughKeys, stillNeed, lettersOf, needKeys } from '../lib/keyGate'
 
 type Phase = 'list' | 'run' | 'paper' | 'wrap'
 
@@ -93,7 +94,7 @@ interface Resume {
    *
    * 和 `gate` 是先后两步：
    *   1. 第一次错 → `retry`：不给答案，多给一点提示，再拼一次
-   *   2. 第二次还错 → `gate`：这时候才给答案，抄 3 遍
+   *   2. 第二次还错 → `gate`：这时候才给答案，看 5 秒后遮住，凭记忆打一遍
    *
    * 也要落盘。不落的话他一刷新就回到第一次尝试，等于无限次试错；
    * 而且屏幕上不会有任何提示告诉他已经错了一次。
@@ -131,35 +132,91 @@ function putSave(s: Save) {
 }
 
 /**
- * 答错之后的出口，带一道时间门槛。
+ * 答错之后的出口：先看 5 秒答案，然后遮住，凭记忆打一遍。
  *
- * 为什么要卡时间：这个按钮长得就像「下一步」，不卡的话他会直接点过去，
- * 纸上一个字没写——「必须抄 3 遍」就成了纸笔段那个「这次不拍，直接判」的翻版。
+ * 取代原来那个「抄 3 遍 + 倒计时 12–30 秒」。
  *
- * 门槛给的是**绝对时刻**（`until`），不是「还剩几秒」。
- * 11-05 晚上的教训：原来的倒计时只活在内存里，他一刷新就归零，
- * 连按钮都不见了，键盘又冒出来——照着刚看到的答案敲一遍就算「对」。
- * 现在只要没到点，这一屏就只能是「答案 + 倒计时」，刷新也接着数。
+ * 为什么要换：11-09 的结论是「抄 3 遍」在屏幕上是假动作。
+ * 一是他根本不动笔（纸笔段 11-08 一张照片都没传），
+ * 二是抄的时候眼睛盯着屏幕上的答案描，描完只记得词长什么样——
+ * 11-06、11-07 两天加起来 45 分钟里有 23 分钟在抄，正确率从 45% 掉到 33%。
  *
- * 和 11-03 那个「先看意思」的区别：那个是**永久** disabled（永远出不去），
- * 这个是限时 disabled，到点自己亮。前者是死路，后者是减速带。
+ * 现在改成闭卷：看 5 秒 → 遮住 → 自己打。打得出来才算过。
+ * 这个不需要纸、不需要家长在旁边，而且骗不了——打不出来就是没记住。
+ *
+ * 看答案的时长是固定的 5 秒，不是按词长算的：
+ * 词长决定的是「要打几个键」，不是「要看多久」。
+ *
+ * 为什么不是死路：错满 3 次给一个「先跳过」的按钮。
+ * 这不是放水——跳过的词照样记进错题清单，明天回炉。
  */
-function CopyGate({ until, onDone }: { until: number; onDone: () => void }) {
-  const [now, setNow] = useState(() => Date.now())
+function RecallGate({ answer, len, check, onDone }: {
+  answer: string
+  /** 目标答案的字母数，屏幕上显示「X 个字母」用 */
+  len: number
+  /** 判分回调——和答题时用的是同一套 judge，允许只打后半截、双答案都对 */
+  check: (s: string) => boolean
+  onDone: () => void
+}) {
+  const SHOW_S = Math.round(RECALL_SHOW_MS / 1000)
+  const [stage, setStage] = useState<'show' | 'type'>('show')
+  const [left, setLeft] = useState(SHOW_S)
+  const [val, setVal] = useState('')
+  const [tries, setTries] = useState(0)
+
   useEffect(() => {
-    if (!until) return
-    const id = setInterval(() => setNow(Date.now()), 500)
-    return () => clearInterval(id)
-  }, [until])
-  const left = gateLeft(until, now)
+    if (stage !== 'show') return
+    if (left <= 0) { setStage('type'); return }
+    const id = setTimeout(() => setLeft(v => v - 1), 1000)
+    return () => clearTimeout(id)
+  }, [stage, left])
+
+  const trySubmit = () => {
+    if (check(val)) { onDone(); return }
+    const n = tries + 1
+    setTries(n)
+    setVal('')
+    if (n >= RECALL_TRIES) return
+    setLeft(SHOW_S)
+    setStage('show')
+  }
+
+  if (stage === 'show') {
+    return (
+      <>
+        <div className="v4note bad" style={{ marginTop: 10 }}>
+          正确答案 <b className="v4ans">{answer}</b>
+        </div>
+        <div className="sub small" style={{ marginTop: 8, lineHeight: 1.7 }}>
+          看 {left} 秒。到点会遮住，然后你得凭记忆把它打出来——打得出来才算过。
+        </div>
+      </>
+    )
+  }
+
   return (
     <>
-      <div className="sub small" style={{ marginTop: 8, lineHeight: 1.7 }}>
-        在纸上把这个词抄 3 遍，抄完再点下面。抄的纸最后一起拍照。
+      <div className="v4note bad" style={{ marginTop: 10 }}>
+        {tries > 0 ? '又不对 · ' : ''}遮住了，凭记忆打一遍
+        {/* 这里不用 .v4ans：那是「答案」的红底高亮，这里是字母数，不是答案 */}
+        <b style={{ marginLeft: 6 }}>{len} 个字母</b>
       </div>
-      <button className="btn" style={{ marginTop: 12 }} disabled={left > 0} onClick={onDone}>
-        {left > 0 ? `抄 3 遍…还有 ${left} 秒` : '抄完了 ›'}
-      </button>
+      <input className="v4input" value={val} readOnly inputMode="none"
+        onChange={e => setVal(e.target.value)} placeholder="凭记忆写出来" />
+      <LetterKeyboard
+        onKey={ch => setVal(v => v + ch)}
+        onBackspace={() => setVal(v => v.slice(0, -1))}
+        onSubmit={() => { if (val.trim()) trySubmit() }}
+      />
+      {tries >= RECALL_TRIES ? (
+        <button className="btn" style={{ marginTop: 12 }} onClick={onDone}>
+          先跳过，明天再考它 ›
+        </button>
+      ) : (
+        <div className="sub small" style={{ marginTop: 10, lineHeight: 1.7, textAlign: 'center' }}>
+          写错会再给你看 {SHOW_S} 秒，一共 {RECALL_TRIES} 次机会
+        </div>
+      )}
     </>
   )
 }
@@ -420,7 +477,8 @@ export default function Midterm() {
      * 同一个词当场考第二遍还是错。原因不是题太难，是「点错就有答案」，
      * 于是他根本不用想，点错了看答案、抄 3 遍、下一题，22 分钟全耗在罚抄上。
      *
-     * 现在点错拿不到答案，只能自己想。第二次还写不出来，才给答案 + 抄 3 遍。
+     * 现在点错拿不到答案，只能自己想。第二次还写不出来，才给答案（看 5 秒就遮住），
+     * 然后凭记忆打一遍——打得出来才算过。
      */
     const second = attempt >= 2
 
@@ -455,9 +513,9 @@ export default function Midterm() {
         setSave(s)
       }
     } else {
-      // ── 第二次还错：这时候才给答案，抄 3 遍 ──
+      // ── 第二次还错：这时候才给答案。先看 5 秒，然后遮住凭记忆打一遍 ──
       setVerdict('bad')
-      const until = Date.now() + copySeconds(ans) * 1000
+      const until = Date.now() + RECALL_SHOW_MS
       setGateUntil(until)
       if (di >= 0) {
         const s = loadSave()
@@ -586,8 +644,8 @@ export default function Midterm() {
     const full = wrong.filter(w => !w.second)
     const half = wrong.filter(w => w.second)
     const what = [
-      full.length ? `两次都没写出来的 ${full.length} 个词（每个抄 3 遍）` : '',
-      half.length ? `第二次才想起来的 ${half.length} 个词（每个抄 1 遍）` : '',
+      full.length ? `两次都没写出来的 ${full.length} 个词（纸上各写 3 遍）` : '',
+      half.length ? `想了两次才写出来的 ${half.length} 个词（纸上各写 1 遍）` : '',
       hasSent ? '看图写话那几句' : '',
       hasEssay ? '作文' : '',
     ].filter(Boolean).join(' + ')
@@ -868,6 +926,27 @@ export default function Midterm() {
     return `一共 ${letters.length} 个字母，再想一次`
   })()
 
+  /**
+   * 键盘要敲够多少才能交卷。
+   *
+   * 默写词的屏幕上摆着首字母（`首字母 g · 3 个字母`），所以他只要补后面几位；
+   * 过去式和填空没有给首字母，得整个写出来。
+   *
+   * 2026-11-09 之前的提交条件是 `if (!input.trim())`，敲 1 个字母就能交——
+   * 11-07 那天 `fantastic` 2 秒、`such` 3 秒就是这么来的。
+   */
+  const targetRaw = step.t === 'word' ? (step.w.typeAs || step.w.word)
+    : step.t === 'verb' ? step.v.past
+      : step.b.ans
+  const firstGiven = step.t === 'word'
+  const needLen = needKeys(targetRaw, firstGiven)
+  const shortBy = stillNeed(input, targetRaw, firstGiven)
+
+  const checkRecall = (s: string) =>
+    step.t === 'word' ? judgeWord(s, step.w)
+      : step.t === 'verb' ? judgePast(s, step.v)
+        : judgeBlank(s, step.b.ans)
+
   return (
     <Shell title="期中冲刺" back={false} noNav>
       {head}
@@ -908,11 +987,30 @@ export default function Midterm() {
             <LetterKeyboard
               onKey={ch => setInput(v => v + ch)}
               onBackspace={() => setInput(v => v.slice(0, -1))}
-              onSubmit={() => { if (input.trim()) submit() }}
+              onSubmit={() => { if (!shortBy) submit() }}
+              goOff={shortBy > 0}
             />
             {verdict === 'retry' && (
               <div className="sub small" style={{ marginTop: 10, lineHeight: 1.7, textAlign: 'center' }}>
                 {retryHint}
+              </div>
+            )}
+            {/* 敲不够就不能交卷。写在下面是因为他得知道按钮为什么没反应，
+                否则只会以为界面坏了，然后去点退出。 */}
+            {shortBy > 0 ? (
+              <div className="exhint" style={{ textAlign: 'center', marginTop: 8 }}>
+                还差 {shortBy} 个字母才交得上去（至少 {needLen} 个）
+              </div>
+            ) : (
+              <div className="exhint" style={{ textAlign: 'center', marginTop: 8 }}>
+                敲够 {needLen} 个字母了，按 ✓ 交
+              </div>
+            )}
+            {verdict === 'retry' && (
+              <div className="center" style={{ marginTop: 14 }}>
+                <button className="btn ghost sm" onClick={() => setVerdict('bad')}>
+                  实在想不出来，看答案 ›
+                </button>
               </div>
             )}
           </>
@@ -936,15 +1034,17 @@ export default function Midterm() {
 
         {verdict === 'bad' && (
           <>
-            <div className="v4note bad" style={{ marginTop: 10 }}>
-              正确答案 <b className="v4ans">{answer}</b>
-            </div>
             {isVerb && (
               <div className="sub small" style={{ marginTop: 6, lineHeight: 1.7 }}>
                 {RULE_LABEL[step.v.rule]} —— 记住这条，下次错也错不到别处去。
               </div>
             )}
-            <CopyGate until={gateUntil} onDone={advance} />
+            <RecallGate
+              answer={answer}
+              len={lettersOf(targetRaw).length}
+              check={checkRecall}
+              onDone={advance}
+            />
           </>
         )}
         {(verdict === '' || verdict === 'retry') && <QuitLink onQuit={quit} />}

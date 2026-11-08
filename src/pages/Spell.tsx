@@ -7,6 +7,7 @@ import FlowNextBar from '../components/FlowNextBar'
 import { isFlowTaskId, skipGate, flowDayForTaskId } from '../lib/flow'
 import { useStore } from '../lib/store'
 import { judgeWithFirst } from '../lib/storage'
+import { needKeys, stillNeed } from '../lib/keyGate'
 import { getTrack, getTrackAny, loadAudioIndex, tuplesToItems, wordFileMap, playWordText } from '../lib/data'
 import { seededShuffle, makeSeed, newSalt, orderSalt, orderEpoch } from '../lib/shuffle'
 import { currentSalt, currentShuffleMode, fetchShuffleSalt } from '../lib/api'
@@ -178,6 +179,15 @@ export default function Spell() {
   const pct = Math.round(((idx + (phase === 'done' ? 1 : 0)) / items.length) * 100)
   // 首字母 + 词长提示（考试固有信息，不算泄题）
   const hint = cur.word[0] + ' ' + cur.word.slice(1).split('').map(() => '_').join(' ')
+  /**
+   * 键盘要敲够多少。
+   *
+   * 原来这里只有 `disabled={!input.trim()}`——敲一个字母就能交。
+   * 11-07 的账：9 道拼写题 0 对，`fantastic` 2 秒、`such` 3 秒。
+   * 不是不会，是「敲一个字母换一次答案」，成本为零。
+   */
+  const spellNeed = needKeys(cur.word, true)
+  const spellShort = stillNeed(input, cur.word, true)
 
   return (
     <Shell title={`首字母填空 · ${track.label || track.id}`} back sub={`${idx + 1}/${items.length}`} noNav>
@@ -208,7 +218,8 @@ export default function Spell() {
           onKeyDown={e => {
             if (e.key === 'Enter') {
               e.preventDefault()
-              phase === 'ask' ? submit() : next()
+              if (phase === 'ask' && spellShort === 0) submit()
+              else if (phase !== 'ask') next()
             }
           }}
           placeholder="在这里写英文…"
@@ -217,16 +228,28 @@ export default function Spell() {
           disabled={phase === 'done'}
         />
         {phase === 'ask'
-          ? <button className="sub btn" onClick={submit} disabled={!input.trim()}>确认</button>
+          ? <button className="sub btn" onClick={submit} disabled={spellShort > 0}>确认</button>
           : <button className="sub btn ok" onClick={next}>下一题</button>}
       </div>
+
+      {phase === 'ask' && (
+        <div className="exhint" style={{ textAlign: 'center', marginTop: 6 }}>
+          {spellShort > 0
+            ? `还差 ${spellShort} 个字母才交得上去（至少 ${spellNeed} 个）`
+            : `敲够 ${spellNeed} 个字母了，按确认`}
+        </div>
+      )}
 
       {kb && (
         <LetterKeyboard
           disabled={phase === 'done'}
           onKey={c => setInput(v => v + c)}
           onBackspace={() => setInput(v => v.slice(0, -1))}
-          onSubmit={() => (phase === 'ask' ? submit() : next())}
+          onSubmit={() => {
+            if (phase !== 'ask') { next(); return }
+            if (spellShort === 0) submit()
+          }}
+          goOff={phase === 'ask' && spellShort > 0}
         />
       )}
 

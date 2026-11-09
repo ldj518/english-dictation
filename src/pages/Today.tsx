@@ -38,6 +38,7 @@ import { unlockAudio } from '../lib/player'
 import { todayStr, loadResume, saveResume, clearResume, type ResumeState } from '../lib/storage'
 import { nextGate, unitName } from '../lib/gate'
 import { schoolUnitOf } from '../lib/school'
+import { needKeys, stillNeed } from '../lib/keyGate'
 import { reportDay, newSessionId } from '../lib/api'
 import { enqueueAnswer } from '../lib/answerQueue'
 import { warmAudio } from '../lib/warmAudio'
@@ -150,6 +151,15 @@ export default function Today() {
   const [peeked, setPeeked] = useState(false)
   /** 抄写屏的即时反馈。原来抄不对就直接清空，孩子不知道错在哪，只能反复重来 */
   const [copyErr, setCopyErr] = useState('')
+  /**
+   * 抄写屏判错过几次。
+   *
+   * 「跳过这个词」原来是常驻的普通按钮——它比对着抄一遍省事得多，
+   * 2026-11-09 的 7 道拼写题他没抄过一个，全点的它。
+   * 现在藏起来：抄错满 3 次才出现（`COPY_ESCAPE_AT`）。
+   * 出口必须留着（抄不对就是死锁），但不能摆在最顺手的那个位置。
+   */
+  const [copyTries, setCopyTries] = useState(0)
   const [showCn, setShowCn] = useState(false)              // 拼写题中文提示是否已点开
   const [taught, setTaught] = useState(false)              // 教学卡是否已看中文
   const [picked, setPicked] = useState<{ idx: number; text: string }[]>([])  // 句子已选词块
@@ -485,6 +495,23 @@ export default function Today() {
   /* ── 当前题 ── */
   const q: Q | null = bank ? bank.qs[qi] || null : null
 
+  /**
+   * 拼写题的交卷门槛。
+   *
+   * 2026-11-09 查出来的洞：这处提交一直是 `if (!input.trim())`，
+   * 敲 1 个字母就能交。当天 7 道拼写题 0 对，`steamed chicken soup`
+   * 19 个字母只用了 3.9 秒——不是不会，是「敲一个字母换一个答案」，
+   * 成本为零，所以他根本不用想。
+   *
+   * 门槛加在 Midterm 和独立 Spell 页时漏了这一处，而这里才是日常主力。
+   * 屏幕已经把首字母摆在 `q.hint` 上，剩下的必须真敲出来。
+   */
+  const spellNeed = q && q.kind === 'spell' ? needKeys(q.word, true) : 0
+  const spellShort = q && q.kind === 'spell' ? stillNeed(input, q.word, true) : 0
+
+  /** 抄写屏判错满 3 次才给「跳过」——出口留着，但别摆在最顺手的位置 */
+  const COPY_ESCAPE_AT = 3
+
   /** 句子关的块：优先意群块，老数据没有 blocks 时退回逐词 */
   const sentSegs = (q?.blocks && q.blocks.length ? q.blocks : q?.tokens) || []
   const segs = plan?.segs || []
@@ -529,7 +556,7 @@ export default function Today() {
   useEffect(() => {
     if (!q) return
     setSel(null); setInput(''); setTries(0); setVerdict(''); setPeeked(false)
-    setCopyErr('')
+    setCopyErr(''); setCopyTries(0)
     setShowCn(false); setTaught(false); setPicked([])
     qStart.current = Date.now()
     if (q.kind === 'pick' && q.options) {
@@ -1399,8 +1426,18 @@ export default function Today() {
    */
   const tryCopy = () => {
     if (!q) return
-    if (judge(input, q.word) || judgeWithFirst(input, q.word)) { setCopyErr(''); next(); return }
     const bare = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '')
+    /*
+     * 字母全对就放行，空格和标点不追究。
+     *
+     * 这一屏的目的是「看一眼正确写法」，不是考空格——
+     * `only if` 少按一个空格就判不过，孩子只会在这里反复试。
+     * 2026-11-09 的验收脚本就是这么被卡住的（敲了 onlyif）。
+     */
+    if (judge(input, q.word) || judgeWithFirst(input, q.word) || bare(input) === bare(q.word)) {
+      setCopyErr(''); setCopyTries(0); next(); return
+    }
+    setCopyTries(n => n + 1)
     if (!input.trim()) setCopyErr('先把字母敲上去')
     else if (bare(input) === bare(q.word)) setCopyErr('字母都对，是空格没按对——每个单词中间按一次「空格」')
     else setCopyErr('还差一点，对着上面那行一个字母一个字母核一遍')
@@ -1601,7 +1638,8 @@ export default function Today() {
                 onKey={ch => { timer.current?.tap(); setInput(v => v + ch) }}
                 onBackspace={() => setInput(v => v.slice(0, -1))}
                 onSubmit={() => {
-                  if (!input.trim()) return
+                  // 敲不够长度不给判——这是这一屏唯一的门槛，灰着的 ✓ 是它唯一的说明
+                  if (spellShort > 0) return
                   const ok = judgeWithFirst(input, q.word) || judge(input, q.word)
                   setVerdict(ok ? 'ok' : 'bad')
                   grade(ok, { hinted: showCn || tries > 0 })
@@ -1609,7 +1647,13 @@ export default function Today() {
                   if (ok) scheduleNext(420)
                   else setTries(t => t + 1)
                 }}
+                goOff={spellShort > 0}
               />
+            )}
+            {verdict === '' && spellShort > 0 && (
+              <div className="sub small" style={{ marginTop: 8, textAlign: 'center' }}>
+                还差 {spellShort} 个字母才交得上去（一共 {spellNeed} 个）
+              </div>
             )}
             {verdict === 'ok' && okBar()}
             {verdict === 'bad' && peeked && (
@@ -1631,13 +1675,29 @@ export default function Today() {
                 <LetterKeyboard
                   onKey={ch => { timer.current?.tap(); setCopyErr(''); setInput(v => v + ch) }}
                   onBackspace={() => { setCopyErr(''); setInput(v => v.slice(0, -1)) }}
-                  onSubmit={tryCopy}
+                  onSubmit={() => { if (spellShort > 0) return tryCopy() }}
+                  goOff={spellShort > 0}
                 />
                 {copyErr && <div className="v4copyerr">{copyErr}</div>}
-                <button className="btn ghost" style={{ marginTop: 8 }} onClick={tryCopy}>抄完了</button>
-                {/* 抄写只是让他看一眼正确写法，不该是硬闸门：任何一次判不过都得有路可走 */}
-                <button className="btn ghost" style={{ marginTop: 6 }}
-                  onClick={() => { setCopyErr(''); next() }}>跳过这个词 →</button>
+                {spellShort > 0 && !copyErr && (
+                  <div className="sub small" style={{ marginTop: 8 }}>
+                    还差 {spellShort} 个字母（一共 {spellNeed} 个）
+                  </div>
+                )}
+                <button className="btn ghost" style={{ marginTop: 8 }}
+                  onClick={() => { if (spellShort > 0) { setCopyErr('先把字母抄够，差 ' + spellShort + ' 个'); return } tryCopy() }}>
+                  抄完了
+                </button>
+                {/*
+                  抄写是硬闸门，但出口必须留着：抄不对又不能走 = 死锁。
+                  原来它是个常驻的普通按钮，比对着抄省事得多——
+                  2026-11-09 的 7 道拼写题他一个没抄，全点的它。
+                  现在抄错满 3 次才出现。
+                */}
+                {copyTries >= COPY_ESCAPE_AT && (
+                  <button className="btn ghost" style={{ marginTop: 6 }}
+                    onClick={() => { setCopyErr(''); setCopyTries(0); next() }}>跳过这个词 →</button>
+                )}
               </div>
             )}
           </div>

@@ -307,6 +307,16 @@ export default function Today() {
       hasNew,
       schoolLeft,
       paperN: paperMiss.length,
+      /*
+       * 纸笔段停用一周（2026-11-09 → 11-16）。
+       *
+       * 11-08、11-09 连续两天 0 张照片：段他进了、词没写、照片没拍，
+       * 账面留 3 个必做，结算页反复劝他补拍，他一次都没补。
+       * 这一周与其留个「跳过按钮」，不如先把这一段收掉，
+       * 把必做做实（默写 + 拼写），等能盯住动笔再放回来。
+       * 写死日期而不是加开关：到点自动恢复，不留一个需要记得关的手柄。
+       */
+      paperOff: day < '2026-11-16',
       rampWeek: rampWeekOf(pg.rampFrom || day, day),
       cfg: pg.studyCfg,
     })

@@ -160,6 +160,14 @@ export interface PlanInput {
    * 这一段的存在理由是「写」，理由在就不该被到期数关掉。
    */
   paperN?: number
+  /**
+   * 临时停掉纸笔段。
+   *
+   * 2026-11-09 起停一周：11-08、11-09 连续两天 0 张照片，这一段的实际作用
+   * 已经只剩「给他一个跳过按钮」——他进段、不拍、走人，账面还留 3 个必做，
+   * 结算页反复劝他补拍，他一次都没补。等能盯住动笔了再放回来。
+   */
+  paperOff?: boolean
   /** 近 7 天遗忘率 0–1 */
   forgetRate: number
   /** 近 7 天单题中位耗时（秒），没有历史用 20 */
@@ -420,7 +428,7 @@ export function buildPlan(inp: PlanInput): DayPlan {
      * 积压档一天只有 39 题，他工作日就做 20–40 题——排在第 37 题等于没排。
      * 刚复习完的词正好拿来写，是这一段最该验的东西。
      */
-    if (dueToday > 0 || paperN > 0) segs.push(seg('paper', '纸笔 3 词', 3, 3))
+    if (!inp.paperOff && (dueToday > 0 || paperN > 0)) segs.push(seg('paper', '纸笔 3 词', 3, 3))
     // 钉子词从 5 词 10 题收到 3 词 6 题：错 ≥4 次的词本来就在到期池里排最前，
     // review 段第一个就考它们，这一段只是换题型的补充，不需要再来 10 道
     if (inp.nailN > 0) segs.push(seg('drill', `钉子词 ${Math.min(3, inp.nailN)} 个`, Math.min(3, inp.nailN), Math.min(3, inp.nailN) * 2))
@@ -436,7 +444,7 @@ export function buildPlan(inp: PlanInput): DayPlan {
      * 最该练的「提笔写」永远轮不到。4 个词连写带拍照约 3 分钟，
      * 挪到教学段之后、周测之前，他必然遇到。
      */
-    segs.push(seg('paper', '纸笔 4 词', 4, 4))
+    if (!inp.paperOff) segs.push(seg('paper', '纸笔 4 词', 4, 4))
     segs.push(seg('test', '周测 30 题', 30, 30))
     const sunRv = Math.max(8, Math.floor(dueToday * 0.5))
     segs.push(seg('review', '到期复习', reviewWordsOf(sunRv), sunRv))
@@ -449,7 +457,7 @@ export function buildPlan(inp: PlanInput): DayPlan {
     const n = Math.min(dueToday, 28)
     segs.push(seg('review', '到期复习', reviewWordsOf(n), n))
     if (inp.nailN > 0) segs.push(seg('drill', `钉子词 ${Math.min(5, inp.nailN)} 个`, Math.min(5, inp.nailN), Math.min(5, inp.nailN) * 2))
-    segs.push(seg('paper', '纸笔 8 词', 8, 8))
+    if (!inp.paperOff) segs.push(seg('paper', '纸笔 8 词', 8, 8))
     segs.push(seg('mean', '读懂 4 句', 4, 4))
     segs.push(seg('sent', '拼出 4 句', 4, 4))
     segs.push(seg('choice', '混合小测', 20, 20))
@@ -468,7 +476,7 @@ export function buildPlan(inp: PlanInput): DayPlan {
      * 排在「巩固」之后是第 40 题，等于不存在（11-01 周日版纸笔 0 词就是这么来的）。
      * 3 个词连写带拍照判分约 2 分钟。到期池空的时候不排——没有词可写，qbank 会产出空段。
      */
-    if (dueToday > 0 || paperN > 0) segs.push(seg('paper', '纸笔 3 词', 3, 3))
+    if (!inp.paperOff && (dueToday > 0 || paperN > 0)) segs.push(seg('paper', '纸笔 3 词', 3, 3))
     segs.push(seg('choice', '听音选义', Math.max(5, Math.min(dueToday, 10)), Math.max(5, Math.min(dueToday, 10))))
     // 段名写「巩固」不写「拼写」：这一段按词的 S 分流，
     // S 低的词出的是听音选义，写「拼写」就和实际题型对不上

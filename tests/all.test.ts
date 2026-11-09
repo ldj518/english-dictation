@@ -179,6 +179,23 @@ t('档位：断档与重启优先级', (x: T) => {
   x.eq(tierOf(0, 10, cfg, '2026-11-01'), 'sun', '周日')
 })
 
+t('纸笔段可以整段停掉：不是压题数，是一条都不排', (x: T) => {
+  const base: PlanInput = {
+    dayKey: '2026-10-28', gapDays: 0, dueN: 127, weakN: 122, nailN: 6,
+    forgetRate: 0.1, perItemSec: 13, hasNew: true, schoolLeft: 35, paperN: 5, cfg: {},
+  }
+  const on = buildPlan(base)
+  x.ck(on.segs.some(s => s.k === 'paper'), '默认排纸笔')
+  // 11-08/11-09 连续两天 0 张照片 → 停一周。三个分支都得停，漏一个就等于没停
+  for (const k of ['2026-10-28', '2026-10-31', '2026-11-01']) {
+    const off = buildPlan({ ...base, dayKey: k, paperOff: true })
+    x.ck(!off.segs.some(s => s.k === 'paper'), `${k} 停用后不排纸笔段`)
+  }
+  // 必做数要跟着降下来，否则结算页会一直说「还差 3 题」
+  const off = buildPlan({ ...base, paperOff: true })
+  x.ck(mustTotalOf(off) < mustTotalOf(on), '停用后必做数变少（纸笔那几个词被剔掉）')
+})
+
 t('清账期零新词，每天清 16 词', (x: T) => {
   const inp: PlanInput = {
     dayKey: '2026-10-28', gapDays: 3, dueN: 182, weakN: 150, nailN: 9,

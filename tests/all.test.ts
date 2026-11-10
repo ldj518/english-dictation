@@ -1162,6 +1162,59 @@ t('拼写分级：S=1 的词出听音选义，不逼默写', (x: T) => {
   x.ck(bank.qs.filter(q => q.kind === 'pick').length > 0, '拼不出的词出听音选义')
 })
 
+t('写错过的词下次必须再写：S=1 也照出拼写', (x: T) => {
+  /*
+   * 2026-11-10 的账：出的 7 道拼写全是 S≥4 的词，7 题全错，
+   * 但每题 5–13 秒——他在打，就是打不出来。S 是「认得」的强度，
+   * 不是「写得出」的证据。所以写错过的词（spellMiss）要强制再写一遍。
+   */
+  // 写错过的四个词排在池子最前——Today.tsx 会这么排（稳定分区），qbank 才能取到
+  const due = [
+    { word: 'silk', cn: '丝绸', S: 1 },
+    { word: 'shine', cn: '照耀', S: 1 },
+    { word: 'remove', cn: '移开', S: 1 },
+    { word: 'stormy', cn: '有暴风雨的', S: 1 },
+    { word: 'hold on', cn: '别挂断', S: 1 },
+    { word: 'darling', cn: '亲爱的', S: 1 },
+    { word: 'guitar', cn: '吉他', S: 1 },
+    { word: 'piano', cn: '钢琴', S: 1 },
+    { word: 'violin', cn: '小提琴', S: 1 },
+    { word: 'trumpet', cn: '小号', S: 1 },
+    { word: 'weekend', cn: '周末', S: 8 },
+    { word: 'holiday', cn: '假日', S: 16 },
+    { word: 'brightly', cn: '明亮地', S: 5 },
+    { word: 'ancient', cn: '古代的', S: 6 },
+    { word: 'affect', cn: '影响', S: 7 },
+    { word: 'waste', cn: '浪费', S: 9 },
+  ]
+  const plan = buildPlan(planIn({ dayKey: '2026-10-29', dueN: 16, hasNew: false }))
+  // 11-10 那天出拼写的 7 个词全是 S≥4 的，7 题全错，但每题 5–13 秒：
+  // 他在打，就是打不出来。S 是「认得」的强度，不是「写得出」的证据。
+  const miss = [
+    { word: 'silk', cn: '丝绸', S: 1 }, { word: 'shine', cn: '照耀', S: 1 },
+    { word: 'remove', cn: '移开', S: 1 }, { word: 'stormy', cn: '有暴风雨的', S: 1 },
+  ]
+  const bank = buildQBank({
+    plan, dueWords: due, newWords: [], fileMap: new Map(), profileId: 't', enter: 1, paperMiss: miss,
+  })
+  const spellWords = bank.qs.filter(q => q.kind === 'spell').map(q => q.word)
+  const missed = spellWords.filter(w => miss.some(m => m.word === w))
+  x.ck(new Set(missed).size === miss.length,
+    `写错过的词要再写一遍，只出了 ${new Set(missed).size}/${miss.length}：${[...new Set(missed)].join(',')}`)
+
+  // 比例只看「到期复习」段：别的段（听音选义、钉子词）本来就是选择题，不该算进来
+  const rvIdx = plan.segs.findIndex(s => s.k === 'review')
+  const rvQs = bank.qs.filter(q => q.seg === rvIdx)
+  const rvSpell = rvQs.filter(q => q.kind === 'spell').length
+  const rvPick = rvQs.filter(q => q.kind === 'pick').length
+  x.ck(rvSpell > rvPick, `复习段拼写 ${rvSpell} 道 / 选义 ${rvPick} 道，拼写还是被选义淹没`)
+
+  // 防泄题：预习卡写着完整英文，绝不能给马上要默写的词
+  const flashWords = bank.qs.filter(q => q.kind === 'flash').map(q => q.word)
+  const leak = flashWords.filter(w => spellWords.includes(w))
+  x.ck(leak.length === 0, `预习卡泄了要默写的词：${leak.join(',')}`)
+})
+
 t('拼写分级：刚教的词全拼（教学段不能被分级砍掉）', (x: T) => {
   const due = [
     { word: 'hold on', cn: '别挂断', S: 1 },

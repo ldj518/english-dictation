@@ -327,7 +327,22 @@ export default function Today() {
     const dueBase = dueWordList(pg, day, cnOf)
     setDueTotal(dueBase.length)
     const dueUnits = Array.from(new Set(dueBase.map(x => unitOf(x.word))))
-    const dueAll = rotateByUnit(dueBase, rotateUnitOf(dueUnits, day), unitOf)
+    const rotated = rotateByUnit(dueBase, rotateUnitOf(dueUnits, day), unitOf)
+    /**
+     * 写错过的词（拼写首答错）排到最前面。
+     *
+     * 光在 qbank 里给它们「优先出拼写」不够——到期池 40+ 个词、review 段只取前
+     * 8 个，2026-11-10 那几个拼写错词排在池子中段，takeDue 根本轮不到它们，
+     * 结果 review 段 8 道题全是没写过的词，「下次必须再写一遍」成了空话。
+     *
+     * 稳定分区、不用 sort：sort 会把 rest 的原始风险顺序打乱，
+     * 而那个顺序是 dueWordList 按「钉子词 → 快到期 → 弱」精排出来的。
+     */
+    const missWords = new Set(paperMiss.map(m => m.word))
+    const dueAll = [
+      ...rotated.filter(x => missWords.has(x.word)),
+      ...rotated.filter(x => !missWords.has(x.word)),
+    ]
     const due = dueAll.slice(0, p.dueN).map(x => ({ word: x.word, cn: x.cn, S: x.state.S }))
     const nails = dueAll.filter(x => x.state.lapses >= 4).slice(0, 10)
       .map(x => ({ word: x.word, cn: x.cn, S: x.state.S }))

@@ -326,6 +326,16 @@ export function buildQBank(opts: BuildOpts): QBank {
   const fresh = opts.newWords.slice()
 
   let dueCursor = 0
+
+  /**
+   * 今天「会被考拼写」的词集合（预习卡要避开它们）。
+   *
+   * 预习卡上写着完整英文，给一个马上要默写的词看一眼就是泄题——这是硬约束。
+   * 11-10 之前只看 canSpell（S≥4）就够，因为拼写位只从那里挑。
+   * 现在写错过的词（spellMiss）也会被强制出拼写，过滤条件必须跟着扩，
+   * 否则预习卡直接把答案摆出来了。
+   */
+  const missSetEarly = new Set((opts.paperMiss || []).map(w => w.word))
   const takeDue = (n: number): WordItem[] => {
     const out: WordItem[] = []
     for (let i = 0; i < n && due.length; i++) {
@@ -392,10 +402,33 @@ export function buildQBank(opts: BuildOpts): QBank {
      */
     const pushGraded = (items: WordItem[], tag: string, totalQ?: number) => {
       if (!items.length) return
-      const slots = Math.max(3, Math.ceil(items.length / 3))
-      const spellSet = new Set(
-        items.filter(canSpell).sort((a, b) => (b.S || 0) - (a.S || 0)).slice(0, slots).map(w => w.word)
-      )
+      /**
+       * 拼写位给谁、给几个（2026-11-10 重写）。
+       *
+       * 原来：slots = 词数的 1/3，只给 S≥4 的词（canSpell），其余全出听音选义。
+       * 11-10 那天的数据把这套判据打穿了——出的 7 道拼写全是 S≥4 的词，
+       * **7 题全错**，但每题 5–13 秒（scenery 11.3s、stay in 13.4s、rush hour 13.2s）。
+       * 他真的在打，就是打不出来。
+       *
+       * 所以 S 不是「会写」的证据：它是靠四选一堆上去的「认得」强度。
+       * 用认得的分去决定要不要考写，等于用笔试成绩决定能不能上场比赛。
+       *
+       * 那天整场 4 分 18 秒、30 题：7 道拼写 + 23 道四选一。
+       * 四选一 3 秒一个、正确率 75%，拼写 0/7——4 分钟等于什么都没练。
+       *
+       * 现在两条腿：
+       *  1. **写错过的词优先**（spellMiss，来自 opts.paperMiss）——写过一次错了，
+       *     下次见到就必须再写一遍，不管 S 是多少。这是唯一能闭环的地方。
+       *  2. 比例从 1/3 提到 2/3：拼写是这一场唯一需要动脑的题型，
+       *     四选一再快也提不上书写。
+       */
+      const missSet = missSetEarly
+      const slots = Math.max(4, Math.ceil((items.length * 2) / 3))
+      const ranked = [
+        ...items.filter(w => missSet.has(w.word)),
+        ...items.filter(w => !missSet.has(w.word) && canSpell(w)).sort((a, b) => (b.S || 0) - (a.S || 0)),
+      ]
+      const spellSet = new Set(ranked.slice(0, slots).map(w => w.word))
       const nq = Math.max(items.length, Math.round(totalQ || items.length))
       const rounds = Math.ceil(nq / items.length)
       const order: number[] = []
@@ -434,8 +467,8 @@ export function buildQBank(opts: BuildOpts): QBank {
          * 给一个马上要默写的词看一眼就是泄题（防泄题是硬约束）。
          * 池子里全是 S≥4 时退回原样——不能因为过滤把这一段排空。
          */
-        const pre = due.filter(w => !canSpell(w))
-        const pool = pre.length ? pre : due
+        const pre = due.filter(w => !canSpell(w) && !missSetEarly.has(w.word))
+        const pool = pre.length ? pre : due.filter(w => !canSpell(w)).slice(0, 3)
         for (const w of pool.slice(0, Math.min(s.words, pool.length))) {
           push({ kind: 'flash', word: w.word, cn: cn(w.word), file: fileOf(w.word), scored: false, must: false })
         }

@@ -13,7 +13,7 @@ import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
 
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
-const BASE = 'http://localhost:4173'
+const BASE = process.env.BASE || 'http://localhost:4173'
 const OUT = 'C:/Users/51183/WorkBuddy/2026-10-01-15-56-41'
 const snap = JSON.parse(fs.readFileSync(OUT + '/_webdata/p1_snapshot.json', 'utf8'))
 const wait = ms => new Promise(r => setTimeout(r, ms))

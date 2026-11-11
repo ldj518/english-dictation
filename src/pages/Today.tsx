@@ -38,7 +38,8 @@ import { unlockAudio } from '../lib/player'
 import { todayStr, loadResume, saveResume, clearResume, type ResumeState } from '../lib/storage'
 import { nextGate, unitName } from '../lib/gate'
 import { schoolUnitOf } from '../lib/school'
-import { needKeys, stillNeed } from '../lib/keyGate'
+import { needKeys, stillNeed, lettersOf } from '../lib/keyGate'
+import { RecallGate } from '../components/RecallGate'
 import { reportDay, newSessionId } from '../lib/api'
 import { enqueueAnswer } from '../lib/answerQueue'
 import { warmAudio } from '../lib/warmAudio'
@@ -149,17 +150,6 @@ export default function Today() {
   const [tries, setTries] = useState(0)                    // 本题已错次数
   const [verdict, setVerdict] = useState<'' | 'ok' | 'bad'>('')
   const [peeked, setPeeked] = useState(false)
-  /** 抄写屏的即时反馈。原来抄不对就直接清空，孩子不知道错在哪，只能反复重来 */
-  const [copyErr, setCopyErr] = useState('')
-  /**
-   * 抄写屏判错过几次。
-   *
-   * 「跳过这个词」原来是常驻的普通按钮——它比对着抄一遍省事得多，
-   * 2026-11-09 的 7 道拼写题他没抄过一个，全点的它。
-   * 现在藏起来：抄错满 3 次才出现（`COPY_ESCAPE_AT`）。
-   * 出口必须留着（抄不对就是死锁），但不能摆在最顺手的那个位置。
-   */
-  const [copyTries, setCopyTries] = useState(0)
   const [showCn, setShowCn] = useState(false)              // 拼写题中文提示是否已点开
   const [taught, setTaught] = useState(false)              // 教学卡是否已看中文
   const [picked, setPicked] = useState<{ idx: number; text: string }[]>([])  // 句子已选词块
@@ -535,7 +525,6 @@ export default function Today() {
   const spellShort = q && q.kind === 'spell' ? stillNeed(input, q.word, true) : 0
 
   /** 抄写屏判错满 3 次才给「跳过」——出口留着，但别摆在最顺手的位置 */
-  const COPY_ESCAPE_AT = 3
 
   /** 句子关的块：优先意群块，老数据没有 blocks 时退回逐词 */
   const sentSegs = (q?.blocks && q.blocks.length ? q.blocks : q?.tokens) || []
@@ -581,7 +570,6 @@ export default function Today() {
   useEffect(() => {
     if (!q) return
     setSel(null); setInput(''); setTries(0); setVerdict(''); setPeeked(false)
-    setCopyErr(''); setCopyTries(0)
     setShowCn(false); setTaught(false); setPicked([])
     qStart.current = Date.now()
     if (q.kind === 'pick' && q.options) {
@@ -1443,31 +1431,6 @@ export default function Today() {
     )
   }
 
-  /**
-   * 抄写校验。原来抄不对就直接清空输入、毫无解释，
-   * 2026-11-01 孩子在「to one's surprise」这一屏就是这么被困住的：
-   * 屏幕摆着一个打不出来的撇号，抄不对 → 清空 → 再抄 → 再清空，没有尽头。
-   * 现在：不清空、告诉他差在哪、并且给一条「跳过这个词」的出路。
-   */
-  const tryCopy = () => {
-    if (!q) return
-    const bare = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '')
-    /*
-     * 字母全对就放行，空格和标点不追究。
-     *
-     * 这一屏的目的是「看一眼正确写法」，不是考空格——
-     * `only if` 少按一个空格就判不过，孩子只会在这里反复试。
-     * 2026-11-09 的验收脚本就是这么被卡住的（敲了 onlyif）。
-     */
-    if (judge(input, q.word) || judgeWithFirst(input, q.word) || bare(input) === bare(q.word)) {
-      setCopyErr(''); setCopyTries(0); next(); return
-    }
-    setCopyTries(n => n + 1)
-    if (!input.trim()) setCopyErr('先把字母敲上去')
-    else if (bare(input) === bare(q.word)) setCopyErr('字母都对，是空格没按对——每个单词中间按一次「空格」')
-    else setCopyErr('还差一点，对着上面那行一个字母一个字母核一遍')
-  }
-
   /* ── 答题中 ── */
   return (
     <Shell title="今天" noNav right={
@@ -1688,42 +1651,20 @@ export default function Today() {
                 <button className="btn" style={{ marginTop: 10 }} onClick={() => next()}>下一个 →</button>
               </div>
             )}
+            {/*
+              答错之后不再「把答案摆在眼前让他照着抄」。
+              11-11 的 brightly 一晚上考了三遍，中间抄过，第三遍还是错——
+              眼睛盯着答案描，描完只记得词长什么样。
+              改成看 5 秒 → 遮住 → 凭记忆打，打得出来才放行（和冲刺页同一套）。
+            */}
             {verdict === 'bad' && !peeked && (
-              <div className="v4note bad" style={{ marginTop: 10 }}>
-                正确拼写是 <b className="v4ans">{q.word}</b>
-                <div className="sub small" style={{ marginTop: 4 }}>
-                  照着抄一遍，抄对就过（分数已按第一次记）
-                  {q.word.includes("'") && <> · 撇号不用打，只抄字母</>}
-                </div>
-                <input className="v4input" value={input} inputMode="none" readOnly
-                  onChange={e => setInput(e.target.value)} placeholder="照着抄一遍" />
-                <LetterKeyboard
-                  onKey={ch => { timer.current?.tap(); setCopyErr(''); setInput(v => v + ch) }}
-                  onBackspace={() => { setCopyErr(''); setInput(v => v.slice(0, -1)) }}
-                  onSubmit={() => { if (spellShort > 0) return tryCopy() }}
-                  goOff={spellShort > 0}
-                />
-                {copyErr && <div className="v4copyerr">{copyErr}</div>}
-                {spellShort > 0 && !copyErr && (
-                  <div className="sub small" style={{ marginTop: 8 }}>
-                    还差 {spellShort} 个字母（一共 {spellNeed} 个）
-                  </div>
-                )}
-                <button className="btn ghost" style={{ marginTop: 8 }}
-                  onClick={() => { if (spellShort > 0) { setCopyErr('先把字母抄够，差 ' + spellShort + ' 个'); return } tryCopy() }}>
-                  抄完了
-                </button>
-                {/*
-                  抄写是硬闸门，但出口必须留着：抄不对又不能走 = 死锁。
-                  原来它是个常驻的普通按钮，比对着抄省事得多——
-                  2026-11-09 的 7 道拼写题他一个没抄，全点的它。
-                  现在抄错满 3 次才出现。
-                */}
-                {copyTries >= COPY_ESCAPE_AT && (
-                  <button className="btn ghost" style={{ marginTop: 6 }}
-                    onClick={() => { setCopyErr(''); setCopyTries(0); next() }}>跳过这个词 →</button>
-                )}
-              </div>
+              <RecallGate
+                answer={q.word}
+                len={q.len ?? lettersOf(q.word).length}
+                check={v => judgeWithFirst(v, q.word) || judge(v, q.word)}
+                skipText="跳过这个词，明天再考它 ›"
+                onDone={() => next()}
+              />
             )}
           </div>
         )}

@@ -1,16 +1,22 @@
 /**
- * 本地验收：日常场（/today）的拼写题也要敲够字母才能交卷（2026-11-09）。
+ * 本地验收：日常场（/today）拼写题的两道关（2026-11-09 立，11-11 改）。
  *
- * 为什么单独立这一条：11-09 当天常规场 7 道拼写题 0 对，
- * `steamed chicken soup` 19 个字母只用了 3.9 秒。
- * 前一晚加的门槛只进了 Midterm 和独立 Spell 页，漏了这里——
- * 而这里才是每天真正在用的那一屏。
+ * 第一关：敲够字母才交得上去。
+ *   11-09 当天常规场 7 道拼写题 0 对，`steamed chicken soup` 19 个字母只用 3.9 秒。
+ *   前一晚加的门槛只进了 Midterm 和独立 Spell 页，漏了这里——
+ *   而这里才是每天真正在用的那一屏。
  *
- * 要验的四件事：
+ * 第二关：答错之后不再「把答案摆在眼前照着抄」，改成看 5 秒 → 遮住 → 凭记忆打。
+ *   11-11 的 `brightly` 一晚上考了三遍（4.4s 错 / 10.7s 错 / 35.7s 错），
+ *   中间每遍都抄过，第三遍还是错。抄过了不等于记住了。
+ *
+ * 要验的六件事：
  *  1. 敲 2 个字母时 ✓ 是灰的，按下去页面前进不了
  *  2. 敲够（首字母已给，所以是 len-1）才放行，放行后正常判错
- *  3. 抄写屏没抄够时点「抄完了」只给提示，不放行
- *  4. 「跳过这个词」不再常驻——抄错满 3 次才出现
+ *  3. 答错先给 5 秒看答案，屏幕上没有键盘、没有「跳过」
+ *  4. 到点遮住，出现「遮住了，凭记忆打一遍」+「N 个字母」，答案不在屏上
+ *  5. 打错会再看 5 秒；连错 3 次才给「跳过这个词」（出口在，不会死锁）
+ *  6. 凭记忆打对 → 离开这一屏（这才是真正的放行条件）
  *
  * 全程只连本地 vite preview，所有 /api 请求拦截，一个字节都不写线上。
  */
@@ -75,37 +81,16 @@ try {
   const isSpell = () => page.evaluate(() =>
     !!document.querySelector('input.v4input[placeholder="在这里拼出来"]'))
 
-  /* ── 进答题 ── */
-  ok(await tapText('开始'), '点「开始」进入答题')
-  await wait(1200)
+  const bodyText = () => page.evaluate(() => document.body.innerText)
 
-  /* ── 往前翻到第一道拼写题 ── */
-  let found = false
-  for (let i = 0; i < 70 && !found; i++) {
-    await wait(300)
-    if (await isSpell()) { found = true; break }
-    const btns = await btnTexts()
-    // 预习卡的按钮是「记住了 →」，答对后是「下一个 →」——按包含判定，别写死整串
-    if (btns.some(t => t.includes('记住了'))) { await tapText('记住了'); continue }
-    if (btns.some(t => t.includes('先看意思'))) { await tapText('先看意思'); continue }
-    if (btns.some(t => t.includes('下一个'))) { await tapText('下一个'); continue }
-    // 选项题：选第一个再确定
-    const picked = await page.evaluate(() => {
-      const o = document.querySelector('.v4opt:not(.ok):not(.bad)')
-      if (!o) return false
-      o.click(); return true
-    })
-    if (picked) { await wait(200); await tapText('确定'); continue }
-    // 别的屏：能点的「继续」就点
-    if (!(await tapText('继续'))) break
-  }
-  ok(found, '走到了一道拼写题')
-  if (!found) throw new Error('没走到拼写题，后面的断言没法验')
+  /** 回忆关处于「看答案」阶段时，屏幕上能读到 .v4ans（绿色答案高亮） */
+  const readAnswer = () => page.evaluate(() => {
+    const b = document.querySelector('.v4ans')
+    return b ? b.textContent.trim() : ''
+  })
 
-  const hint = await page.evaluate(() => (document.querySelector('.v4hint')?.innerText || '').trim())
-  const m = hint.match(/(\d+)\s*个字母/)
-  const need = m ? Math.max(1, Number(m[1]) - 1) : 3
-  console.log(`     这题：${hint} → 至少要敲 ${need} 键`)
+  const hasRecallType = () => page.evaluate(() =>
+    !!document.querySelector('input.v4input[placeholder="凭记忆写出来"]'))
 
   const tapKey = async (ch) => {
     await page.evaluate(k => {
@@ -120,10 +105,49 @@ try {
     if (b.disabled) return 'disabled'
     b.click(); return 'clicked'
   })
+  const clearKeys = async () => {
+    await page.evaluate(() => {
+      const b = document.querySelector('.kb-key[aria-label="退格"]')
+      for (let i = 0; i < 30; i++) b?.click()
+    })
+    await wait(150)
+  }
   const inputLen = () => page.evaluate(() => {
     const el = document.querySelector('input.v4input[placeholder="在这里拼出来"]')
     return el ? el.value.length : -1
   })
+
+  /** 往前翻到下一道拼写题（跳过预习卡、选项题、结算页的「下一个」） */
+  const walkToSpell = async () => {
+    for (let i = 0; i < 70; i++) {
+      await wait(280)
+      if (await isSpell()) return true
+      if (await hasRecallType()) return false
+      const btns = await btnTexts()
+      if (btns.some(t => t.includes('记住了'))) { await tapText('记住了'); continue }
+      if (btns.some(t => t.includes('先看意思'))) { await tapText('先看意思'); continue }
+      if (btns.some(t => t.includes('下一个'))) { await tapText('下一个'); continue }
+      const picked = await page.evaluate(() => {
+        const o = document.querySelector('.v4opt:not(.ok):not(.bad)')
+        if (!o) return false
+        o.click(); return true
+      })
+      if (picked) { await wait(200); await tapText('确定'); continue }
+      if (!(await tapText('继续'))) break
+    }
+    return false
+  }
+
+  /* ── 进答题 ── */
+  ok(await tapText('开始'), '点「开始」进入答题')
+  await wait(1200)
+
+  ok(await walkToSpell(), '走到了一道拼写题')
+
+  const hint = await page.evaluate(() => (document.querySelector('.v4hint')?.innerText || '').trim())
+  const m = hint.match(/(\d+)\s*个字母/)
+  const need = m ? Math.max(1, Number(m[1]) - 1) : 3
+  console.log(`     这题：${hint} → 至少要敲 ${need} 键`)
 
   /* ── 1. 敲 2 键，✓ 必须灰 ── */
   console.log('== 1. 只敲 2 个字母 ==')
@@ -134,65 +158,82 @@ try {
   ok(goState === 'disabled', `✓ 是灰的（按钮状态：${goState}）`)
   await wait(500)
   ok(await isSpell(), '按了没反应，还停在这一屏')
-
-  const tip = await page.evaluate(() => document.body.innerText)
-  ok(/还差 \d+ 个字母/.test(tip), '屏上写清了还差几个字母')
+  ok(/还差 \d+ 个字母/.test(await bodyText()), '屏上写清了还差几个字母')
 
   /* ── 2. 敲够就放行，放行后正常判错 ── */
   console.log('== 2. 敲够长度 ==')
-  for (let i = 2; i < need; i++) await tapKey('z')
+  await clearKeys()
+  for (let i = 0; i < need; i++) await tapKey('z')
   const lenN = await inputLen()
   ok(lenN >= need, `敲到 ${lenN} 个字母（门槛 ${need}）`)
   const goState2 = await pressGo()
   ok(goState2 === 'clicked', `✓ 可以按了（按钮状态：${goState2}）`)
   await wait(700)
-  const afterSubmit = await page.evaluate(() => document.body.innerText)
-  ok(/正确拼写是/.test(afterSubmit), '放行后正常判错，屏幕上给出正确写法')
 
-  /* ── 3. 抄写屏：没抄够点「抄完了」不放行 ── */
-  console.log('== 3. 抄写屏 ==')
-  ok(/跳过这个词/.test(await page.evaluate(() => document.body.innerText)) === false,
-    '「跳过这个词」不在第一屏（抄错满 3 次才出现）')
+  /* ── 3. 答错先看 5 秒答案 ── */
+  console.log('== 3. 答错：先看 5 秒答案 ==')
+  const t3 = await bodyText()
+  ok(/正确答案/.test(t3), '屏幕上给出正确答案')
+  ok(/看 \d+ 秒/.test(t3), '写着「看 N 秒，到点会遮住」')
+  ok(!(await hasRecallType()), '看答案时没有输入框（键盘收起来了，抄不了）')
+  ok(!/跳过这个词/.test(t3), '看答案时没有「跳过这个词」')
+  const answer = await readAnswer()
+  ok(!!answer, `从屏上读到答案：${answer}`)
 
-  await tapText('抄完了')
-  await wait(400)
-  const t3 = await page.evaluate(() => document.body.innerText)
-  ok(/先把字母抄够/.test(t3), '没抄够时点「抄完了」只给提示，不放行')
-  ok(await page.evaluate(() => !!document.querySelector('input.v4input[placeholder="照着抄一遍"]')),
-    '还停在抄写屏，没有被放过去')
+  /* ── 4. 到点遮住 ── */
+  console.log('== 4. 到点遮住 ==')
+  await wait(5800)
+  ok(await hasRecallType(), '5 秒后出现「凭记忆写出来」的输入框')
+  const t4 = await bodyText()
+  ok(/遮住了，凭记忆打一遍/.test(t4), '屏幕上明说「遮住了，凭记忆打一遍」')
+  ok(/个字母/.test(t4), '给出了字母数（不给答案）')
+  ok((await readAnswer()) === '', '答案已经从屏上撤掉，没有可抄的东西')
 
-  /* ── 3b. 抄错 3 次，出口才出现（证明不会死锁） ── */
-  console.log('== 3b. 连抄错 3 次 ==')
-  for (let i = 0; i < need; i++) await tapKey('z')
+  /* ── 5. 连错 3 次才给出口 ── */
+  console.log('== 5. 连错 3 次 ==')
   for (let i = 1; i <= 3; i++) {
-    await tapText('抄完了')
-    await wait(260)
-    const has = /跳过这个词/.test(await page.evaluate(() => document.body.innerText))
-    if (i < 3) ok(!has, `第 ${i} 次抄错：还没有「跳过这个词」`)
-    else ok(has, `第 ${i} 次抄错：出现「跳过这个词」（出口在，不会死锁）`)
+    await clearKeys()
+    for (let k = 0; k < need; k++) await tapKey('z')
+    await pressGo()
+    await wait(400)
+    const has = /跳过这个词/.test(await bodyText())
+    if (i < 3) {
+      ok(!has, `第 ${i} 次打错：还没有「跳过这个词」`)
+      const back = await bodyText()
+      ok(/看 \d+ 秒/.test(back) || /正确答案/.test(back), `第 ${i} 次打错：又给 5 秒重新看一遍`)
+      await wait(5600)
+    } else {
+      ok(has, `第 ${i} 次打错：出现「跳过这个词」（出口在，不会死锁）`)
+    }
   }
-  // 清空重来，腾出位置给第 4 步
-  await page.evaluate(() => {
-    const b = document.querySelector('.kb-key[aria-label="退格"]')
-    for (let i = 0; i < 20; i++) b?.click()
-  })
-  await wait(300)
-
-  /* ── 4. 抄对 → 下一题 ── */
-  console.log('== 4. 抄对往后走 ==')
-  const word = await page.evaluate(() => {
-    const b = document.querySelector('.v4ans')
-    return b ? b.textContent.trim() : ''
-  })
-  ok(!!word, `从屏上读到正确写法：${word}`)
-  for (const ch of word.toLowerCase()) {
-    if (/[a-z]/.test(ch)) await tapKey(ch)
-  }
-  await tapText('抄完了')
+  ok(await tapText('跳过'), '点「跳过」能离开这一屏')
   await wait(900)
-  const moved = await page.evaluate(() =>
-    !document.querySelector('input.v4input[placeholder="照着抄一遍"]'))
-  ok(moved, '抄对之后离开了这一屏')
+
+  /* ── 6. 再来一道：遮住后打对，才算放行 ── */
+  console.log('== 6. 凭记忆打对才放行 ==')
+  const got = await walkToSpell()
+  if (!got) {
+    console.log('     （今天没有第二道拼写题了，这一段跳过）')
+  } else {
+    const hint2 = await page.evaluate(() => (document.querySelector('.v4hint')?.innerText || '').trim())
+    const n2 = Number((hint2.match(/(\d+)\s*个字母/) || [])[1] || 5)
+    await clearKeys()
+    for (let i = 0; i < Math.max(1, n2 - 1); i++) await tapKey('z')
+    await pressGo()
+    await wait(600)
+    const ans2 = await readAnswer()
+    ok(!!ans2, `读到第二道题的答案：${ans2}`)
+    await wait(5800)
+    ok(await hasRecallType(), '遮住了，等凭记忆打')
+    for (const ch of ans2.toLowerCase()) {
+      if (/[a-z]/.test(ch)) await tapKey(ch)
+      else if (ch === ' ') await tapKey(' ')
+    }
+    await pressGo()
+    await wait(1000)
+    const stillThere = await hasRecallType()
+    ok(!stillThere, `打对之后离开了回忆关（${ans2}）`)
+  }
 } catch (e) {
   console.log('  [脚本中断]', String(e).slice(0, 300))
   fails.push('脚本中断：' + String(e).slice(0, 120))

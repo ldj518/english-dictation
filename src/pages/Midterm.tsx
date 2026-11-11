@@ -41,7 +41,8 @@ import { ESSAY, EXAM_DAYS, RULE_LABEL, spellTip } from '../data/midterm'
 import { judgeWord, judgePast, judgeBlank } from '../lib/examJudge'
 import { buildSteps, stepCount, retryStepsOf, type Step } from '../lib/examPlan'
 import { addWrongOnce, markSecond, type Wrong } from '../lib/examGate'
-import { RECALL_SHOW_MS, RECALL_TRIES, enoughKeys, stillNeed, lettersOf, needKeys } from '../lib/keyGate'
+import { RECALL_SHOW_MS, enoughKeys, stillNeed, lettersOf, needKeys } from '../lib/keyGate'
+import { RecallGate } from '../components/RecallGate'
 
 type Phase = 'list' | 'run' | 'paper' | 'wrap'
 
@@ -129,96 +130,6 @@ function loadSave(): Save {
 }
 function putSave(s: Save) {
   try { localStorage.setItem(RK, JSON.stringify(s)) } catch { /* 无痕模式忽略 */ }
-}
-
-/**
- * 答错之后的出口：先看 5 秒答案，然后遮住，凭记忆打一遍。
- *
- * 取代原来那个「抄 3 遍 + 倒计时 12–30 秒」。
- *
- * 为什么要换：11-09 的结论是「抄 3 遍」在屏幕上是假动作。
- * 一是他根本不动笔（纸笔段 11-08 一张照片都没传），
- * 二是抄的时候眼睛盯着屏幕上的答案描，描完只记得词长什么样——
- * 11-06、11-07 两天加起来 45 分钟里有 23 分钟在抄，正确率从 45% 掉到 33%。
- *
- * 现在改成闭卷：看 5 秒 → 遮住 → 自己打。打得出来才算过。
- * 这个不需要纸、不需要家长在旁边，而且骗不了——打不出来就是没记住。
- *
- * 看答案的时长是固定的 5 秒，不是按词长算的：
- * 词长决定的是「要打几个键」，不是「要看多久」。
- *
- * 为什么不是死路：错满 3 次给一个「先跳过」的按钮。
- * 这不是放水——跳过的词照样记进错题清单，明天回炉。
- */
-function RecallGate({ answer, len, check, onDone }: {
-  answer: string
-  /** 目标答案的字母数，屏幕上显示「X 个字母」用 */
-  len: number
-  /** 判分回调——和答题时用的是同一套 judge，允许只打后半截、双答案都对 */
-  check: (s: string) => boolean
-  onDone: () => void
-}) {
-  const SHOW_S = Math.round(RECALL_SHOW_MS / 1000)
-  const [stage, setStage] = useState<'show' | 'type'>('show')
-  const [left, setLeft] = useState(SHOW_S)
-  const [val, setVal] = useState('')
-  const [tries, setTries] = useState(0)
-
-  useEffect(() => {
-    if (stage !== 'show') return
-    if (left <= 0) { setStage('type'); return }
-    const id = setTimeout(() => setLeft(v => v - 1), 1000)
-    return () => clearTimeout(id)
-  }, [stage, left])
-
-  const trySubmit = () => {
-    if (check(val)) { onDone(); return }
-    const n = tries + 1
-    setTries(n)
-    setVal('')
-    if (n >= RECALL_TRIES) return
-    setLeft(SHOW_S)
-    setStage('show')
-  }
-
-  if (stage === 'show') {
-    return (
-      <>
-        <div className="v4note bad" style={{ marginTop: 10 }}>
-          正确答案 <b className="v4ans">{answer}</b>
-        </div>
-        <div className="sub small" style={{ marginTop: 8, lineHeight: 1.7 }}>
-          看 {left} 秒。到点会遮住，然后你得凭记忆把它打出来——打得出来才算过。
-        </div>
-      </>
-    )
-  }
-
-  return (
-    <>
-      <div className="v4note bad" style={{ marginTop: 10 }}>
-        {tries > 0 ? '又不对 · ' : ''}遮住了，凭记忆打一遍
-        {/* 这里不用 .v4ans：那是「答案」的红底高亮，这里是字母数，不是答案 */}
-        <b style={{ marginLeft: 6 }}>{len} 个字母</b>
-      </div>
-      <input className="v4input" value={val} readOnly inputMode="none"
-        onChange={e => setVal(e.target.value)} placeholder="凭记忆写出来" />
-      <LetterKeyboard
-        onKey={ch => setVal(v => v + ch)}
-        onBackspace={() => setVal(v => v.slice(0, -1))}
-        onSubmit={() => { if (val.trim()) trySubmit() }}
-      />
-      {tries >= RECALL_TRIES ? (
-        <button className="btn" style={{ marginTop: 12 }} onClick={onDone}>
-          先跳过，明天再考它 ›
-        </button>
-      ) : (
-        <div className="sub small" style={{ marginTop: 10, lineHeight: 1.7, textAlign: 'center' }}>
-          写错会再给你看 {SHOW_S} 秒，一共 {RECALL_TRIES} 次机会
-        </div>
-      )}
-    </>
-  )
 }
 
 /**

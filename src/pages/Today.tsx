@@ -257,13 +257,30 @@ export default function Today() {
     // 别在这里自己拼一遍——两个入口各算一次必然对不上
     const gap = gapDaysOf(pg, day)
 
+    /*
+     * 考前锁定考试范围（2026-11-15 → 11-22）：期中只考 U1–U4。
+     *
+     * 为什么不锁会出事：到期池按风险排，U5 的词刚教、S=1、天天到期，
+     * 风险分天然最高，把 U1–U4 的老词整段挤出去。
+     * 11-11～11-14 他碰过的 17 个拼写词里有 10 个是 U5（comfortable / hotel /
+     * Russian / square / rainbow …），而考试范围内 222 个词有 167 个还写不出来。
+     * 等于考前一周每天在练不考的东西。
+     *
+     * 写死日期而不是加开关：过点自动恢复，不留需要记得关的手柄。
+     */
+    const EXAM_UNITS = new Set(['unit01', 'unit02', 'unit03', 'unit04'])
+    const examLock = day >= '2026-11-15' && day <= '2026-11-22'
+    const dueRaw = dueWordList(pg, day, cnOf)
+    const dueBase = examLock ? dueRaw.filter(x => EXAM_UNITS.has(unitOf(x.word))) : dueRaw
+
     // 单题耗时取近 7 天实测（有效时间 ÷ 作答数）。以前写死 20 秒，
     // 「按手速倒推题量」等于没做——快手慢手排出来一模一样。
     const perItem = perItemSecOf(pg, day)
 
     // 还有没有没学过的词（决定今天能不能上新词）
+    // 考前不教新词：U5 不考，教了就是白占教学段那几分钟
     const fresh = WORDS.filter(w => !state[w.word])
-    const hasNew = fresh.length > 0
+    const hasNew = !examLock && fresh.length > 0
 
     // ── 学校单元：课本进度从答题记录推，不用家长每天报 ──
     const sch = schoolUnitOf(pg)
@@ -289,7 +306,14 @@ export default function Today() {
     const p = buildPlan({
       dayKey: day,
       gapDays: gap,
-      dueN: h.due,
+      /*
+       * 考前给一个「够大但不吓人」的到期数。
+       *
+       * 直接传 dueBase.length（锁范围后 150+）会把档位顶成清账档，
+       * 每天只清 16 个——4 天 64 个，盖不住 167 个写不出来的词。
+       * 传 40 是让他走正常档：一天 40 个词、约 30 分钟，四天正好一轮。
+       */
+      dueN: examLock ? Math.min(dueBase.length, 40) : h.due,
       weakN: h.weak,
       nailN: h.nails,
       forgetRate: h.forgetRate,
@@ -313,8 +337,7 @@ export default function Today() {
     setPlan(p)
     setSchoolUnit(schoolUnit)
 
-    // 到期词（按风险排）→ 再按单元轮转重排：今天轮到哪个单元就一路清那个单元
-    const dueBase = dueWordList(pg, day, cnOf)
+    // 到期词（按风险排，已按考试范围过滤）→ 再按单元轮转：今天轮到哪个单元就一路清
     setDueTotal(dueBase.length)
     const dueUnits = Array.from(new Set(dueBase.map(x => unitOf(x.word))))
     const rotated = rotateByUnit(dueBase, rotateUnitOf(dueUnits, day), unitOf)

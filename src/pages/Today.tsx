@@ -270,8 +270,18 @@ export default function Today() {
      */
     const EXAM_UNITS = new Set(['unit01', 'unit02', 'unit03', 'unit04'])
     const examLock = day >= '2026-11-15' && day <= '2026-11-22'
+
+    /*
+     * 考前最后一晚（11-17 → 11-18）：范围再收到 U3+U4。
+     *
+     * U1/U2 里 42 个已经练透，考前一晚再碰就是拿时间买安心。
+     * U3+U4 共 115 个词只有 5 个会写——这一晚只够碰这一头，
+     * 而且明天早上还会再扫一遍。过了 11-18 自动回到 U1–U4。
+     */
+    const lastNight = day >= '2026-11-17' && day <= '2026-11-18'
+    const LOCK_UNITS = lastNight ? new Set(['unit03', 'unit04']) : EXAM_UNITS
     const dueRaw = dueWordList(pg, day, cnOf)
-    const dueBase = examLock ? dueRaw.filter(x => EXAM_UNITS.has(unitOf(x.word))) : dueRaw
+    const dueBase = examLock ? dueRaw.filter(x => LOCK_UNITS.has(unitOf(x.word))) : dueRaw
 
     // 单题耗时取近 7 天实测（有效时间 ÷ 作答数）。以前写死 20 秒，
     // 「按手速倒推题量」等于没做——快手慢手排出来一模一样。
@@ -312,8 +322,9 @@ export default function Today() {
        * 直接传 dueBase.length（锁范围后 150+）会把档位顶成清账档，
        * 每天只清 16 个——4 天 64 个，盖不住 167 个写不出来的词。
        * 传 40 是让他走正常档：一天 40 个词、约 30 分钟，四天正好一轮。
+       * 最后一晚给 48：U3+U4 一共 115 个，一轮碰四成，剩下的明早再看。
        */
-      dueN: examLock ? Math.min(dueBase.length, 40) : h.due,
+      dueN: examLock ? Math.min(dueBase.length, lastNight ? 48 : 40) : h.due,
       weakN: h.weak,
       nailN: h.nails,
       forgetRate: h.forgetRate,

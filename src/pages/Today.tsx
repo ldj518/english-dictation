@@ -38,6 +38,7 @@ import { unlockAudio } from '../lib/player'
 import { todayStr, loadResume, saveResume, clearResume, type ResumeState } from '../lib/storage'
 import { nextGate, unitName } from '../lib/gate'
 import { schoolUnitOf } from '../lib/school'
+import { dayScopeOf, duePoolOf, dueTargetOf, hasNewOf } from '../lib/dayScope'
 import { needKeys, stillNeed, lettersOf } from '../lib/keyGate'
 import { RecallGate } from '../components/RecallGate'
 import { reportDay, newSessionId } from '../lib/api'
@@ -258,30 +259,13 @@ export default function Today() {
     const gap = gapDaysOf(pg, day)
 
     /*
-     * 考前锁定考试范围（2026-11-15 → 11-22）：期中只考 U1–U4。
+     * 范围与题量的判断统一在 lib/dayScope 里（首页主卡用的是同一份）。
      *
-     * 为什么不锁会出事：到期池按风险排，U5 的词刚教、S=1、天天到期，
-     * 风险分天然最高，把 U1–U4 的老词整段挤出去。
-     * 11-11～11-14 他碰过的 17 个拼写词里有 10 个是 U5（comfortable / hotel /
-     * Russian / square / rainbow …），而考试范围内 222 个词有 167 个还写不出来。
-     * 等于考前一周每天在练不考的东西。
-     *
-     * 写死日期而不是加开关：过点自动恢复，不留需要记得关的手柄。
+     * 2026-11-17 的坑：这一段原来只写在 Today.tsx，首页 TodayCard 自己又算一套，
+     * 结果首页说「必做 27、15 分钟、每天学 4 个新词」，点进去是 48 词、30 分钟、零新词。
      */
-    const EXAM_UNITS = new Set(['unit01', 'unit02', 'unit03', 'unit04'])
-    const examLock = day >= '2026-11-15' && day <= '2026-11-22'
-
-    /*
-     * 考前最后一晚（11-17 → 11-18）：范围再收到 U3+U4。
-     *
-     * U1/U2 里 42 个已经练透，考前一晚再碰就是拿时间买安心。
-     * U3+U4 共 115 个词只有 5 个会写——这一晚只够碰这一头，
-     * 而且明天早上还会再扫一遍。过了 11-18 自动回到 U1–U4。
-     */
-    const lastNight = day >= '2026-11-17' && day <= '2026-11-18'
-    const LOCK_UNITS = lastNight ? new Set(['unit03', 'unit04']) : EXAM_UNITS
-    const dueRaw = dueWordList(pg, day, cnOf)
-    const dueBase = examLock ? dueRaw.filter(x => LOCK_UNITS.has(unitOf(x.word))) : dueRaw
+    const sc = dayScopeOf(day)
+    const dueBase = duePoolOf(pg, day)
 
     // 单题耗时取近 7 天实测（有效时间 ÷ 作答数）。以前写死 20 秒，
     // 「按手速倒推题量」等于没做——快手慢手排出来一模一样。
@@ -290,7 +274,7 @@ export default function Today() {
     // 还有没有没学过的词（决定今天能不能上新词）
     // 考前不教新词：U5 不考，教了就是白占教学段那几分钟
     const fresh = WORDS.filter(w => !state[w.word])
-    const hasNew = !examLock && fresh.length > 0
+    const hasNew = hasNewOf(day, fresh.length)
 
     // ── 学校单元：课本进度从答题记录推，不用家长每天报 ──
     const sch = schoolUnitOf(pg)
@@ -324,7 +308,7 @@ export default function Today() {
        * 传 40 是让他走正常档：一天 40 个词、约 30 分钟，四天正好一轮。
        * 最后一晚给 48：U3+U4 一共 115 个，一轮碰四成，剩下的明早再看。
        */
-      dueN: examLock ? Math.min(dueBase.length, lastNight ? 48 : 40) : h.due,
+      dueN: dueTargetOf(day, dueBase.length, h.due),
       weakN: h.weak,
       nailN: h.nails,
       forgetRate: h.forgetRate,
@@ -341,7 +325,7 @@ export default function Today() {
        * 把必做做实（默写 + 拼写），等能盯住动笔再放回来。
        * 写死日期而不是加开关：到点自动恢复，不留一个需要记得关的手柄。
        */
-      paperOff: day < '2026-11-16',
+      paperOff: sc.paperOff,
       rampWeek: rampWeekOf(pg.rampFrom || day, day),
       cfg: pg.studyCfg,
     })

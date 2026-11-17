@@ -15,6 +15,7 @@ import { bjDiffDays, bjDow } from '../lib/bj'
 import { buildPlan, mustTotalOf, mergeCfg, perItemSecOf, rampWeekOf, gapDaysOf } from '../lib/plan'
 import { queueHealth } from '../lib/memory'
 import { schoolUnitOf } from '../lib/school'
+import { dayScopeOf, duePoolOf, dueTargetOf, hasNewOf } from '../lib/dayScope'
 
 export default function TodayCard() {
   const nav = useNavigate()
@@ -24,23 +25,31 @@ export default function TodayCard() {
   const info = useMemo(() => {
     const h = queueHealth(progress, day)
     const gap = gapDaysOf(progress, day)
-    const hasNew = WORDS.some(w => !progress.wordState?.[w.word])
+    /*
+     * 范围/题量走 lib/dayScope，和 /today 同一份——原来这里自己算一套，
+     * 首页写着「必做 27、15 分钟、每天学 4 个新词」，点进去是另一场。
+     */
+    const sc = dayScopeOf(day)
+    const pool = duePoolOf(progress, day)
+    const hasNew = hasNewOf(day, WORDS.filter(w => !progress.wordState?.[w.word]).length)
     const cfg = mergeCfg(progress.studyCfg)
     const week = rampWeekOf(progress.rampFrom || day, day)
     // 学校单元必须和 /today 用同一个来源，否则首页说 6 段、进去是 8 段
     const sch = schoolUnitOf(progress)
     const plan = buildPlan({
-      dayKey: day, gapDays: gap, dueN: h.due, weakN: h.weak, nailN: h.nails,
+      dayKey: day, gapDays: gap, dueN: dueTargetOf(day, pool.length, h.due),
+      weakN: h.weak, nailN: h.nails,
       // 手速取近 7 天实测：以前写死 20 秒，题量对快手慢手一个样
       forgetRate: h.forgetRate, perItemSec: perItemSecOf(progress, day), hasNew,
       schoolLeft: sch.left,
+      paperOff: sc.paperOff, paperN: sc.paperOff ? 0 : 3,
       rampWeek: week, cfg: progress.studyCfg,
     })
     const log = progress.dayLog?.[day]
-    return { h, gap, plan, cfg, log, mustAll: mustTotalOf(plan), week, sch }
+    return { h, gap, plan, cfg, log, mustAll: mustTotalOf(plan), week, sch, sc, poolTotal: pool.length }
   }, [progress, day])
 
-  const { h, gap, plan, cfg, log, mustAll, week } = info
+  const { h, gap, plan, cfg, log, mustAll, week, sc, poolTotal } = info
   const done = !!log?.done
   const started = !!log && (log.effSec > 0 || log.mustDone > 0)
   const usedMin = Math.round((log?.effSec || 0) / 60)
@@ -58,7 +67,9 @@ export default function TodayCard() {
             {done ? '✓ 今天已完成' : started ? '继续今天这一场' : '今天这一场'}
           </div>
           <div className="sub small" style={{ marginTop: 2 }}>
-            周{wd} · {plan.tierNote}
+            周{wd} · {sc.lock
+              ? (sc.lastNight ? '考前最后一晚 · 只练第 3、4 单元' : '考前 · 只练第 1–4 单元')
+              : plan.tierNote}
           </div>
         </div>
         <div className="v4homeTag">{plan.weekend ? '周末' : '工作日'} · 约 {plan.estMin}′</div>
@@ -81,14 +92,19 @@ export default function TodayCard() {
 
       {/* 队列一句话：到期多少、还剩多少没掌握、钉子词多少 */}
       <div className="v4homeMeta">
-        <span>到期 <b>{h.due}</b></span>
+        <span>到期 <b>{sc.lock ? poolTotal : h.due}</b></span>
         <span>未掌握 <b>{h.weak}</b></span>
         <span>钉子 <b>{h.nails}</b></span>
         <span>毕业 <b>{h.master}</b></span>
       </div>
 
-      {/* 只提示一条，别叠两张黄条。清账期优先——它解释了「为什么没有新词」 */}
-      {plan.tier === 'settle' && !done ? (
+      {/* 只提示一条，别叠两张黄条。考前窗口优先——它解释了「为什么没有新词」 */}
+      {sc.lock && !done ? (
+        <div className="v4homeWarn">
+          考前窗口：只出{sc.lastNight ? '第 3、4 单元' : '第 1–4 单元'}的词，不教新词。
+          今天 <b>{plan.dueN}</b> 个词，做完这一场就是今天该做的。
+        </div>
+      ) : plan.tier === 'settle' && !done ? (
         <div className="v4homeWarn">
           有 <b>{h.due}</b> 个词到期，正在清账期（新词暂停）。今天清 <b>{plan.dueN}</b> 个
           {plan.dueN >= h.due ? '，一次清完。' : `，剩下 ${h.due - plan.dueN} 个明天接着清。`}

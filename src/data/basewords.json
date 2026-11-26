@@ -1,0 +1,938 @@
+[
+ {
+  "word": "go",
+  "cn": "去"
+ },
+ {
+  "word": "big",
+  "cn": "大的"
+ },
+ {
+  "word": "school",
+  "cn": "学校"
+ },
+ {
+  "word": "apple",
+  "cn": "苹果"
+ },
+ {
+  "word": "family",
+  "cn": "家庭"
+ },
+ {
+  "word": "here",
+  "cn": "这里"
+ },
+ {
+  "word": "head",
+  "cn": "头"
+ },
+ {
+  "word": "cat",
+  "cn": "猫"
+ },
+ {
+  "word": "shirt",
+  "cn": "衬衫"
+ },
+ {
+  "word": "red",
+  "cn": "红色"
+ },
+ {
+  "word": "morning",
+  "cn": "早上"
+ },
+ {
+  "word": "one",
+  "cn": "一"
+ },
+ {
+  "word": "come",
+  "cn": "来"
+ },
+ {
+  "word": "small",
+  "cn": "小的"
+ },
+ {
+  "word": "classroom",
+  "cn": "教室"
+ },
+ {
+  "word": "banana",
+  "cn": "香蕉"
+ },
+ {
+  "word": "father",
+  "cn": "父亲"
+ },
+ {
+  "word": "there",
+  "cn": "那里"
+ },
+ {
+  "word": "hair",
+  "cn": "头发"
+ },
+ {
+  "word": "dog",
+  "cn": "狗"
+ },
+ {
+  "word": "skirt",
+  "cn": "裙子"
+ },
+ {
+  "word": "blue",
+  "cn": "蓝色"
+ },
+ {
+  "word": "afternoon",
+  "cn": "下午"
+ },
+ {
+  "word": "two",
+  "cn": "二"
+ },
+ {
+  "word": "run",
+  "cn": "跑"
+ },
+ {
+  "word": "long",
+  "cn": "长的"
+ },
+ {
+  "word": "desk",
+  "cn": "书桌"
+ },
+ {
+  "word": "orange",
+  "cn": "橙子"
+ },
+ {
+  "word": "mother",
+  "cn": "母亲"
+ },
+ {
+  "word": "always",
+  "cn": "总是"
+ },
+ {
+  "word": "eye",
+  "cn": "眼睛"
+ },
+ {
+  "word": "bird",
+  "cn": "鸟"
+ },
+ {
+  "word": "dress",
+  "cn": "连衣裙"
+ },
+ {
+  "word": "green",
+  "cn": "绿色"
+ },
+ {
+  "word": "evening",
+  "cn": "傍晚"
+ },
+ {
+  "word": "three",
+  "cn": "三"
+ },
+ {
+  "word": "jump",
+  "cn": "跳"
+ },
+ {
+  "word": "short",
+  "cn": "短的；矮的"
+ },
+ {
+  "word": "chair",
+  "cn": "椅子"
+ },
+ {
+  "word": "pear",
+  "cn": "梨"
+ },
+ {
+  "word": "brother",
+  "cn": "兄弟"
+ },
+ {
+  "word": "never",
+  "cn": "从不"
+ },
+ {
+  "word": "ear",
+  "cn": "耳朵"
+ },
+ {
+  "word": "fish",
+  "cn": "鱼"
+ },
+ {
+  "word": "coat",
+  "cn": "外套"
+ },
+ {
+  "word": "yellow",
+  "cn": "黄色"
+ },
+ {
+  "word": "night",
+  "cn": "夜里"
+ },
+ {
+  "word": "four",
+  "cn": "四"
+ },
+ {
+  "word": "swim",
+  "cn": "游泳"
+ },
+ {
+  "word": "tall",
+  "cn": "高的"
+ },
+ {
+  "word": "book",
+  "cn": "书"
+ },
+ {
+  "word": "grape",
+  "cn": "葡萄"
+ },
+ {
+  "word": "sister",
+  "cn": "姐妹"
+ },
+ {
+  "word": "often",
+  "cn": "经常"
+ },
+ {
+  "word": "nose",
+  "cn": "鼻子"
+ },
+ {
+  "word": "duck",
+  "cn": "鸭子"
+ },
+ {
+  "word": "sweater",
+  "cn": "毛衣"
+ },
+ {
+  "word": "black",
+  "cn": "黑色"
+ },
+ {
+  "word": "today",
+  "cn": "今天"
+ },
+ {
+  "word": "five",
+  "cn": "五"
+ },
+ {
+  "word": "fly",
+  "cn": "飞"
+ },
+ {
+  "word": "new",
+  "cn": "新的"
+ },
+ {
+  "word": "pen",
+  "cn": "钢笔"
+ },
+ {
+  "word": "watermelon",
+  "cn": "西瓜"
+ },
+ {
+  "word": "grandpa",
+  "cn": "爷爷；外公"
+ },
+ {
+  "word": "sometimes",
+  "cn": "有时"
+ },
+ {
+  "word": "mouth",
+  "cn": "嘴"
+ },
+ {
+  "word": "chicken",
+  "cn": "鸡"
+ },
+ {
+  "word": "hat",
+  "cn": "帽子"
+ },
+ {
+  "word": "white",
+  "cn": "白色"
+ },
+ {
+  "word": "tomorrow",
+  "cn": "明天"
+ },
+ {
+  "word": "six",
+  "cn": "六"
+ },
+ {
+  "word": "sing",
+  "cn": "唱歌"
+ },
+ {
+  "word": "old",
+  "cn": "旧的；老的"
+ },
+ {
+  "word": "pencil",
+  "cn": "铅笔"
+ },
+ {
+  "word": "rice",
+  "cn": "米饭"
+ },
+ {
+  "word": "grandma",
+  "cn": "奶奶；外婆"
+ },
+ {
+  "word": "very",
+  "cn": "很"
+ },
+ {
+  "word": "face",
+  "cn": "脸"
+ },
+ {
+  "word": "pig",
+  "cn": "猪"
+ },
+ {
+  "word": "cap",
+  "cn": "鸭舌帽"
+ },
+ {
+  "word": "pink",
+  "cn": "粉色"
+ },
+ {
+  "word": "yesterday",
+  "cn": "昨天"
+ },
+ {
+  "word": "seven",
+  "cn": "七"
+ },
+ {
+  "word": "dance",
+  "cn": "跳舞"
+ },
+ {
+  "word": "young",
+  "cn": "年轻的"
+ },
+ {
+  "word": "ruler",
+  "cn": "尺子"
+ },
+ {
+  "word": "bread",
+  "cn": "面包"
+ },
+ {
+  "word": "uncle",
+  "cn": "叔叔；舅舅"
+ },
+ {
+  "word": "too",
+  "cn": "也；太"
+ },
+ {
+  "word": "hand",
+  "cn": "手"
+ },
+ {
+  "word": "cow",
+  "cn": "奶牛"
+ },
+ {
+  "word": "shoes",
+  "cn": "鞋"
+ },
+ {
+  "word": "purple",
+  "cn": "紫色"
+ },
+ {
+  "word": "week",
+  "cn": "星期；周"
+ },
+ {
+  "word": "eight",
+  "cn": "八"
+ },
+ {
+  "word": "read",
+  "cn": "读"
+ },
+ {
+  "word": "happy",
+  "cn": "高兴的"
+ },
+ {
+  "word": "eraser",
+  "cn": "橡皮"
+ },
+ {
+  "word": "cake",
+  "cn": "蛋糕"
+ },
+ {
+  "word": "aunt",
+  "cn": "姑姑；姨"
+ },
+ {
+  "word": "also",
+  "cn": "也"
+ },
+ {
+  "word": "arm",
+  "cn": "胳膊"
+ },
+ {
+  "word": "sheep",
+  "cn": "绵羊"
+ },
+ {
+  "word": "socks",
+  "cn": "袜子"
+ },
+ {
+  "word": "brown",
+  "cn": "棕色"
+ },
+ {
+  "word": "month",
+  "cn": "月"
+ },
+ {
+  "word": "nine",
+  "cn": "九"
+ },
+ {
+  "word": "write",
+  "cn": "写"
+ },
+ {
+  "word": "sad",
+  "cn": "伤心的"
+ },
+ {
+  "word": "bag",
+  "cn": "书包"
+ },
+ {
+  "word": "milk",
+  "cn": "牛奶"
+ },
+ {
+  "word": "cousin",
+  "cn": "表兄弟姐妹"
+ },
+ {
+  "word": "again",
+  "cn": "再一次"
+ },
+ {
+  "word": "leg",
+  "cn": "腿"
+ },
+ {
+  "word": "horse",
+  "cn": "马"
+ },
+ {
+  "word": "glasses",
+  "cn": "眼镜"
+ },
+ {
+  "word": "year",
+  "cn": "年"
+ },
+ {
+  "word": "ten",
+  "cn": "十"
+ },
+ {
+  "word": "draw",
+  "cn": "画画"
+ },
+ {
+  "word": "hot",
+  "cn": "热的"
+ },
+ {
+  "word": "box",
+  "cn": "盒子"
+ },
+ {
+  "word": "egg",
+  "cn": "鸡蛋"
+ },
+ {
+  "word": "baby",
+  "cn": "婴儿"
+ },
+ {
+  "word": "please",
+  "cn": "请"
+ },
+ {
+  "word": "foot",
+  "cn": "脚"
+ },
+ {
+  "word": "rabbit",
+  "cn": "兔子"
+ },
+ {
+  "word": "hour",
+  "cn": "小时"
+ },
+ {
+  "word": "eleven",
+  "cn": "十一"
+ },
+ {
+  "word": "play",
+  "cn": "玩"
+ },
+ {
+  "word": "cold",
+  "cn": "冷的"
+ },
+ {
+  "word": "door",
+  "cn": "门"
+ },
+ {
+  "word": "meat",
+  "cn": "肉"
+ },
+ {
+  "word": "boy",
+  "cn": "男孩"
+ },
+ {
+  "word": "thanks",
+  "cn": "谢谢"
+ },
+ {
+  "word": "panda",
+  "cn": "熊猫"
+ },
+ {
+  "word": "minute",
+  "cn": "分钟"
+ },
+ {
+  "word": "twelve",
+  "cn": "十二"
+ },
+ {
+  "word": "eat",
+  "cn": "吃"
+ },
+ {
+  "word": "warm",
+  "cn": "暖和的"
+ },
+ {
+  "word": "window",
+  "cn": "窗户"
+ },
+ {
+  "word": "noodle",
+  "cn": "面条"
+ },
+ {
+  "word": "girl",
+  "cn": "女孩"
+ },
+ {
+  "word": "sorry",
+  "cn": "对不起"
+ },
+ {
+  "word": "monkey",
+  "cn": "猴子"
+ },
+ {
+  "word": "thirteen",
+  "cn": "十三"
+ },
+ {
+  "word": "drink",
+  "cn": "喝"
+ },
+ {
+  "word": "cool",
+  "cn": "凉爽的"
+ },
+ {
+  "word": "wall",
+  "cn": "墙"
+ },
+ {
+  "word": "soup",
+  "cn": "汤"
+ },
+ {
+  "word": "man",
+  "cn": "男人"
+ },
+ {
+  "word": "hello",
+  "cn": "你好"
+ },
+ {
+  "word": "tiger",
+  "cn": "老虎"
+ },
+ {
+  "word": "fifteen",
+  "cn": "十五"
+ },
+ {
+  "word": "sleep",
+  "cn": "睡觉"
+ },
+ {
+  "word": "fast",
+  "cn": "快的"
+ },
+ {
+  "word": "floor",
+  "cn": "地板"
+ },
+ {
+  "word": "water",
+  "cn": "水"
+ },
+ {
+  "word": "woman",
+  "cn": "女人"
+ },
+ {
+  "word": "goodbye",
+  "cn": "再见"
+ },
+ {
+  "word": "lion",
+  "cn": "狮子"
+ },
+ {
+  "word": "twenty",
+  "cn": "二十"
+ },
+ {
+  "word": "walk",
+  "cn": "走"
+ },
+ {
+  "word": "slow",
+  "cn": "慢的"
+ },
+ {
+  "word": "blackboard",
+  "cn": "黑板"
+ },
+ {
+  "word": "juice",
+  "cn": "果汁"
+ },
+ {
+  "word": "people",
+  "cn": "人们"
+ },
+ {
+  "word": "yes",
+  "cn": "是"
+ },
+ {
+  "word": "elephant",
+  "cn": "大象"
+ },
+ {
+  "word": "thirty",
+  "cn": "三十"
+ },
+ {
+  "word": "talk",
+  "cn": "谈话"
+ },
+ {
+  "word": "easy",
+  "cn": "容易的"
+ },
+ {
+  "word": "computer",
+  "cn": "电脑"
+ },
+ {
+  "word": "tea",
+  "cn": "茶"
+ },
+ {
+  "word": "friend",
+  "cn": "朋友"
+ },
+ {
+  "word": "no",
+  "cn": "不"
+ },
+ {
+  "word": "mouse",
+  "cn": "老鼠"
+ },
+ {
+  "word": "forty",
+  "cn": "四十"
+ },
+ {
+  "word": "speak",
+  "cn": "说"
+ },
+ {
+  "word": "hard",
+  "cn": "困难的；硬的"
+ },
+ {
+  "word": "phone",
+  "cn": "电话"
+ },
+ {
+  "word": "coffee",
+  "cn": "咖啡"
+ },
+ {
+  "word": "fifty",
+  "cn": "五十"
+ },
+ {
+  "word": "listen",
+  "cn": "听"
+ },
+ {
+  "word": "busy",
+  "cn": "忙的"
+ },
+ {
+  "word": "clock",
+  "cn": "钟"
+ },
+ {
+  "word": "hamburger",
+  "cn": "汉堡"
+ },
+ {
+  "word": "hundred",
+  "cn": "一百"
+ },
+ {
+  "word": "look",
+  "cn": "看"
+ },
+ {
+  "word": "free",
+  "cn": "空闲的；免费的"
+ },
+ {
+  "word": "watch",
+  "cn": "手表"
+ },
+ {
+  "word": "sandwich",
+  "cn": "三明治"
+ },
+ {
+  "word": "see",
+  "cn": "看见"
+ },
+ {
+  "word": "nice",
+  "cn": "好的"
+ },
+ {
+  "word": "key",
+  "cn": "钥匙"
+ },
+ {
+  "word": "hear",
+  "cn": "听见"
+ },
+ {
+  "word": "fine",
+  "cn": "好的"
+ },
+ {
+  "word": "cup",
+  "cn": "杯子"
+ },
+ {
+  "word": "help",
+  "cn": "帮助"
+ },
+ {
+  "word": "good",
+  "cn": "好的"
+ },
+ {
+  "word": "bowl",
+  "cn": "碗"
+ },
+ {
+  "word": "like",
+  "cn": "喜欢"
+ },
+ {
+  "word": "bad",
+  "cn": "坏的"
+ },
+ {
+  "word": "plate",
+  "cn": "盘子"
+ },
+ {
+  "word": "love",
+  "cn": "爱"
+ },
+ {
+  "word": "beautiful",
+  "cn": "漂亮的"
+ },
+ {
+  "word": "spoon",
+  "cn": "勺子"
+ },
+ {
+  "word": "want",
+  "cn": "想要"
+ },
+ {
+  "word": "clean",
+  "cn": "干净的"
+ },
+ {
+  "word": "fork",
+  "cn": "叉子"
+ },
+ {
+  "word": "need",
+  "cn": "需要"
+ },
+ {
+  "word": "dirty",
+  "cn": "脏的"
+ },
+ {
+  "word": "knife",
+  "cn": "刀"
+ },
+ {
+  "word": "know",
+  "cn": "知道"
+ },
+ {
+  "word": "quiet",
+  "cn": "安静的"
+ },
+ {
+  "word": "table",
+  "cn": "桌子"
+ },
+ {
+  "word": "think",
+  "cn": "想；认为"
+ },
+ {
+  "word": "bed",
+  "cn": "床"
+ },
+ {
+  "word": "buy",
+  "cn": "买"
+ },
+ {
+  "word": "room",
+  "cn": "房间"
+ },
+ {
+  "word": "sell",
+  "cn": "卖"
+ },
+ {
+  "word": "home",
+  "cn": "家"
+ },
+ {
+  "word": "give",
+  "cn": "给"
+ },
+ {
+  "word": "house",
+  "cn": "房子"
+ },
+ {
+  "word": "take",
+  "cn": "拿"
+ },
+ {
+  "word": "put",
+  "cn": "放"
+ },
+ {
+  "word": "open",
+  "cn": "打开"
+ },
+ {
+  "word": "close",
+  "cn": "关上"
+ },
+ {
+  "word": "sit",
+  "cn": "坐"
+ },
+ {
+  "word": "stand",
+  "cn": "站"
+ },
+ {
+  "word": "get",
+  "cn": "得到"
+ },
+ {
+  "word": "make",
+  "cn": "制作"
+ },
+ {
+  "word": "do",
+  "cn": "做"
+ },
+ {
+  "word": "have",
+  "cn": "有"
+ }
+]

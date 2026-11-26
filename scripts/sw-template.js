@@ -107,6 +107,20 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(cacheFirst(req, SHELL_CACHE))
     return
   }
+  /*
+   * 音频清单走 network-first，**不能**跟音频文件一起 cache-first。
+   *
+   * 清单是「索引」，不是内容：words/<hash>.mp3 文件名带内容哈希，缓存一年不会错；
+   * 但清单会因为没有音频而变（v12.1 给 234 个小学基础词补音频就是这么变的）。
+   * 清单 cache-first 的结果是：线上补了音频，孩子手机上那份清单还是旧的，
+   * 查不到 file → 仍然走 Web Speech → 微信里依旧没声音，
+   * 而且家长看到的是「你根本没修」。
+   * 2500ms 超时回退旧清单：断网时仍能靠已下载的音频做完这一场。
+   */
+  if (url.pathname === '/audio/manifest.json') {
+    event.respondWith(networkFirst(req, AUDIO_CACHE, null, 2500))
+    return
+  }
   if (url.pathname.startsWith('/audio/')) {
     event.respondWith(cacheFirst(req, AUDIO_CACHE))
     return

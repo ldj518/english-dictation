@@ -182,6 +182,11 @@ export interface BuildOpts {
   newWords: WordItem[]
   /** 钉子词优先插入变式重复 */
   nailWords?: WordItem[]
+  /**
+   * 基础词（小学高频，v12）。只出拼写题，不参与 due 池的取词与配比。
+   * 没有就不排这一段——空段会让必做数对不上。
+   */
+  baseWords?: WordItem[]
   /** 音频文件映射 */
   fileMap: Map<string, string>
   /** 家庭身份 id（种子用） */
@@ -447,6 +452,35 @@ export function buildQBank(opts: BuildOpts): QBank {
     }
 
     switch (s.k) {
+      /*
+       * 基础词（v12）：清一色拼写，不给选择题。
+       *
+       * 这一段的目的就是「把小学的词打进手」，出四选一等于原地踏步——
+       * 他认得 apple 但写不出，正是这 23 分的来源。所以只有一种题型：
+       * 中文 + 首字母 + 字母数 → 敲出来。
+       *
+       * 答错后 Today 会接闭卷回忆关（看 5 秒 → 遮住 → 凭记忆打），
+       * 和教材拼写题走同一条路，不另开分支。
+       */
+      case 'base': {
+        const list = (opts.baseWords || []).slice(0, Math.max(1, s.words))
+        for (const w of list) {
+          const { hint, len } = spellHint(w.word)
+          /*
+           * 3 个字母以内的词不给首字母（go / do / big / one）。
+           * 给了首字母，剩下要敲的只有 1–2 个键——「敲 1 个字母换一个答案」
+           * 那个洞（11-09 实测 19 个字母只用 3.9 秒）会在短词上原样重开。
+           * 不给，就只能整词打出来；hint 全是点，屏幕上照样看得到字母数。
+           */
+          const h = len <= 3 ? hint.replace(/^[A-Za-z]/, '·') : hint
+          push({
+            kind: 'spell', word: w.word, cn: cn(w.word), file: fileOf(w.word),
+            scored: true, must: true, hint: h, len,
+          })
+        }
+        break
+      }
+
       case 'warm': {
         /*
          * 预习：只做听音看词、不判分，并且**故意取 review 段要考的头几个词**——

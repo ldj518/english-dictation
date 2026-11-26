@@ -15,7 +15,7 @@ import { bjDiffDays, bjDow } from '../lib/bj'
 import { buildPlan, mustTotalOf, mergeCfg, perItemSecOf, rampWeekOf, gapDaysOf } from '../lib/plan'
 import { queueHealth } from '../lib/memory'
 import { schoolUnitOf } from '../lib/school'
-import { dayScopeOf, duePoolOf, dueTargetOf, hasNewOf } from '../lib/dayScope'
+import { dayScopeOf, duePoolOf, dueTargetOf, hasNewOf, minMinOf, freshPoolOf, basePickOf } from '../lib/dayScope'
 
 export default function TodayCard() {
   const nav = useNavigate()
@@ -31,7 +31,9 @@ export default function TodayCard() {
      */
     const sc = dayScopeOf(day)
     const pool = duePoolOf(progress, day)
-    const hasNew = hasNewOf(day, WORDS.filter(w => !progress.wordState?.[w.word]).length)
+    // 新词池与基础词都在 dayScope 里算，和 /today 同一份
+    const hasNew = hasNewOf(day, freshPoolOf(WORDS, progress.wordState).length)
+    const basePick = basePickOf(progress, day)
     const cfg = mergeCfg(progress.studyCfg)
     const week = rampWeekOf(progress.rampFrom || day, day)
     // 学校单元必须和 /today 用同一个来源，否则首页说 6 段、进去是 8 段
@@ -43,13 +45,25 @@ export default function TodayCard() {
       forgetRate: h.forgetRate, perItemSec: perItemSecOf(progress, day), hasNew,
       schoolLeft: sch.left,
       paperOff: sc.paperOff, paperN: sc.paperOff ? 0 : 3,
-      rampWeek: week, cfg: progress.studyCfg,
+      baseN: basePick.length,
+      // 时长走 dayScope（平时 13、考前 20、最后一晚 26）：dueN 只是上限，
+      // capByTime 才是真闸门，两处口径必须同一份
+      rampWeek: week, cfg: { ...progress.studyCfg, minMinWork: minMinOf(day, cfg.minMinWork) },
     })
     const log = progress.dayLog?.[day]
-    return { h, gap, plan, cfg, log, mustAll: mustTotalOf(plan), week, sch, sc, poolTotal: pool.length }
+    return {
+      h, gap, plan, cfg, log, mustAll: mustTotalOf(plan), week, sch, sc,
+      poolTotal: pool.length, baseN: basePick.length,
+    }
   }, [progress, day])
 
-  const { h, gap, plan, cfg, log, mustAll, week, sc, poolTotal } = info
+  const { h, gap, plan, cfg, log, mustAll, week, sc, poolTotal, baseN } = info
+  /*
+   * plan.dueN 是**题数**，不是词数（review 段按「一词两遍」折半）。
+   * 首页写「今天 30 个到期词」会家长一个数字、他做 15 个词——又是两边对不上。
+   * 这里按 reviewWordsOf 的同一条公式反算成词数。
+   */
+  const kvDueN = plan.dueN > 0 ? Math.max(6, Math.ceil(plan.dueN / 2)) : 0
   const done = !!log?.done
   const started = !!log && (log.effSec > 0 || log.mustDone > 0)
   const usedMin = Math.round((log?.effSec || 0) / 60)
@@ -67,9 +81,7 @@ export default function TodayCard() {
             {done ? '✓ 今天已完成' : started ? '继续今天这一场' : '今天这一场'}
           </div>
           <div className="sub small" style={{ marginTop: 2 }}>
-            周{wd} · {sc.lock
-              ? (sc.lastNight ? '考前最后一晚 · 只练第 3、4 单元' : '考前 · 只练第 1–4 单元')
-              : plan.tierNote}
+            周{wd} · 只练第 1–4 单元（学校教过的）
           </div>
         </div>
         <div className="v4homeTag">{plan.weekend ? '周末' : '工作日'} · 约 {plan.estMin}′</div>
@@ -92,19 +104,14 @@ export default function TodayCard() {
 
       {/* 队列一句话：到期多少、还剩多少没掌握、钉子词多少 */}
       <div className="v4homeMeta">
-        <span>到期 <b>{sc.lock ? poolTotal : h.due}</b></span>
+        <span>到期 <b>{poolTotal}</b></span>
         <span>未掌握 <b>{h.weak}</b></span>
         <span>钉子 <b>{h.nails}</b></span>
         <span>毕业 <b>{h.master}</b></span>
       </div>
 
       {/* 只提示一条，别叠两张黄条。考前窗口优先——它解释了「为什么没有新词」 */}
-      {sc.lock && !done ? (
-        <div className="v4homeWarn">
-          考前窗口：只出{sc.lastNight ? '第 3、4 单元' : '第 1–4 单元'}的词，不教新词。
-          今天 <b>{plan.dueN}</b> 个词，做完这一场就是今天该做的。
-        </div>
-      ) : plan.tier === 'settle' && !done ? (
+      {plan.tier === 'settle' && !done ? (
         <div className="v4homeWarn">
           有 <b>{h.due}</b> 个词到期，正在清账期（新词暂停）。今天清 <b>{plan.dueN}</b> 个
           {plan.dueN >= h.due ? '，一次清完。' : `，剩下 ${h.due - plan.dueN} 个明天接着清。`}
@@ -112,6 +119,11 @@ export default function TodayCard() {
       ) : gap >= 2 && !done ? (
         <div className="v4homeWarn">
           停了 {gap} 天。到期词不会消失，今天从最该做的开始，不用补课。
+        </div>
+      ) : !done ? (
+        <div className="v4homeWarn">
+          只出学校教过的第 1–4 单元。今天 <b>{kvDueN}</b> 个到期词
+          {baseN > 0 ? <> + <b>{baseN}</b> 个小学基础词</> : null}，做完这一场就是今天该做的。
         </div>
       ) : null}
 

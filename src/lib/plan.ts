@@ -27,6 +27,7 @@ export type SegKind =
   | 'recall'  // 新词提取（拼写，判分）
   | 'choice'  // 听音选义（判分，两步确认）
   | 'spell'   // 拼写（判分）
+  | 'base'    // 基础词（小学高频，只考写，不占教材词的配额）
   | 'drill'   // 变式重复（同词换题型，填充池）
   | 'paper'   // 纸笔（判分）
   | 'sent'    // 句子拼装（意群块，判分）
@@ -108,9 +109,16 @@ export const DEFAULT_CFG: StudyConfig = {
   maxMinWork: 30,
   maxMinWeekend: 50,
   newWordCap: 6,
-  // 清账期每天 16 词：教学段现在固定占 4 个学校词（约 3 分钟），
-  // 从清账额度里扣掉，预计时长才不会从 15 分钟涨到 18 分钟。
-  settlePerDay: 16,
+  /*
+   * 清账期每天清多少题（不是词）。
+   *
+   * 16 → 30（2026-11-21）。16 是「每词一天只碰一遍」时代的数，
+   * 折算下来 review 段 8 个词 16 题，一天只碰 8 个到期词——
+   * 而 U1–U4 有 164 个写不出来的词，一天 8 个要 20 天才过一遍，期末前跑不完两轮。
+   * 30 题在 reviewWordsOf 里折成 15 个词、每词 2 遍：认一遍、写一遍，
+   * 正是「每天 15 个词，每个词过两关」。
+   */
+  settlePerDay: 30,
   // 45 → 80（2026-10-31）。45 这个数是在「每词一天只碰一遍」的前提下定的：
   // 池子超过 45 说明清不动。但那个前提本身是错的——S 卡在 1 是因为答错后再答对
   // 不记账，不是因为词多。记账修好之后，80 以内正常档也清得动，
@@ -168,6 +176,15 @@ export interface PlanInput {
    * 结算页反复劝他补拍，他一次都没补。等能盯住动笔了再放回来。
    */
   paperOff?: boolean
+  /**
+   * 今天排几个基础词（小学高频词，只考写）。
+   *
+   * 2026-11-21 加的独立通道：教材词那 164 个写不出来的洞要靠日常复习补，
+   * 但小学的底子（apple / table / water）是另一个洞，混在主池里会被
+   * 「钉子词优先」挤到永远轮不到。所以单开一段、固定 5 个，
+   * 只考写，不参与主池的到期排序。
+   */
+  baseN?: number
   /** 近 7 天遗忘率 0–1 */
   forgetRate: number
   /** 近 7 天单题中位耗时（秒），没有历史用 20 */
@@ -202,6 +219,8 @@ export interface DayPlan {
   newN: number
   /** 其中属于学校单元的有几个（0 = 今天没排学校词） */
   schoolN: number
+  /** 今天排了几个基础词 */
+  baseN: number
   segs: PlanSeg[]
   /** 段预计总时长 */
   estMin: number
@@ -301,6 +320,8 @@ function tierNoteOf(tier: Tier, schoolN: number): string {
 const SEG_SEC: Record<SegKind, number> = {
   warm: 8, learn: 25, review: 20, recall: 22, choice: 9,
   spell: 24, drill: 14, paper: 40, sent: 45, mean: 30, test: 16, wrap: 30,
+  // 基础词只考写，和拼写同价：一个词真写出来约 24 秒
+  base: 24,
 }
 
 function seg(k: SegKind, label: string, words: number, q: number): PlanSeg {
@@ -339,8 +360,17 @@ export function buildPlan(inp: PlanInput): DayPlan {
   const tier = tierOf(inp.gapDays, inp.dueN, cfg, inp.dayKey)
   const paperN = inp.paperN || 0
 
-  // 目标交互次数：时间下限 ÷ 单题耗时。手快 → 题多，手慢 → 题少，时间一样。
-  const perItem = Math.min(60, Math.max(6, inp.perItemSec || 20))
+  /*
+   * 目标交互次数：时间下限 ÷ 单题耗时。手快 → 题多，手慢 → 题少，时间一样。
+   *
+   * 下限从 6 秒提到 18 秒（2026-11-21）。
+   * 6 秒这个下限是按「四选一乱点」的实测定的：11-19 那一场 42 题、4.2 分钟，
+   * 单题 6 秒。按 6 秒反推，22 分钟能排 220 题——数字很漂亮，实际是点过去的。
+   * 现在四选一答错必须写出来（见 Today 的重做分支），一个词从认到写至少 15–20 秒，
+   * 6 秒的手速已经不是「快」，是「没做」。18 秒是「真的写一遍」的下限，
+   * 低于它的实测值不采信——否则历史脏数据会一直把题量顶到做不完。
+   */
+  const perItem = Math.min(60, Math.max(18, inp.perItemSec || 20))
   const targetQ = Math.round((minMin * 60) / perItem)
 
   // 重启档不给新词：文案写的是「新词冻结」，代码也得真冻。
@@ -390,6 +420,19 @@ export function buildPlan(inp: PlanInput): DayPlan {
    */
   const previewN = tier === 'restart' ? 0 : Math.min(8, inp.dueN)
   if (previewN > 0) segs.push(seg('warm', `预习 ${previewN} 个词`, previewN, previewN))
+
+  /*
+   * 基础词段（v12）——紧跟在预习后面。
+   *
+   * 位置有讲究：这一段全是小学词（go / big / school / apple），他大概率会写，
+   * 开局先给 5 道「我会」的题，比一上来就是 15 个错的词更坐得住。
+   * 也绝不能排到后面：工作日一场 45 题，排在第 35 题等于没排
+   * （11-01 纸笔段排在周测后面、0 词 0 照片，就是同一个死法）。
+   *
+   * 基础词不进到期池，所以预习卡露不出来——泄题的口子在这里是关的。
+   */
+  const baseN = Math.max(0, Math.min(8, inp.baseN || 0))
+  if (baseN > 0) segs.push(seg('base', `基础词 ${baseN} 个`, baseN, baseN))
 
   // ── 教学段统一放热身之后：趁还没疲劳把新课过一遍，教完立刻提取 ──
   if (teachN > 0) {
@@ -522,6 +565,7 @@ export function buildPlan(inp: PlanInput): DayPlan {
     dueN: dueToday,
     newN: teachN,
     schoolN,
+    baseN,
     segs,
     estMin: Math.round(estMin),
     weekend,
@@ -708,7 +752,7 @@ export function mustTotalOf(plan: DayPlan): number {
  * drill（变式重复/钉子词）不计入——它是补时间的填充料，把它算进必做会让
  * 「必做 99 题」这种数字出现，孩子一看就崩，也和时间闸门重复约束。
  */
-export const MUST_SEGS = new Set<SegKind>(['review', 'recall', 'choice', 'spell', 'sent', 'paper', 'test'])
+export const MUST_SEGS = new Set<SegKind>(['review', 'recall', 'choice', 'spell', 'sent', 'paper', 'test', 'base'])
 
 /** 计划的人类可读摘要（首页一行 + 战报用） */
 export function planHeadline(plan: DayPlan): string {
@@ -722,7 +766,14 @@ export function settleDaysLeft(dueN: number, cfg: StudyConfig): number {
   return Math.max(1, Math.ceil(dueN / Math.max(1, cfg.settlePerDay)))
 }
 
-/** 手速的合理区间（秒/题）。太离谱的值（0 或 300）只可能是脏数据 */
+/**
+ * 手速的合理区间（秒/题）。太离谱的值（0 或 300）只可能是脏数据。
+ *
+ * 下限仍是 6：这里只负责清洗脏数据，**不做业务判断**。
+ * 「低于 18 秒的手速不能用来排题」这条规则放在 buildPlan 的 perItem 里，
+ * 因为它只影响排题量，不该改写 perItemSecOf 的返回值——
+ * 家长端要看到真实的 6 秒，那正是「他在乱点」的信号，不能替它美化成 18。
+ */
 function clampSec(v: number): number {
   return Math.min(60, Math.max(6, Math.round(v)))
 }

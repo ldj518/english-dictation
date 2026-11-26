@@ -1,16 +1,46 @@
 import type { Track, Word, AudioItem, ItemTuple } from '../types'
 import { audioUrl } from './assets'
 import wordsJson from '../data/words.json'
+import baseJson from '../data/basewords.json'
 import tasksJson from '../data/tasks.json'
 
 export const WORDS = wordsJson as unknown as Word[]
 
+/**
+ * 小学高频基础词（v12，2026-11-21）。
+ *
+ * 为什么单独一张表：期中 23 分之后，问题不在「教材词练得够不够」，
+ * 在「小学的词根本没打进手」——apple / table / water 这类词他认得，
+ * 但听写写不出，阅读里遇见也只是「眼熟」。教材 368 个词是七年级的进度，
+ * 补不上前面四年的窟窿。
+ *
+ * 这 234 个词不进主池（unit = extra，被 dayScope 的 TEACH_UNITS 挡在外面），
+ * 只走「基础词」那一段，每天 5 个、只考写。合格了就往前推，
+ * 写错了留在本段重来——和教材词共用 wordState，但互不占名额。
+ */
+const BASE_WORDS = (baseJson as unknown as { word: string; cn: string }[]).map(w => ({
+  word: w.word, pos: '', cn: w.cn, cnFull: w.cn,
+  firstTask: 'base', dayNo: 0, unit: 'extra',
+})) as Word[]
+
 /** 原始任务（items 为元组） */
 const RAW_TASKS = tasksJson as unknown as Track[]
 
-export const WORD_MAP: Record<string, Word> = Object.fromEntries(
-  WORDS.map(w => [w.word, w])
-)
+/**
+ * 词表总表：教材 368 词 + 基础词。
+ *
+ * 基础词排后，同名词以教材那条为准（教材那条带 unit，会被算进教学范围）。
+ * 打乱两者顺序会出现「同一个词既是 unit01 又是 extra」的双身份，
+ * 到期池的过滤会时好时坏。
+ */
+export const WORD_MAP: Record<string, Word> = (() => {
+  const m: Record<string, Word> = Object.fromEntries(WORDS.map(w => [w.word, w]))
+  for (const b of BASE_WORDS) if (!m[b.word]) m[b.word] = b
+  return m
+})()
+
+/** 基础词顺序表（每天按这个顺序往前推） */
+export const BASE_WORDS_ORDER: string[] = BASE_WORDS.map(w => w.word)
 
 /** 音频清单：trackId -> AudioItem[]（从 public/audio/manifest.json 加载，带逐词音频文件名） */
 let _audioIndex: Record<string, AudioItem[]> | null = null
@@ -21,11 +51,31 @@ export async function loadAudioIndex(): Promise<Record<string, AudioItem[]>> {
   if (_audioLoading) return _audioLoading
   _audioLoading = (async () => {
     try {
-      // 按天换 query 破缓存：旧 manifest 曾以 immutable 缓存在浏览器/边缘一年，
-      // 不换 URL 永远拿不到指向新音频文件的清单（v2.5 去报号版踩过）
-      const d = new Date()
-      const z = (x: number) => String(x).padStart(2, '0')
-      const v = `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}`
+      /*
+       * 用**构建产物的哈希**当清单版本，而不是日期。
+       *
+       * 清单（manifest.json）是「词 → 音频文件」的索引，会随补音频而变；
+       * 它被 SW 的 cache-first 和边缘缓存长期缓存着。日期版本（到天甚至到小时）
+       * 在同一次构建反复上线时都会撞上旧缓存——2026-11-21 补 234 个基础词音频时，
+       * 手机上那份清单还是旧的，查不到 file 就继续走系统朗读，微信里依旧没声音，
+       * 家长看到的是「你根本没修」。
+       *
+       * 脚本文件名本身带内容哈希（index-CKAjHh0Y.js），每次构建必变：
+       * 拿它当版本，一定能穿透一切缓存，而且不需要额外维护版本号。
+       */
+      const buildTag = (): string => {
+        try {
+          const s = Array.from(document.querySelectorAll('script[src]'))
+            .map(x => (x as HTMLScriptElement).src)
+            .find(u => /\/assets\/index-[A-Za-z0-9_-]+\.js/.test(u))
+          const m = s?.match(/index-([A-Za-z0-9_-]+)\.js/)
+          if (m) return m[1]
+        } catch { /* ignore */ }
+        const d = new Date()
+        const z = (x: number) => String(x).padStart(2, '0')
+        return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}${z(d.getHours())}`
+      }
+      const v = buildTag()
       const r = await fetch(audioUrl(`manifest.json?v=${v}`))
       const m = await r.json()
       const idx: Record<string, AudioItem[]> = {}

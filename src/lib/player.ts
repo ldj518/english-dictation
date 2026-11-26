@@ -25,6 +25,20 @@ export function resolveRate(slow: boolean, userRate: number): number {
 
 /** Web Speech API 兜底朗读（离线/网络差时用） */
 export function speakWord(word: string, rate = 1) {
+  /*
+   * 走这条路的词 = 没有真人音频。
+   *
+   * 微信 X5/XWeb 内核没有英文 TTS 语音包，speechSynthesis.speak() 会
+   * **静默失败**：不抛错、不触发 onerror、什么事件都不发，表现就是「没声音」。
+   * 2026-11-21 家长报的「第一步有声音、第二步起没声音、Chrome 里是机械音」
+   * 就是这条路：基础词段 234 个词当时一个音频文件都没有。
+   *
+   * 音频补齐之后不该再走到这里；一旦走了，至少让家长看见原因，
+   * 而不是以为 App 坏了（每场只提示一次，见 AudioFailToast）。
+   */
+  try {
+    window.dispatchEvent(new CustomEvent('eng-dict-audio-fail', { detail: 'tts-only' }))
+  } catch { /* ignore */ }
   try {
     const u = new SpeechSynthesisUtterance(word)
     u.lang = 'en-GB'
@@ -50,32 +64,50 @@ export function speechSupported() {
  * 1) AudioContext 造 1 个静音 sample 并 start（iOS 经典解锁手法）
  * 2) 播一个 44 字节的静音 wav data URI，解锁 <audio> 通道
  * 之后同页面后续的 play() 都在「激活态」里，微信/iOS 放行。
+ *
+ * ⚠️ 2026-11-21 修：**每次点按都要真的执行一次，不能只做一次**。
+ *
+ * 旧实现有个模块级 `_unlocked` 早退：第一次解锁成功后，后面所有调用直接 return。
+ * 后果是闯关第 1 关（见词听音）有声音、从第 2 关（听音选义）起全程没声音——
+ * 每关的「▶ 点我开始」都因为 `_unlocked === true` 什么都没干，
+ * 而微信对**新页面里新建的 Audio 元素**是按最近一次手势窗口放行的。
+ * 家长的原话：「第一步有声音，到第二步就没声音，后面的几步也没有」。
+ *
+ * 现在改成：每次调用都（在 250ms 节流内）真的播一次静音样本；
+ * AudioContext 复用同一个实例、每次在手势栈里 resume（反复 new 会耗尽 iOS 的
+ * AudioContext 上限，超过 4 个之后所有音频都哑）。
  */
-let _unlocked = false
+const SILENT_WAV = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA'
+
+/** 复用同一个 AudioContext：iOS 对同时存在的 ctx 数量有硬上限 */
+let _ctx: AudioContext | null = null
+/** 节流：同一次点击可能触发多个 unlock（按钮 + 冒泡），250ms 内只做一次 */
+let _lastUnlock = 0
 
 export function unlockAudio() {
-  if (_unlocked) return
-  _unlocked = true
+  const now = Date.now()
+  if (now - _lastUnlock < 250) return
+  _lastUnlock = now
   try {
-    // ① AudioContext 静音样本解锁
+    // ① AudioContext 静音样本解锁（每次手势里 resume，别关闭——关闭后要新建）
     const AC: typeof AudioContext | undefined =
       window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
     if (AC) {
-      const ctx = new AC()
+      if (!_ctx || _ctx.state === 'closed') _ctx = new AC()
+      const ctx = _ctx
       try {
+        void ctx.resume?.().catch?.(() => { /* ignore */ })
         const buf = ctx.createBuffer(1, 1, 22050)
         const src = ctx.createBufferSource()
         src.buffer = buf
         src.connect(ctx.destination)
         src.start(0)
-        void ctx.resume()?.catch?.(() => { /* ignore */ })
       } catch { /* ignore */ }
-      setTimeout(() => { void ctx.close()?.catch?.(() => { /* ignore */ }) }, 800)
     }
   } catch { /* ignore */ }
   try {
-    // ② <audio> 元素解锁（44 字节静音 wav）
-    const a = new Audio('data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA')
+    // ② <audio> 元素解锁（44 字节静音 wav）——每次都播，刷新手势窗口
+    const a = new Audio(SILENT_WAV)
     a.preload = 'auto'
     void a.play().catch(() => { /* ignore */ })
   } catch { /* ignore */ }
@@ -158,9 +190,12 @@ export function playWord(item: AudioItem, rate = 1): Promise<void> {
     a.defaultPlaybackRate = rate
     live.add(a)
     let settled = false
+    /** 静音检测：微信里 play() 被拦时既不 resolve 也不 reject，只能靠「有没有真的走」判断 */
+    let hangTimer: ReturnType<typeof setTimeout> | undefined
     const done = () => {
       if (settled) return
       settled = true
+      if (hangTimer) clearTimeout(hangTimer)
       live.delete(a)
       a.onended = null
       a.onerror = null
@@ -169,6 +204,7 @@ export function playWord(item: AudioItem, rate = 1): Promise<void> {
     a.onended = done
     a.onerror = () => {
       live.delete(a)
+      if (hangTimer) clearTimeout(hangTimer)
       // 音频加载失败：记录原因 + 广播给 UI（toast 提示），再 Web Speech 兜底
       lastError = 'load-failed'
       try { window.dispatchEvent(new CustomEvent('eng-dict-audio-fail', { detail: 'load-failed' })) } catch { /* ignore */ }
@@ -185,6 +221,28 @@ export function playWord(item: AudioItem, rate = 1): Promise<void> {
         resolve()
       }
     })
+    /*
+     * 微信 X5 的静默拦截：play() 返回的 Promise **永远 pending**，
+     * 既不 resolve 也不 reject —— 没有异常、没有 onerror、也没有声音。
+     * 家长看到的就是「点了没反应 / 没声音」，而我们这边一条日志都没有。
+     *
+     * 所以 1.2 秒后自己看一眼：currentTime 还是 0 说明这一声根本没响
+     * （正常单词音频 1 秒内必有声，网络慢到 1.2 秒没起来的也该提示重试）。
+     * 广播 stalled，由 AudioFailToast 提示孩子点一下 🔊 重听——
+     * 点喇叭是真实手势，一定能播出来，这条提示本身就是自愈入口。
+     */
+    hangTimer = setTimeout(() => {
+      if (settled) return
+      if (a.currentTime > 0) return
+      /*
+       * readyState < 2 = 元数据都还没到，那是网络慢，不是「被拦住」。
+       * 这时候弹「没听到声音」是误报，孩子跟着点喇叭也还是空的。
+       * 只有「数据已经能播了、时间轴却没走」才是真的没响。
+       */
+      if (a.readyState < 2) return
+      lastError = 'stalled'
+      try { window.dispatchEvent(new CustomEvent('eng-dict-audio-fail', { detail: 'stalled' })) } catch { /* ignore */ }
+    }, 1200)
     // 兜底：极端情况下 onended 不触发（流中断），按音频时长兜底收尾
     a.onloadedmetadata = () => {
       const dur = isFinite(a.duration) && a.duration > 0 ? a.duration : 2

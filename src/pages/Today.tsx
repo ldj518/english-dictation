@@ -31,14 +31,14 @@ import { queueHealth, dueWordList, RETRY_CAP, type Channel } from '../lib/memory
 import { buildReport, reportText, reportImage } from '../lib/report'
 import { reportOut } from '../lib/api'
 import {
-  buildQBank, cnOf, unitOf, judgeSentence, SENTENCES, type Q, type QBank,
+  buildQBank, cnOf, unitOf, judgeSentence, SENTENCES, spellHint, type Q, type QBank,
 } from '../lib/qbank'
 import { EffTimer } from '../lib/timer'
 import { unlockAudio } from '../lib/player'
 import { todayStr, loadResume, saveResume, clearResume, type ResumeState } from '../lib/storage'
 import { nextGate, unitName } from '../lib/gate'
 import { schoolUnitOf } from '../lib/school'
-import { dayScopeOf, duePoolOf, dueTargetOf, hasNewOf } from '../lib/dayScope'
+import { dayScopeOf, duePoolOf, dueTargetOf, hasNewOf, minMinOf, freshPoolOf, basePickOf, BASE_PER_DAY } from '../lib/dayScope'
 import { needKeys, stillNeed, lettersOf } from '../lib/keyGate'
 import { RecallGate } from '../components/RecallGate'
 import { reportDay, newSessionId } from '../lib/api'
@@ -97,6 +97,15 @@ interface GradMark {
 /** 一天里最多再补判几次（防反复点同一题刷强度） */
 const RETRY_MAX = 3
 
+/**
+ * 四选一「开门」秒数（2026-11-26）。
+ *
+ * 实账：11-26 的 107 道四选一平均 1.9 秒，11-23 的 66 道也是 1.9 秒。
+ * 3 秒 = 这个词的读音播完（平均 1.2–1.8 秒）+ 在脑子里对一遍意思。
+ * 低于这个数选出来的答案，正确率跟掷骰子没有区别。
+ */
+const PICK_MIN_SEC = 3
+
 /** 断点存档里的 graded 兼容两种格式：老版本是 [词, 'recog'|'prod']，新版本是 [词, GradMark] */
 function normGraded(raw: Iterable<[string, unknown]>): Map<string, GradMark> {
   const m = new Map<string, GradMark>()
@@ -152,6 +161,31 @@ export default function Today() {
   const [verdict, setVerdict] = useState<'' | 'ok' | 'bad'>('')
   const [peeked, setPeeked] = useState(false)
   const [showCn, setShowCn] = useState(false)              // 拼写题中文提示是否已点开
+  /**
+   * 选择题答错后的「重做态」（2026-11-21）。
+   *
+   * 家长的原话：「他都是直接一顿乱点就应付了，能不能让他错的继续重做直至会了为止」。
+   * 实账也确实是乱点：11-15 的 56 道四选一平均 3.7 秒，11-19 的 25 道平均 3.4 秒，
+   * 一场 6 分 52 秒里有一半时间花在拼写上，四选一等于没做。
+   *
+   * 原来的「重新选」是假动作：选项打乱顺序再选一遍，靠排除法和位置记忆就能过，
+   * 而且选项里一直摆着正确答案。改成答错必须写出这个词——四选一降级成教具，
+   * 拼写才是判定。写对才放行。
+   */
+  const [redoWrite, setRedoWrite] = useState(false)
+  /** 重做时也写错了：进闭卷回忆关（看 5 秒 → 遮住 → 凭记忆打） */
+  const [redoWrong, setRedoWrong] = useState(false)
+  /**
+   * 四选一的开门倒计时（秒）。>0 时候选项全部点不动。
+   *
+   * 2026-11-26 加：11-26 的 107 道四选一平均 1.9 秒，11-23 的 66 道也是 1.9 秒。
+   * 这个词的读音还没播完，选项已经点完了——不是「选得快」，是根本没听。
+   * 3 秒是这个词从播完到能在脑子里过一遍意思的最短时间。
+   *
+   * 用「锁住选项」而不是「记速答」：速答只是把 S 涨 1.5 倍，
+   * 一个 S=1 的词照样能被他点到 1.5，明天到期、后天再来——只是把乱点变慢，没治病。
+   */
+  const [pickLeft, setPickLeft] = useState(0)
   const [taught, setTaught] = useState(false)              // 教学卡是否已看中文
   const [picked, setPicked] = useState<{ idx: number; text: string }[]>([])  // 句子已选词块
   const [pool, setPool] = useState<number[]>([])           // 句子剩余词块下标
@@ -233,7 +267,33 @@ export default function Today() {
     const saved = loadResume(profile.id, day)
     if (saved?.plan && saved?.bank) {
       const sb = saved.bank as QBank
-      if (saved.qi > 0 && saved.qi < sb.qs.length) {
+      /*
+       * 存档里的题「本来该有音频、却没有」→ 整份作废。
+       *
+       * v12.1：234 个小学基础词原先没有音频文件，走 Web Speech，微信里静默无声
+       * （X5 没有英文 TTS 语音包）。补完音频后，今天已经存在手机里的断点
+       * 仍然抱着那批 file=null 的题——接着做就一直没声音，
+       * 家长会以为没修好。所以这里主动丢掉旧存档、按新音频重建。
+       *
+       * 判据用 fileMap 反查：现在有音频（fm 里有）而存档里没 file 的，
+       * 说明是「补音频之前存下的」。真没音频的词（比如将来漏了）不算，避免死循环重建。
+       */
+      /*
+       * 纸笔段关掉之后，旧存档里那 3 道 paper 题会让必做永远差 3 题——
+       * 他做的是上一版计划，界面还在等纸笔照片（这一段已经判不了了）。
+       * 和 staleAudio 一样，直接丢存档重建，别让他接着做一份废计划。
+       */
+      const stalePaper = dayScopeOf(day).paperOff && (saved.plan as DayPlan | undefined)?.segs?.some(s => s.k === 'paper')
+      const staleAudio = sb.qs.some(q =>
+        // 基础词段：2026-11-21 之前这 234 个词一个音频文件都没有，存档里必定 file=null。
+        // 这条不看 fileMap——手机上的旧清单也查不到，光靠反查会漏判。
+        (q.segKind === 'base' && !q.file) ||
+        (!q.file && !!fm.get(q.word) &&
+          (q.kind === 'spell' || q.kind === 'pick' || q.kind === 'flash' || q.kind === 'teach'))
+      )
+      if (staleAudio || stalePaper) {
+        clearResume(profile.id)
+      } else if (saved.qi > 0 && saved.qi < sb.qs.length) {
         setPlan(saved.plan as DayPlan)
         setBank(sb)
         setDueTotal(dueWordList(pg, day, cnOf).length)
@@ -273,7 +333,12 @@ export default function Today() {
 
     // 还有没有没学过的词（决定今天能不能上新词）
     // 考前不教新词：U5 不考，教了就是白占教学段那几分钟
-    const fresh = WORDS.filter(w => !state[w.word])
+    /*
+     * 新词池也要锁范围（2026-11-21）。
+     * 旧写法 WORDS.filter 是全库取，U5 排在 U1 前面，于是学校讲到 U4、
+     * App 在教 U5——和到期池混进 U5 是同一个病，同一个口径修。
+     */
+    const fresh = freshPoolOf(WORDS, state)
     const hasNew = hasNewOf(day, fresh.length)
 
     // ── 学校单元：课本进度从答题记录推，不用家长每天报 ──
@@ -297,6 +362,13 @@ export default function Today() {
       .slice(0, 8)
       .map(m => ({ word: m.word, cn: cnOf(m.word), S: pg.wordState?.[m.word]?.S }))
 
+    /*
+     * 基础词（v12）：固定 5 个小学高频词，只考写，不占教材词的配额。
+     * 挑词规则在 dayScope.basePickOf 里——首页也要显示同一个数，
+     * 不许这边算一份、首页再算一份（11-17 的坑就在这里）。
+     */
+    const basePick = basePickOf(pg, day, BASE_PER_DAY)
+
     const p = buildPlan({
       dayKey: day,
       gapDays: gap,
@@ -315,6 +387,7 @@ export default function Today() {
       perItemSec: perItem,
       hasNew,
       schoolLeft,
+      baseN: basePick.length,
       paperN: paperMiss.length,
       /*
        * 纸笔段停用一周（2026-11-09 → 11-16）。
@@ -327,7 +400,14 @@ export default function Today() {
        */
       paperOff: sc.paperOff,
       rampWeek: rampWeekOf(pg.rampFrom || day, day),
-      cfg: pg.studyCfg,
+      /*
+       * 考前「多学一会」只能改时长，改 dueN 没用。
+       *
+       * 11-17 晚把 dueN 抬到 48，实际还是 27 题 13 分钟：buildPlan 里
+       * dueToday = min(dueN, capByTime)，capByTime 是按分钟数反推的。
+       * dueN 只是上限，时长才是闸门（详见 lib/dayScope 的 minMinOf）。
+       */
+      cfg: { ...pg.studyCfg, minMinWork: minMinOf(day, cfg.minMinWork) },
     })
     setPlan(p)
     setSchoolUnit(schoolUnit)
@@ -351,7 +431,48 @@ export default function Today() {
       ...rotated.filter(x => missWords.has(x.word)),
       ...rotated.filter(x => !missWords.has(x.word)),
     ]
-    const due = dueAll.slice(0, p.dueN).map(x => ({ word: x.word, cn: x.cn, S: x.state.S }))
+
+    /**
+     * 钉子词限流（2026-11-17 晚）。
+     *
+     * dueWordList 的排序给钉子词 +1000 分，永远排最前。这批词的账是：
+     * meet up 错 12 次、remove 12 次、terrible 11 次、teach 10 次、waste 9 次……
+     * 于是每一场的前 8 个位置全被这 8 个词占死，今晚 27 题又全是它们。
+     * 而 U4 的 62 个词里 61 个写不出来，一个都没轮到——考前最该碰的那批，
+     * 被「钉子优先」这件本来对的事挤掉了。
+     *
+     * 同一个词连错十几次，说明问题不在「今天没练」，在「练的方式不对」
+     * （换个提示、换个题型才会动）。限制它占的名额，剩下的名额让给没见过面的词。
+     * 只在考前窗口内限流：平时还是钉子优先，那是修死结的主路径。
+     */
+    // 钉子词每天最多占 4 个名额：47 个钉子词轮 12 天全部过一遍，
+    // 剩下的名额留给没碰过的词（详见下面的长注释）
+    const nailCap = 4
+    const picked: typeof dueAll = []
+    let nailUsed = 0
+    // 拼写刚错过的词不受限流——「明天必须再写一遍」是承诺，不是配额
+    for (const x of dueAll) {
+      if (picked.length >= p.dueN) break
+      if (!missWords.has(x.word)) continue
+      picked.push(x)
+    }
+    for (const x of dueAll) {
+      if (picked.length >= p.dueN) break
+      if (missWords.has(x.word)) continue
+      if ((x.state.lapses || 0) >= 4) {
+        if (nailUsed >= nailCap) continue
+        nailUsed++
+      }
+      picked.push(x)
+    }
+    // 兜底：配额都占满还没凑够数（极端情况），直接按原顺序补齐
+    if (picked.length < p.dueN) {
+      for (const x of dueAll) {
+        if (picked.length >= p.dueN) break
+        if (!picked.includes(x)) picked.push(x)
+      }
+    }
+    const due = picked.map(x => ({ word: x.word, cn: x.cn, S: x.state.S }))
     const nails = dueAll.filter(x => x.state.lapses >= 4).slice(0, 10)
       .map(x => ({ word: x.word, cn: x.cn, S: x.state.S }))
 
@@ -362,14 +483,14 @@ export default function Today() {
     ]
     const newWords = freshSorted.slice(0, p.newN).map(w => ({ word: w.word, cn: cnOf(w.word) }))
 
-    if (!due.length && !newWords.length && !paperMiss.length) {
+    if (!due.length && !newWords.length && !paperMiss.length && !basePick.length) {
       setErr('还没有可学的词。先去做一次听写或单元测，系统会建立记忆状态。')
       setPhase('start')
       return
     }
 
     const b = buildQBank({
-      plan: p, dueWords: due, newWords, nailWords: nails,
+      plan: p, dueWords: due, newWords, nailWords: nails, baseWords: basePick,
       unit: schoolUnit, fileMap: fm, profileId: profile.id,
       paperMiss,
       // 跨天去重：前几天做过的句子今天排到队尾（一个单元只有 23–34 句，
@@ -539,8 +660,34 @@ export default function Today() {
    * 门槛加在 Midterm 和独立 Spell 页时漏了这一处，而这里才是日常主力。
    * 屏幕已经把首字母摆在 `q.hint` 上，剩下的必须真敲出来。
    */
-  const spellNeed = q && q.kind === 'spell' ? needKeys(q.word, true) : 0
-  const spellShort = q && q.kind === 'spell' ? stillNeed(input, q.word, true) : 0
+  /*
+   * 屏幕上到底有没有摆首字母？
+   *
+   * v12 之前这里写死 true，因为所有拼写题都给首字母。
+   * 基础词段（小学高频，go / do / big / have）破了这个假设：
+   * 2–3 个字母的词把首字母一给，剩下的就 1–2 个键，等于没门槛——
+   * 「敲 1 个字母换一个答案」那个洞会从短词上重新开一遍。
+   * 所以短词不给首字母（hint 全是 ·），门槛和判分都必须跟着 hint 走，
+   * 不能各写各的。
+   */
+  /*
+   * 屏幕上实际摆着的提示串，不能拿 q.hint 一概而论：
+   *  · 拼写题显示 q.hint（短词故意全是点，不给首字母）
+   *  · 四选一答错后的重做态不是拼写题，没有 q.hint，显示的是 spellHint(q.word)——总给首字母
+   * 11-21 第一版只看了 q.hint，重做态因此被判成「没给首字母」，
+   * 门槛从 4 变成 5，孩子敲完 4 个字母 ✓ 还是灰的，卡在原地。
+   */
+  const shownHintOf = (x: typeof q) =>
+    !x ? '' : (x.kind === 'spell' ? (x.hint || '') : spellHint(x.word).hint)
+  const spellHasFirst = /^[A-Za-z]/.test(shownHintOf(q))
+  /** 拼写判分：屏幕给了首字母才允许「首字母 + 补全」过关，否则必须整词打出来 */
+  const judgeSpell = (v: string, x: NonNullable<typeof q>) =>
+    (/^[A-Za-z]/.test(shownHintOf(x)) && judgeWithFirst(v, x.word)) || judge(v, x.word)
+
+  // 选择题答错后的重做也按拼写算门槛：剩下必须真敲
+  const canWrite = !!q && (q.kind === 'spell' || (q.kind === 'pick' && redoWrite))
+  const spellNeed = canWrite && q ? needKeys(q.word, spellHasFirst) : 0
+  const spellShort = canWrite && q ? stillNeed(input, q.word, spellHasFirst) : 0
 
   /** 抄写屏判错满 3 次才给「跳过」——出口留着，但别摆在最顺手的位置 */
 
@@ -584,11 +731,32 @@ export default function Today() {
     mustAll > 0 ? mustAll : Number.MAX_SAFE_INTEGER,
   )
 
-  /* ── 进入题目：复位交互状态并预播音频 ── */
+  /**
+   * 四选一开门倒计时。
+   *
+   * 不放在「进入题目」那个 effect 里：那个 effect 还负责复位一堆交互状态，
+   * 混进来会让 next() 和 jumpTo() 两条路径都得跟着改。这里只认题号。
+   *
+   * 每 250ms 刷新一次而不是 1s：秒数要在整秒处跳，
+   * 用 1s 定时器会因为 drift 出现「3、2、1 卡住」的观感问题。
+   */
+  useEffect(() => {
+    if (q?.kind !== 'pick') { setPickLeft(0); return }
+    const t0 = Date.now()
+    setPickLeft(PICK_MIN_SEC)
+    const iv = setInterval(() => {
+      const left = PICK_MIN_SEC - Math.floor((Date.now() - t0) / 1000)
+      if (left <= 0) { clearInterval(iv); setPickLeft(0) }
+      else setPickLeft(left)
+    }, 250)
+    return () => clearInterval(iv)
+  }, [qi, q?.id, q?.kind])
+
+
   useEffect(() => {
     if (!q) return
     setSel(null); setInput(''); setTries(0); setVerdict(''); setPeeked(false)
-    setShowCn(false); setTaught(false); setPicked([])
+    setShowCn(false); setTaught(false); setPicked([]); setRedoWrite(false); setRedoWrong(false)
     qStart.current = Date.now()
     if (q.kind === 'pick' && q.options) {
       setChoiceOrder(q.options.slice())
@@ -637,7 +805,7 @@ export default function Today() {
     segCur.current = idx
   }, [q])
 
-  const grade = useCallback((correct: boolean, opts: { peek?: boolean; hinted?: boolean } = {}) => {
+  const grade = useCallback((correct: boolean, opts: { peek?: boolean; hinted?: boolean; input?: string } = {}) => {
     if (!q) return
     timer.current?.tap()
     // 一道题只记一次。答错重做时若再记一遍，必做会变成 57/43、总作答会虚高，
@@ -649,7 +817,17 @@ export default function Today() {
     const rec: Rec = {
       word: q.word, qid: q.id, kind: q.kind, correct: !opts.peek && correct,
       peek: !!opts.peek, fast, hinted: !!opts.hinted, ms,
-      input: '', seg: q.seg, must: q.must,
+      /*
+       * 他到底敲了什么（2026-11-26）。
+       *
+       * 这一列从上线到现在一直是空字符串：这里写死 `input: ''`，
+       * 于是 answers 表 1673 条记录里没有一条存着输入内容。
+       * 后果是家长后台只能看到「错了」，看不到「敲了什么」——
+       * 而 11-26 那 107 道 1.9 秒的四选一，光看耗时只能猜他乱点，
+       * 看得到输入才能确认他连键盘都没碰。
+       */
+      input: opts.input || '',
+      seg: q.seg, must: q.must,
     }
     setRecs(prev => [...prev, rec])
     const st = segStats.current[q.seg]
@@ -680,6 +858,7 @@ export default function Today() {
       attempts: 1,
       peek: !!opts.peek,
       fast,
+      input: rec.input,
     })
 
     // 一个词当天怎么判，三种口子：
@@ -707,15 +886,42 @@ export default function Today() {
       // 只给拼写开补救等于把它们漏掉。
       const upgrade = !!mark && mark.first === 'recog' && !recog
       const first = !mark || upgrade
-      const retryOk = !first && !!mark && mark.bad && rec.correct && mark.retry < RETRY_MAX
+      /*
+       * ── 2026-11-26：取消「当天补救计分」 ──
+       *
+       * 原来的③「补救」：首次答错、后面做对了，按 ×1.5 再判一次，S 封顶 4。
+       * 当时加它的理由是「第一遍错、后面全对，系统一点没接住」。
+       *
+       * 现在看这个理由站不住：补救时的「对」全部发生在答案已经暴露之后——
+       * 四选一答错会显示中文、再让他写一遍；拼写答错直接进闭卷回忆关。
+       * 那不是回忆，是抄。
+       *
+       * 更糟的是它把「次日再考」这个唯一有效的复习点顶掉了：
+       * S 从 1 被推到 4，due 直接推到 4 天后，明天不会考这个词；
+       * 而 ss（跨天首答写对）要求「次日首答」——4 天后才回来，中间没有首答，
+       * 连击永远攒不起来。这就是 11 月零个新词毕业的机制原因。
+       *
+       * 现在的规矩：当天的「对」只在第一次算数。答错就是答错，
+       * S 归 1、明天必到；今天写的那一遍是学习，明天那一遍才是判定。
+       */
+      const retryOk = false
 
-      if (first || retryOk) {
+      if (first) {
         /*
          * 拼写关的错词记在**首次判定**上（v11），补救不算：
          * 第一次写不出来就是他真实的水平，后面照着提示写对了，
          * 不改变「明天纸上还得写一遍」这件事。记错题不是记分，不适用补判规则。
          */
-        if (first && ch === 'spell') noteSpellMiss(q.word, rec.correct)
+        /*
+         * 认不出也算错词（2026-11-21）。
+         *
+         * 原来只记「拼写错」，可家长说的乱点全发生在四选一上：
+         * 选项认得个大概就点，答错也没有任何后续。一个词连选都选不对，
+         * 明天更不可能写得出来——该进「必写队列」，不是就这么算了。
+         * 句子段（mean/sent）的 word 是句子 id，不是词，不进词错本。
+         */
+        const wordLevel = ch === 'spell' || ch === 'pick' || ch === 'paper'
+        if (first && wordLevel) noteSpellMiss(q.word, rec.correct)
 
         gradedRef.current.set(q.word, {
           first: first ? (recog ? 'recog' : 'prod') : mark!.first,
@@ -723,13 +929,11 @@ export default function Today() {
           retry: first ? 0 : mark!.retry + 1,
         })
         gradeOne(q.word, rec.correct, {
-          // 补救的「认得档」（选义/句子）按提示后答对算 ×1.5——选项就摆在眼前，
-          // 选对不等于会写；产出档（拼写/纸笔）是照着中文真写出来的，正常翻倍。
-          // 否则一条 00000001 的记录只能把他从 1 抬到 1.5，明天照样到期。
-          hinted: opts.hinted || !!opts.peek || (retryOk && recog),
+          // 只看首答有没有用提示。当天后续的「对」不再计分（见上），
+          // 所以这里不需要再区分补救档。
+          hinted: opts.hinted || !!opts.peek,
           fast: fast,
           channel: ch,
-          capS: retryOk ? RETRY_CAP : undefined,
         })
       }
     }
@@ -771,9 +975,10 @@ export default function Today() {
   }, [next])
 
   /** 答对之后的出口：任何时候都得有一个能按的按钮 */
-  const okBar = (mt = 10) => (
+  const okBar = (mt = 10, tip = '') => (
     <div className="v4note ok" style={{ marginTop: mt }}>
       <b>对了 ✓</b>
+      {tip && <div className="sub small" style={{ marginTop: 4 }}>{tip}</div>}
       <button className="btn" style={{ marginTop: 8 }} onClick={nextNow}>下一个 →</button>
     </div>
   )
@@ -1563,17 +1768,30 @@ export default function Today() {
           <div>
             <div className="v4prompt" style={{ textAlign: 'center' }}>听发音，选意思</div>
             <button className="v4play" onClick={() => void play(q)}>🔊 再听一遍</button>
-            <div className="v4opts">
-              {choiceOrder.map(o => (
-                <button key={o.key}
-                  className={'v4opt' + (sel === o.key ? ' sel' : '')
-                    + (verdict && sel === o.key ? (verdict === 'ok' ? ' ok' : ' bad') : '')}
-                  disabled={!!verdict}
-                  onClick={() => { if (!verdict) { timer.current?.tap(); setSel(o.key) } }}>
-                  {o.text}
-                </button>
-              ))}
-            </div>
+            {/*
+              进入重做态就收起选项：四个选项里摆着正确答案，
+              留着让他写等于开卷默写（防泄题是硬约束）。
+            */}
+            {!redoWrite && (
+              <>
+                {pickLeft > 0 && (
+                  <div className="sub small" style={{ textAlign: 'center', margin: '10px 0' }}>
+                    听完再选（{pickLeft}）
+                  </div>
+                )}
+                <div className="v4opts">
+                  {choiceOrder.map(o => (
+                    <button key={o.key}
+                      className={'v4opt' + (sel === o.key ? ' sel' : '')
+                        + (verdict && sel === o.key ? (verdict === 'ok' ? ' ok' : ' bad') : '')}
+                      disabled={!!verdict || pickLeft > 0}
+                      onClick={() => { if (!verdict && pickLeft <= 0) { timer.current?.tap(); setSel(o.key) } }}>
+                      {o.text}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
             {!verdict && (
               <button className="btn" style={{ marginTop: 14 }} disabled={!sel}
                 onClick={() => {
@@ -1589,7 +1807,7 @@ export default function Today() {
                 {sel ? '确定' : '先选一个'}
               </button>
             )}
-            {verdict === 'ok' && okBar()}
+            {verdict === 'ok' && okBar(10, redoWrite ? '这一遍只是记住它，明天开场第一件事考这个词' : '')}
             {verdict === 'bad' && (
               <div className="v4note bad" style={{ marginTop: 12 }}>
                 {peeked ? <>看过了：<b>{q.cn}</b>。</> : <>这个不对。<b>{q.cn}</b> 才是它的意思。</>}
@@ -1607,18 +1825,58 @@ export default function Today() {
                    * 考试就是一次机会，错就错，明天复习段再捞。
                    */
                   <button className="btn" style={{ marginTop: 10 }} onClick={() => next()}>下一个 →（周测只给一次机会）</button>
-                ) : tries >= 2 ? (
-                  // 错满两次放行：再憋着只会让他乱点，分数早就按首答记过了
-                  <button className="btn" style={{ marginTop: 10 }} onClick={() => next()}>下一个 →</button>
                 ) : (
-                  <button className="btn ghost" style={{ marginTop: 8 }}
-                    onClick={() => {
-                      // 答错必重做：换乱序再来一次（分数已按首答记过）
-                      setChoiceOrder(o => [...o].sort(() => Math.random() - 0.5))
-                      setSel(null); setVerdict('')
-                    }}>
-                    重新选
-                  </button>
+                  /**
+                   * 答错必须写出来（2026-11-21）。
+                   *
+                   * 原来的「重新选」是假动作：选项打乱再选一遍，靠排除法和位置记忆
+                   * 就能过，而且四个选项里一直摆着正确答案。家长说的「一顿乱点」就是它。
+                   * 现在四选一降级成教具——选对了是运气还是认得都无妨，
+                   * 选错了必须把词拼出来，拼对才放行。写不出来再走闭卷回忆关。
+                   */
+                  redoWrite ? (
+                    <div style={{ marginTop: 10 }}>
+                      <div className="v4hint" style={{ textAlign: 'center' }}>
+                        {spellHint(q.word).hint}
+                        <span className="sub small"> · {spellHint(q.word).len} 个字母</span>
+                      </div>
+                      <input className="v4input" value={input} readOnly inputMode="none"
+                        onChange={e => setInput(e.target.value)} placeholder="写出来才算过" />
+                      <LetterKeyboard
+                        onKey={ch => { timer.current?.tap(); setInput(v => v + ch) }}
+                        onBackspace={() => setInput(v => v.slice(0, -1))}
+                        onSubmit={() => {
+                          if (spellShort > 0) return
+                          if (judgeSpell(input, q)) {
+                            // 写对了才是这一题的真结论：给一句「对了 ✓」再走，
+                            // 别静默跳到下一题——他会不确定自己刚才算不算过
+                            setVerdict('ok'); setInput(''); scheduleNext(760); return
+                          }
+                          // 写错：给答案，然后闭卷回忆（看 5 秒 → 遮住 → 凭记忆打）
+                          setRedoWrong(true); setInput('')
+                        }}
+                        goOff={spellShort > 0}
+                      />
+                      {spellShort > 0 && (
+                        <div className="sub small" style={{ marginTop: 8, textAlign: 'center' }}>
+                          还差 {spellShort} 个字母（一共 {spellHint(q.word).len} 个）
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <button className="btn" style={{ marginTop: 10 }} onClick={() => setRedoWrite(true)}>
+                      写一遍记住它，明天开场考 →
+                    </button>
+                  )
+                )}
+                {redoWrite && redoWrong && (
+                  <RecallGate
+                    answer={q.word}
+                    len={spellHint(q.word).len}
+                    check={v => judgeSpell(v, q)}
+                    skipText="跳过这个词，明天再考它 ›"
+                    onDone={() => next()}
+                  />
                 )}
               </div>
             )}
@@ -1646,9 +1904,9 @@ export default function Today() {
                 onSubmit={() => {
                   // 敲不够长度不给判——这是这一屏唯一的门槛，灰着的 ✓ 是它唯一的说明
                   if (spellShort > 0) return
-                  const ok = judgeWithFirst(input, q.word) || judge(input, q.word)
+                  const ok = judgeSpell(input, q)
                   setVerdict(ok ? 'ok' : 'bad')
-                  grade(ok, { hinted: showCn || tries > 0 })
+                  grade(ok, { hinted: showCn || tries > 0, input })
                   setInput('')
                   if (ok) scheduleNext(420)
                   else setTries(t => t + 1)
@@ -1679,7 +1937,7 @@ export default function Today() {
               <RecallGate
                 answer={q.word}
                 len={q.len ?? lettersOf(q.word).length}
-                check={v => judgeWithFirst(v, q.word) || judge(v, q.word)}
+                check={v => judgeSpell(v, q)}
                 skipText="跳过这个词，明天再考它 ›"
                 onDone={() => next()}
               />

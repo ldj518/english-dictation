@@ -38,6 +38,25 @@ export interface WordState {
   /** 累计作答次数 */
   n: number
   /**
+   * 「写对连击」——跨天、首答、真从零写对的连续次数（v12，2026-11-21）。
+   *
+   * 为什么另开一个计数器，不复用 streak：
+   *  streak 只认「S≥32 且连续 3 次」才毕业。可一个错了 28 次的词要连续答对
+   *  5 天 S 才从 1 爬到 32（1→2→4→8→16→32），中途错一次全归零。
+   *  brightly 就是这样：错 28 次、对 20 次，两个半月还在池子里，
+   *  每天排第一屏，每天首答错——它付出了最多的练习时间，却永远出不了本。
+   *
+   *  ss 的出口更短：连续 3 天首答写对 → 进 7 天观察期 → 再考对一次就毕业。
+   *  这不是给钉子词开后门，是把「反复出现」换成「有终点」：
+   *  3 次跨天写对已经能证明他不是当天记住的，7 天后再验一次是防侥幸。
+   */
+  ss?: number
+  /**
+   * 观察期到期日（yyyy-mm-dd）。有值 = 这个词已经连对 3 天，
+   * 7 天后回考一次，对了毕业，错了从头攒。
+   */
+  watch?: string
+  /**
    * 当日计分的最后一天（北京日）与当天已计分的次数（v10）。
    *
    * 为什么需要：`gradedRef` 的去重只在**同一轮**里有效，退出重进就清零。
@@ -68,6 +87,19 @@ export const LAPSES_NAIL = 4
  * 一个 S=1 的词推到毕业，间隔重复整个机制失效。
  */
 export const DAY_GRADE_CAP = 2
+
+/**
+ * 错词出本的门槛（v12）。
+ *
+ * 连续 3 天、每天首答、真从零写对 → 进 7 天观察期 → 再考对一次就毕业。
+ * 为什么不是 5 次：S 从 1 翻到 32 要连对 5 天，中途错一次全归零，
+ * 一个错了 28 次的词几乎不可能做到（brightly 实测两个半月没过）。
+ * 3 次跨天已经能排除「当天短时记忆」，7 天后再验一次排除「这几天刚好在背」。
+ */
+export const SPELL_GOAL = 3
+
+/** 观察期天数：连对 3 天之后再隔一周回考 */
+export const WATCH_DAYS = 7
 
 /** 新建一个词状态（首次答对） */
 export function newState(now = Date.now()): WordState {
@@ -164,6 +196,15 @@ export function gradeWord(prev: WordState | undefined, correct: boolean, opts: G
     cur.lapses += 1
     cur.streak = 0
     cur.master = 0
+    /*
+     * 写错就断连击（v12）。但只有「写」错才算：选义答错说明意思没记住，
+     * 不代表一个字都写不出——已经连对两天、第三天在四选一上点错，
+     * 不该把那两天清零。这条区分是「认得」和「写得出」的分界，不能混。
+     */
+    if (!isRecognize(opts.channel)) {
+      cur.ss = 0
+      cur.watch = undefined
+    }
     cur.due = bjAddDays(bjDayKey(now), 1)
     return cur
   }
@@ -207,6 +248,59 @@ export function gradeWord(prev: WordState | undefined, correct: boolean, opts: G
   else if (cur.S >= 4 && cur.master < 1) cur.master = 1
 
   cur.due = bjAddDays(bjDayKey(now), Math.max(1, Math.round(cur.S)))
+
+  /*
+   * ── 错词出本（v12）──
+   *
+   * 这是「错了就重做直至会了为止」真正缺的那一环：原来错词只会「明天优先出现」，
+   * 没有出口。brightly 错 28 次、stay in 17 次、such 16 次，三个词每天都在池子里，
+   * 每天首答错、每天归 1、每天排第一屏——它们占掉了最多的练习时间，却永远过不了。
+   *
+   * solidWrite 三个条件缺一不可：
+   *   · 真写（spell / dict），不是四选一，也不是自评的纸笔
+   *   · 没用提示、不是速答（hinted / fast）
+   *   · capS 为空，即当天首次判定（不是答错后的补救重做）
+   */
+  const solidWrite = !soft && opts.capS == null
+  const wasWatching = !!prev?.watch && prev.watch <= today
+
+  if (wasWatching) {
+    if (solidWrite) {
+      // 观察期回考通过：这次不是当晚背下来的，是真记住了
+      cur.master = 2
+      cur.watch = undefined
+      cur.due = bjAddDays(bjDayKey(now), 30)
+      return cur
+    }
+    // 观察期回考没过（看了提示、或当天补救）：从头攒，不保留之前的连击
+    cur.watch = undefined
+    cur.ss = 0
+  }
+
+  if (solidWrite && prev?.d !== today) {
+    cur.ss = (prev?.ss || 0) + 1
+    if (cur.ss >= SPELL_GOAL) {
+      cur.watch = bjAddDays(today, WATCH_DAYS)
+      // 到期日跟观察期走：7 天后回考，不按 S 排（S 这时可能已经 8~16）
+      cur.due = cur.watch
+    } else {
+      /*
+       * 连击没满，明天必须再考一次（2026-11-26）。
+       *
+       * 这是个真 bug，不是调参：上面第 250 行已经把 due 按 S 排到了
+       * `今天 + round(S)`。第一次写对 S=2 → due 是后天，「连续 3 天」
+       * 从物理上就凑不齐，ss 永远停在 1。
+       *
+       * 这就是 11 月零个新词毕业的第二个原因（第一个是当天补救计分，
+       * 它让 due 直接跳到 4 天后）。两个加起来，ss 从来没有机会到 3。
+       *
+       * 规律：连击进行中不适用「间隔扩张」——扩张是为了长期记忆，
+       * 而 ss 要做的是「短期内确认他真的能写出来」，验证窗口必须连续。
+       * 满 3 次就进 7 天观察期，自然不会天天黏着。
+       */
+      cur.due = bjAddDays(today, 1)
+    }
+  }
   return cur
 }
 

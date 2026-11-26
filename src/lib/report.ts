@@ -41,6 +41,13 @@ export interface ReportData {
   prevScore: number | null
   newWords: { word: string; cn: string; state: 'ok' | 'bad' | 'peek' }[]
   dueList: { word: string; cn: string; ok: boolean }[]
+  /**
+   * 小学基础词（v12）。和到期复习分开列：混在一起家长会以为教材词的正确率
+   * 被 apple / table 这类词抬高了，两件事的性质也完全不同
+   * （教材词是「学了忘」，基础词是「从来没打牢」）。
+   */
+  baseList: { word: string; cn: string; ok: boolean }[]
+  baseOk: number
   dueOk: number
   dueBad: number
   dueTotal: number
@@ -76,6 +83,7 @@ export function buildReport(
   const segKind = (i: number) => plan.segs[i]?.k || ''
   const newRecs = recs.filter(r => ['learn', 'recall'].includes(segKind(r.seg)))
   const dueRecs = recs.filter(r => ['review', 'choice', 'spell', 'test'].includes(segKind(r.seg)))
+  const baseRecs = recs.filter(r => segKind(r.seg) === 'base')
 
   /**
    * 同一个词会在不同段各出一次（新课认识一遍、回忆再写一遍），
@@ -102,6 +110,14 @@ export function buildReport(
   }
   const dueList = Array.from(dueMap.values())
   const dueOk = dueList.filter(x => x.ok).length
+  const baseMap = new Map<string, { word: string; cn: string; ok: boolean }>()
+  for (const r of baseRecs) {
+    const ok = !!r.correct && !r.peek
+    const old = baseMap.get(r.word)
+    if (!old) baseMap.set(r.word, { word: r.word, cn: r.cn || '', ok })
+    else if (!ok) old.ok = false
+  }
+  const baseList = Array.from(baseMap.values())
 
   const h = queueHealth(p, dayKey)
   const tomorrow = bjAddDays(dayKey, 1)
@@ -138,7 +154,8 @@ export function buildReport(
     qN: recs.length, effSec: log?.effSec || 0, idleSec: log?.idleSec || 0,
     score, right, noPeekN: noPeek.length, peekN: recs.length - noPeek.length, fastN,
     prevScore,
-    newWords, dueList, dueOk, dueBad: dueList.length - dueOk, dueTotal: plan.dueN,
+    newWords, dueList, baseList, baseOk: baseList.filter(x => x.ok).length,
+    dueOk, dueBad: dueList.length - dueOk, dueTotal: plan.dueN,
     cleared: Math.max(0, plan.dueN - (h.due - (h.due > plan.dueN ? plan.dueN : 0))),
     tomorrowDue, masterTotal: h.master,
     note,
@@ -163,6 +180,11 @@ export function reportText(d: ReportData): string {
     if (bad.length) L.push('   错的：' + bad.slice(0, 12).map(x => `${x.word}（${x.cn}）`).join('、'))
   } else {
     L.push('④ 到期复习：0 个')
+  }
+  if (d.baseList.length) {
+    L.push(`   基础词 ${d.baseList.length} 个：对 ${d.baseOk} 错 ${d.baseList.length - d.baseOk}`)
+    const badB = d.baseList.filter(x => !x.ok)
+    if (badB.length) L.push('   要补的：' + badB.map(x => `${x.word}（${x.cn}）`).join('、'))
   }
   L.push(`⑤ 队列：今天清掉 ${d.cleared} 个，明天到期 ${d.tomorrowDue} 个，已毕业累计 ${d.masterTotal} 个`)
   L.push(`⑥ 结论：${d.note}`)
@@ -213,6 +235,11 @@ export function reportImage(d: ReportData, name = '同学'): string {
   push(`④ 到期复习 ${new Set(d.dueList.map(x => x.word)).size} 个：对 ${d.dueOk} 错 ${d.dueBad}`, 17, '#2f5fd0', true, 6)
   const bad = d.dueList.filter(x => !x.ok)
   push(bad.length ? '错的：' + bad.slice(0, 10).map(x => x.word).join('、') : '全对', 14, bad.length ? '#c0392b' : '#2b8a3e', false, 16)
+  if (d.baseList.length) {
+    const bb = d.baseList.filter(x => !x.ok)
+    push(`基础词 ${d.baseList.length} 个（小学）：对 ${d.baseOk} 错 ${d.baseList.length - d.baseOk}`, 14, '#6b4fa0', false, 16)
+    if (bb.length) push('要补的：' + bb.slice(0, 10).map(x => x.word).join('、'), 14, '#c0392b', false, 16)
+  }
 
   push(`⑤ 队列变化`, 17, '#2f5fd0', true, 6)
   push(`今天清掉 ${d.cleared} 个 · 明天到期 ${d.tomorrowDue} 个 · 已毕业 ${d.masterTotal} 个`, 15, '#26303d', false, 16)

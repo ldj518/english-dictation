@@ -63,9 +63,22 @@ export default function Translate() {
     () => Object.values(WORD_MAP).map(w => ({ word: w.word, cn: w.cn })),
     [],
   )
+  /**
+   * 首题的声音必须**在点击处理函数里**发出去。
+   *
+   * AudioGate 的 onClick 里点 → unlockAudio() → onStart() 全程在同一个手势栈里，
+   * 这时 new Audio().play() 才被微信放行。原来只 setStarted(true)，
+   * 真正播放发生在 useEffect 的 200ms 延时之后，已经出了手势栈——
+   * 第 1 关（见词听音）靠着第一次手势侥幸能响，第 2 关起就整场没声音。
+   */
+  const skipNextAuto = useRef(false)
   const start = () => {
     setStarted(true)
     startedAt.current = Date.now()
+    if (cur) {
+      skipNextAuto.current = true
+      void playWord(cur, resolveRate(false, progress.settings.rate))
+    }
   }
 
   // 加载词单（与听写卷同源词库），按会话种子洗牌
@@ -103,10 +116,17 @@ export default function Translate() {
   // 进题自动播一遍读音（两个方向都要听音；等开始门解锁后）
   useEffect(() => {
     if (!started || !cur || phase !== 'ask') return
+    // 首题那一声已经在 start() 的手势栈里放过了，别再叠一遍
+    if (skipNextAuto.current) { skipNextAuto.current = false; return }
     let cancelled = false
     const token = ++playToken.current
     ;(async () => {
-      await new Promise(r => setTimeout(r, 200))
+      /*
+       * 后续题目的延时从 200ms 收到 60ms：
+       * 微信的手势窗口很短，切题后越早播越容易被放行；
+       * 60ms 也足够让上一题的 pauseAll() 先执行完，不会两声叠在一起。
+       */
+      await new Promise(r => setTimeout(r, 60))
       if (cancelled || token !== playToken.current) return
       await playWord(cur, resolveRate(false, progress.settings.rate))
     })()

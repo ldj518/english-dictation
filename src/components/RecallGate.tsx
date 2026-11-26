@@ -61,7 +61,7 @@ export function RecallGate({ answer, len, check, onDone, skipText }: {
           正确答案 <b className="v4ans">{answer}</b>
         </div>
         <div className="sub small" style={{ marginTop: 8, lineHeight: 1.7 }}>
-          看 {left} 秒。到点会遮住，然后你得凭记忆把它打出来——打得出来才算过。
+          看 {left} 秒。到点会遮住，然后凭记忆打一遍——今天打对也不记账，明天开场第一件事再考它。
         </div>
       </>
     )

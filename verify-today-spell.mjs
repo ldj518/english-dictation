@@ -146,14 +146,29 @@ try {
 
   const hint = await page.evaluate(() => (document.querySelector('.v4hint')?.innerText || '').trim())
   const m = hint.match(/(\d+)\s*个字母/)
-  const need = m ? Math.max(1, Number(m[1]) - 1) : 3
+  const total = m ? Number(m[1]) : 4
+  /*
+   * 首字母给没给，得从屏上读，不能假定。
+   * 2026-11-21 加了基础词段：3 个字母以内的词（go / do / big）故意不给首字母，
+   * 门槛就不是 len-1 而是 len。脚本里写死 -1 会把「2 个字母的题」判成门槛 1，
+   * 敲 2 键就放行——测出来的「✓ 是灰的」是假的。
+   */
+  const given = /^[A-Za-z]/.test(hint)
+  const need = Math.max(1, total - (given ? 1 : 0))
+  console.log(`     首字母${given ? '已给' : '未给（短词）'}`)
   console.log(`     这题：${hint} → 至少要敲 ${need} 键`)
 
-  /* ── 1. 敲 2 键，✓ 必须灰 ── */
-  console.log('== 1. 只敲 2 个字母 ==')
-  await tapKey('q'); await tapKey('w')
+  /*
+   * ── 1. 差一个字母，✓ 必须灰 ──
+   *
+   * 原来硬敲 2 个字母（因为当时所有题都有首字母，门槛至少 3-1=2）。
+   * 现在基础词段有 2 个字母的短词（go / do），门槛正好是 2——
+   * 硬敲 2 个就直接达标了，测出来的是假失败。改成按门槛减一。
+   */
+  console.log(`== 1. 只敲 ${need - 1} 个字母（门槛 ${need}）==`)
+  for (let i = 0; i < need - 1; i++) await tapKey('q')
   const len2 = await inputLen()
-  ok(len2 === 2, `输入框里确实只有 2 个字母（读到 ${len2}）`)
+  ok(len2 === need - 1, `输入框里确实只有 ${need - 1} 个字母（读到 ${len2}）`)
   const goState = await pressGo()
   ok(goState === 'disabled', `✓ 是灰的（按钮状态：${goState}）`)
   await wait(500)
@@ -217,8 +232,10 @@ try {
   } else {
     const hint2 = await page.evaluate(() => (document.querySelector('.v4hint')?.innerText || '').trim())
     const n2 = Number((hint2.match(/(\d+)\s*个字母/) || [])[1] || 5)
+    // 同上：短词不给首字母，门槛是全长；给了首字母才是 len-1
+    const need2 = Math.max(1, n2 - (/^[A-Za-z]/.test(hint2) ? 1 : 0))
     await clearKeys()
-    for (let i = 0; i < Math.max(1, n2 - 1); i++) await tapKey('z')
+    for (let i = 0; i < need2; i++) await tapKey('z')
     await pressGo()
     await wait(600)
     const ans2 = await readAnswer()

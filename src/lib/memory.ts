@@ -301,6 +301,22 @@ export function gradeWord(prev: WordState | undefined, correct: boolean, opts: G
       cur.due = bjAddDays(today, 1)
     }
   }
+
+  /*
+   * 当天第二次判定，不许把词往后推（2026-11-27）。
+   *
+   * 11-27 的账：quickly / lay / go away / bored 四个词当天首答错，
+   * 错的那一下按 S=1 排到明天，本来是对的；可紧接着「照着写一遍」（带提示判对）
+   * 把 S 推到 1.5，上面按 round(1.5)=2 又把它排到了后天——**越补救越远**。
+   * 当天一共 30 个词，这 4 个就这么躲过了第二天。
+   *
+   * 规律：补救只说明「他看过答案了」，从来不说明「记住了」。看答案后的成绩
+   * 不该换来更长的间隔；当天已经被判过的词，到期日最多明天，明天必须再见一次。
+   * 只拦「往后推」，不动 solidWrite——那条路的 7 天观察期是有意放长的。
+   */
+  if (!solidWrite && prev?.d === today && cur.due > bjAddDays(today, 1)) {
+    cur.due = bjAddDays(today, 1)
+  }
   return cur
 }
 

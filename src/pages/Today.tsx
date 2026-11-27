@@ -39,7 +39,7 @@ import { todayStr, loadResume, saveResume, clearResume, type ResumeState } from 
 import { nextGate, unitName } from '../lib/gate'
 import { schoolUnitOf } from '../lib/school'
 import { dayScopeOf, duePoolOf, dueTargetOf, hasNewOf, minMinOf, freshPoolOf, basePickOf, BASE_PER_DAY } from '../lib/dayScope'
-import { needKeys, stillNeed, lettersOf } from '../lib/keyGate'
+import { needKeys, stillNeed, lettersOf, isMash } from '../lib/keyGate'
 import { RecallGate } from '../components/RecallGate'
 import { reportDay, newSessionId } from '../lib/api'
 import { enqueueAnswer } from '../lib/answerQueue'
@@ -158,6 +158,13 @@ export default function Today() {
   const [choiceOrder, setChoiceOrder] = useState<{ key: string; text: string }[]>([])
   const [input, setInput] = useState('')
   const [tries, setTries] = useState(0)                    // 本题已错次数
+  /**
+   * 首答乱敲被挡回去几次（2026-11-27，见 lib/keyGate 的 isMash）。
+   *
+   * 挡住是为了不让他「敲串废字母换答案」，但挡住本身也必须留出口：
+   * 连续挡两次之后照常判错、给答案——不然他一辈子卡在这一题上（死锁）。
+   */
+  const [mashN, setMashN] = useState(0)
   const [verdict, setVerdict] = useState<'' | 'ok' | 'bad'>('')
   const [peeked, setPeeked] = useState(false)
   const [showCn, setShowCn] = useState(false)              // 拼写题中文提示是否已点开
@@ -755,7 +762,7 @@ export default function Today() {
 
   useEffect(() => {
     if (!q) return
-    setSel(null); setInput(''); setTries(0); setVerdict(''); setPeeked(false)
+    setSel(null); setInput(''); setTries(0); setVerdict(''); setPeeked(false); setMashN(0)
     setShowCn(false); setTaught(false); setPicked([]); setRedoWrite(false); setRedoWrong(false)
     qStart.current = Date.now()
     if (q.kind === 'pick' && q.options) {
@@ -1904,6 +1911,21 @@ export default function Today() {
                 onSubmit={() => {
                   // 敲不够长度不给判——这是这一屏唯一的门槛，灰着的 ✓ 是它唯一的说明
                   if (spellShort > 0) return
+                  /*
+                   * 首答乱敲不判、也不给看答案（2026-11-27）。
+                   *
+                   * 11-27 的 13 道拼写里有 8 道首答是 uuuuu / hnnjn / jjjjjk / pppppp，
+                   * 2–4 秒交卷。判错就把答案摆出来了，而这正是他要的：
+                   * 敲一串废字母换答案，再照着抄一遍。真正的首答被顶掉了。
+                   *
+                   * 只在「还没看过答案」时拦（tries === 0）：看过答案之后的输入
+                   * 是抄写和回忆，不是首答，拦它没有意义。
+                   */
+                  if (tries === 0 && mashN < 2 && isMash(input)) {
+                    setMashN(n => n + 1)
+                    setInput('')
+                    return
+                  }
                   const ok = judgeSpell(input, q)
                   setVerdict(ok ? 'ok' : 'bad')
                   grade(ok, { hinted: showCn || tries > 0, input })
@@ -1917,6 +1939,18 @@ export default function Today() {
             {verdict === '' && spellShort > 0 && (
               <div className="sub small" style={{ marginTop: 8, textAlign: 'center' }}>
                 还差 {spellShort} 个字母才交得上去（一共 {spellNeed} 个）
+              </div>
+            )}
+            {/*
+              被挡回来必须有话说：屏幕不解释，他只会以为键盘坏了，再敲一串更快的。
+              第二句给的是「接下来做什么」，不是「你错了」——这时候还没判对错。
+            */}
+            {verdict === '' && mashN > 0 && (
+              <div className="v4note" style={{ marginTop: 8 }}>
+                <b>这不是在拼，是在按键。</b>
+                {mashN === 1
+                  ? '整词在心里念一遍，再一个字母一个字母写。'
+                  : '照着读音把开头和结尾先写出来，中间想不起来就先空着。'}
               </div>
             )}
             {verdict === 'ok' && okBar()}

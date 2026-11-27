@@ -14,7 +14,7 @@ import { MID_WORDS, PAST_VERBS, EXAM_DAYS, spellTip } from '../src/data/midterm'
 import { FLAT_BLANKS, judgeWord, judgePast, judgeBlank } from '../src/lib/examJudge'
 import { buildSteps, retryStepsOf, RETRY_DAY_MAX } from '../src/lib/examPlan'
 import { copySeconds, addWrongOnce, markSecond, copiesOf, gateLeft, type Wrong } from '../src/lib/examGate'
-import { needKeys, enoughKeys, stillNeed, lettersOf, RECALL_SHOW_MS, RECALL_TRIES } from '../src/lib/keyGate'
+import { needKeys, enoughKeys, stillNeed, lettersOf, isMash, RECALL_SHOW_MS, RECALL_TRIES } from '../src/lib/keyGate'
 import { readHintOf } from '../src/lib/readHint'
 import {
   buildPlan, tierOf, gateCheck, mustTotalOf, mergeCfg, newAllowOf,
@@ -1839,6 +1839,30 @@ t('期中冲刺：还差几个字母要算得准，他才知道按钮为什么�
   x.eq(stillNeed('programme!!', 'programme', true), 0, '敲超了也是 0')
 })
 
+t('乱敲拦截：真正在拼的错答不许被拦', (x: T) => {
+  /*
+   * 11-27 的 13 道拼写里 8 道首答是废字母。拦的是这个，不是错答。
+   * aplee / famile / skool / now yourk 是「他真在拼，只是拼错」——
+   * 那是学习信号，拦掉等于把唯一的诊断线砍了。
+   */
+  for (const s of ['aplee', 'famile', 'skool', 'now yourk', 'at frist', 'germ', 'artist']) {
+    x.ck(!isMash(s), `${s} 是真实尝试，不拦`)
+  }
+})
+
+t('乱敲拦截：三条判据各抓一类', (x: T) => {
+  x.ck(isMash('uuuuu'), '同一个字母占满')
+  x.ck(isMash('jjjjjk'), '同一个字母五分之五')
+  x.ck(isMash('pppppp'), '连打同一个键')
+  x.ck(isMash('hhhjhjjjjjjjj'), '连打三次以上')
+  x.ck(isMash('hnnjn'), '五个字母里一个元音都没有')
+  x.ck(isMash('jjjnn'), '同上，而且 j 占六成')
+  x.ck(!isMash('go'), '两个字母的词不判——本来就没有判断依据')
+  x.ck(!isMash('big'), '三个字母的真实答案不拦')
+  x.ck(!isMash('myth'), 'y 算元音，别把真词拦掉')
+  x.ck(!isMash(''), '空输入交给长度门槛管，不在这里判')
+})
+
 t('期中冲刺：答错后看 5 秒就遮住，凭记忆打一遍才算过', (x: T) => {
   // 抄 3 遍在屏幕上是假动作：他不动笔（11-08 纸笔段零照片），
   // 眼睛盯着答案描，描完只记得词长什么样。
@@ -1926,6 +1950,33 @@ t('错词出本：同一天写对两次只算一次', (x: T) => {
   s = gradeWord(s, true, { now: D0, channel: 'spell' })
   s = gradeWord(s, true, { now: D0 + 3600e3, channel: 'spell' })
   x.eq(s.ss, 1, '一天内连写两遍，只记一次（跨天才算连击）')
+})
+
+t('错词出本：当天补救写对，不许把词推到后天', (x: T) => {
+  /*
+   * 2026-11-27 的账：quickly / lay / go away / bored 当天首答错，
+   * 错的当下排到明天（S=1 → +1），本来正确；紧接着「照着写一遍」带提示判对，
+   * S 变 1.5，按 round(1.5)=2 又排到了后天。越补救越远，第二天它就不出现了。
+   *
+   * 这条测的就是中间态：错一次之后 due 必须是明天，补救之后**仍然是明天**。
+   */
+  const today = bjDayKey(D0)
+  let s: WordState = { ...newState(D0), S: 1, lapses: 3 }
+  s = gradeWord(s, false, { now: D0, channel: 'spell' })
+  x.eq(s.due, bjAddDays(today, 1), '首答错 → 明天')
+
+  s = gradeWord(s, true, { now: D0 + 60e3, channel: 'spell', hinted: true })
+  x.eq(s.due, bjAddDays(today, 1), '照答案写一遍，仍然明天——补救不换来更长间隔')
+  x.eq(s.ss ?? 0, 0, '带提示不算连击')
+})
+
+t('错词出本：当天第二次判定不许把词往后推', (x: T) => {
+  // 即便第二次是真写对（无提示，但 capS 表明这是当天补救），也不该推远
+  const today = bjDayKey(D0)
+  let s: WordState = { ...newState(D0), S: 1, lapses: 6 }
+  s = gradeWord(s, false, { now: D0, channel: 'spell' })
+  s = gradeWord(s, true, { now: D0 + 120e3, channel: 'spell', capS: 4 })
+  x.eq(s.due, bjAddDays(today, 1), 'capS 补救路径同样压在明天')
 })
 
 /* ══════════ 教学范围锁（v12）══════════ */

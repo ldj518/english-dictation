@@ -32,6 +32,18 @@ const wait = ms => new Promise(r => setTimeout(r, ms))
 const fails = []
 const ok = (cond, msg) => { if (!cond) fails.push(msg); else console.log('  ok   ' + msg) }
 
+/*
+ * 「错答」必须是**像在拼**的错答（2026-11-27）。
+ *
+ * 原来一律硬敲 `zzz`，而新加的乱敲拦截（isMash）把「同一个字母连打三次」
+ * 判成「没在拼」，不给判、不给看答案——于是整段流程卡在原地，
+ * 脚本报出来的两条失败（读到第二道题的答案 / 遮住了）其实是门槛生效的证据。
+ *
+ * 换成有元音、不重复的假词：qwert / qwer / qwerty…… 一定不对，但看着像在拼。
+ */
+const WRONGSEQ = 'qwertyuiopasdfghjkl'
+const wrongOf = n => WRONGSEQ.slice(0, Math.max(1, n))
+
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: 'new',
@@ -175,16 +187,25 @@ try {
   ok(await isSpell(), '按了没反应，还停在这一屏')
   ok(/还差 \d+ 个字母/.test(await bodyText()), '屏上写清了还差几个字母')
 
+  /* ── 2b. 乱敲不算数：不给判、不给看答案 ── */
+  console.log('== 2b. 乱敲一串废字母 ==')
+  await clearKeys()
+  for (let i = 0; i < need + 2; i++) await tapKey('h')
+  await pressGo()
+  await wait(600)
+  ok(await isSpell(), '还停在这一屏（没有判错）')
+  ok(!/正确答案/.test(await bodyText()), '没有把答案摆出来')
+  ok(/这不是在拼/.test(await bodyText()), '屏幕上说明了为什么不算')
+
   /* ── 2. 敲够就放行，放行后正常判错 ── */
   console.log('== 2. 敲够长度 ==')
   await clearKeys()
-  for (let i = 0; i < need; i++) await tapKey('z')
+  for (let i = 0; i < need; i++) await tapKey(wrongOf(need)[i])
   const lenN = await inputLen()
   ok(lenN >= need, `敲到 ${lenN} 个字母（门槛 ${need}）`)
   const goState2 = await pressGo()
   ok(goState2 === 'clicked', `✓ 可以按了（按钮状态：${goState2}）`)
   await wait(700)
-
   /* ── 3. 答错先看 5 秒答案 ── */
   console.log('== 3. 答错：先看 5 秒答案 ==')
   const t3 = await bodyText()
@@ -208,7 +229,7 @@ try {
   console.log('== 5. 连错 3 次 ==')
   for (let i = 1; i <= 3; i++) {
     await clearKeys()
-    for (let k = 0; k < need; k++) await tapKey('z')
+    for (let k = 0; k < need; k++) await tapKey(wrongOf(need)[k])
     await pressGo()
     await wait(400)
     const has = /跳过这个词/.test(await bodyText())
@@ -235,7 +256,7 @@ try {
     // 同上：短词不给首字母，门槛是全长；给了首字母才是 len-1
     const need2 = Math.max(1, n2 - (/^[A-Za-z]/.test(hint2) ? 1 : 0))
     await clearKeys()
-    for (let i = 0; i < need2; i++) await tapKey('z')
+    for (let i = 0; i < need2; i++) await tapKey(wrongOf(need2)[i])
     await pressGo()
     await wait(600)
     const ans2 = await readAnswer()

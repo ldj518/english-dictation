@@ -394,46 +394,24 @@ export function buildQBank(opts: BuildOpts): QBank {
      * 「能拼对的刚好占三分之一」这个实账倒推的。
      */
     /**
-     * 按记忆强度分流，并按需轮转重复。
+     * 到期词：全出拼写（2026-12-03），需要的话按轮次洗牌重复。
      *
      * `totalQ` 大于词数时，同一批词会再出几轮（`q` 由排课段给，见 plan.ts）。
-     * 这是「清一次不白清」的关键：原来 words === q，一个词一天只碰一遍，
-     * 首遍答错就停在 S=1，第二天照常到期——清 30 天还是那 100 多个词。
+     * 每轮重新洗牌。顺序固定的话，第 4 题就是第 1 题，孩子靠位置就能选。
      *
-     * 两条约束：
-     *  1. 题型在第一次分配时就定死，后面几轮不换。选义题的四个选项里就摆着
-     *     拼写答案，同一批词里先选义再拼写等于直接送分（防泄题约束不能破）。
-     *  2. 每轮重新洗牌。顺序固定的话，第 4 题就是第 1 题，孩子靠位置就能选。
+     * ── 为什么不再按 S 分流、也不再留四选一 ──
+     * 以前这里是「写错过的优先，其余 2/3 拼写、1/3 听音选义」，另有一整段
+     * 「听音选义」全是选择题。11-10 就发现 S 不是「会写」的证据
+     * （7 道拼写全是 S≥4 的词，7 道全错）。到 12-03 数据把另一半也否了：
+     * 新规则后七天，到期词上的四选一首答 16/69 = 23%，瞎蒙线是 25%。
+     * 他不认得，是靠蒙；答错了还得再写一遍，一道题先蒙 13 秒再写 20 秒。
+     * 而且四选一的选项里摆着中文，拼写的提示只有首字母——同一批词里
+     * 先选义再拼写，等于把意思也送了。
+     *
+     * 四选一现在只给刚教的新词（见下面 choice 那段）。
      */
     const pushGraded = (items: WordItem[], tag: string, totalQ?: number) => {
       if (!items.length) return
-      /**
-       * 拼写位给谁、给几个（2026-11-10 重写）。
-       *
-       * 原来：slots = 词数的 1/3，只给 S≥4 的词（canSpell），其余全出听音选义。
-       * 11-10 那天的数据把这套判据打穿了——出的 7 道拼写全是 S≥4 的词，
-       * **7 题全错**，但每题 5–13 秒（scenery 11.3s、stay in 13.4s、rush hour 13.2s）。
-       * 他真的在打，就是打不出来。
-       *
-       * 所以 S 不是「会写」的证据：它是靠四选一堆上去的「认得」强度。
-       * 用认得的分去决定要不要考写，等于用笔试成绩决定能不能上场比赛。
-       *
-       * 那天整场 4 分 18 秒、30 题：7 道拼写 + 23 道四选一。
-       * 四选一 3 秒一个、正确率 75%，拼写 0/7——4 分钟等于什么都没练。
-       *
-       * 现在两条腿：
-       *  1. **写错过的词优先**（spellMiss，来自 opts.paperMiss）——写过一次错了，
-       *     下次见到就必须再写一遍，不管 S 是多少。这是唯一能闭环的地方。
-       *  2. 比例从 1/3 提到 2/3：拼写是这一场唯一需要动脑的题型，
-       *     四选一再快也提不上书写。
-       */
-      const missSet = missSetEarly
-      const slots = Math.max(4, Math.ceil((items.length * 2) / 3))
-      const ranked = [
-        ...items.filter(w => missSet.has(w.word)),
-        ...items.filter(w => !missSet.has(w.word) && canSpell(w)).sort((a, b) => (b.S || 0) - (a.S || 0)),
-      ]
-      const spellSet = new Set(ranked.slice(0, slots).map(w => w.word))
       const nq = Math.max(items.length, Math.round(totalQ || items.length))
       const rounds = Math.ceil(nq / items.length)
       const order: number[] = []
@@ -445,9 +423,8 @@ export function buildQBank(opts: BuildOpts): QBank {
         if (idx == null) break
         const w = items[idx]
         if (!w) break
-        if (spellSet.has(w.word)) pushSpell(w)
-        // i 参与选项 seed：同一词第二轮要换一组干扰项顺序，否则「选第 2 个」就能过
-        else pushPickOf(w, idx + k * 7, tag)
+        pushSpell(w)
+        void tag
       }
     }
 
@@ -550,7 +527,20 @@ export function buildQBank(opts: BuildOpts): QBank {
       }
       case 'choice':
       case 'test': {
-        const pool = takeDue(s.words)
+        /*
+         * 四选一只给刚教的新词（2026-12-03，段上带 from:'new'）。
+         *
+         * 取的是 fresh——教学段刚教过的那几个词，词序和教学卡一致。
+         * 选项是中文意思，不露英文拼写，后面 recall 段照样闭卷写。
+         *
+         * 到期词的「听音选义」段（老排法，没带 from）一律按拼写出：
+         * 蒙对率等于瞎蒙线，答错还得再写一遍，不如直接写（见 pushGraded）。
+         */
+        if (s.k === 'choice' && s.from !== 'new') {
+          takeDue(s.words).forEach(pushSpell)
+          break
+        }
+        const pool = s.from === 'new' ? fresh.slice(0, s.words) : takeDue(s.words)
         pool.forEach((w, i) => {
           const { options, answerKey } = makeOptions(w.word, `${seedBase}|pick|${si}|${i}`)
           push({
@@ -561,32 +551,30 @@ export function buildQBank(opts: BuildOpts): QBank {
         break
       }
       case 'spell': {
-        // 拼写巩固：同样按 S 分流，不是每道都逼默写
+        // 再写一批：到期词全是拼写
         const items = takeDue(s.words)
         if (items.length <= 4) items.forEach(pushSpell)
-        else pushGraded(items, 'sp')
+        else pushGraded(items, 'sp', s.q)
         break
       }
       case 'drill': {
-        // 变式重复：钉子词优先，换题型（对 pick 换成拼写，对拼写换成选义）
+        /*
+         * 变式重复：钉子词各写一遍（2026-12-03 起只出拼写）。
+         *
+         * 原来是一道拼写 + 一道四选一交替。四选一在到期词上已经被实账否掉了
+         * （首答 23%，等于瞎蒙，见 pushGraded），钉子词更是如此：
+         * 一个词错了几十次，认不认得不是它的问题，写不出来才是。
+         * 一词一遍、只写，题数减半。
+         */
         const src = nail.length ? nail : takeDue(Math.max(2, Math.ceil(s.words || s.q / 2)))
         for (let i = 0; i < s.q; i++) {
           const w = src[i % src.length]
           if (!w) break
-          const alt = i % 2 === 0
-          if (alt) {
-            const { hint, len } = spellHint(w.word)
-            push({
-              kind: 'spell', word: w.word, cn: cn(w.word), file: fileOf(w.word),
-              scored: true, must: false, hint, len,
-            })
-          } else {
-            const { options, answerKey } = makeOptions(w.word, `${seedBase}|drill|${si}|${i}`)
-            push({
-              kind: 'pick', word: w.word, cn: cn(w.word), file: fileOf(w.word),
-              scored: true, must: false, options, answerKey,
-            })
-          }
+          const { hint, len } = spellHint(w.word)
+          push({
+            kind: 'spell', word: w.word, cn: cn(w.word), file: fileOf(w.word),
+            scored: true, must: false, hint, len,
+          })
         }
         break
       }

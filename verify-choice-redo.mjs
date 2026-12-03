@@ -20,7 +20,12 @@ import fs from 'node:fs'
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 const BASE = process.env.BASE || 'http://127.0.0.1:4180'
 const OUT = 'C:/Users/51183/WorkBuddy/2026-10-01-15-56-41'
-const snap = JSON.parse(fs.readFileSync(OUT + '/_webdata/p1_snapshot.json', 'utf8'))
+/*
+ * 用「昨天刚学过、还有新词」的快照（2026-12-03）。
+ * 这天起四选一只出现在「新课」段；旧的 p1_snapshot 停在 11 月初，落进重启档，
+ * 新词冻结，一场里一道四选一都没有，验不了。
+ */
+const snap = JSON.parse(fs.readFileSync(OUT + '/_webdata/p1_fresh_snapshot.json', 'utf8'))
 const wait = ms => new Promise(r => setTimeout(r, ms))
 
 const fails = []

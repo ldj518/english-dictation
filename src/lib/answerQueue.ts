@@ -73,12 +73,41 @@ export function pendingCount(sid: string): number {
   return read(sid).length
 }
 
+/** 入队下一条该用的序号（纯函数，单测用）。
+ *
+ * 序号必须**跨刷新接着涨**：页面重开后模块变量从 0 重新数，会和队列里
+ * 没发出去的老记录撞号——12-02 的 `pick genie` 就是这样在队列里赖了一整天，
+ * 每次冲刷都跟着重发一遍（线上存了 6 行，5 行是重发）。
+ * 病根在 flushAnswers 删已发送时用 `p._q > maxQ`：新记录的序号比那条老记录小，
+ * 老记录永远「比最新的大」，永远删不掉，也永远跟着发。
+ * 现在从「队列里已有的最大序号」往后数，老记录一定比新记录小。 */
+export function nextSeq(prevMax: number, cur: number): number {
+  return Math.max(prevMax, cur) + 1
+}
+
+/** 一条作答的幂等键。同一条记录重发几次，服务端只认第一次 */
+export function newRid(): string {
+  return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9)
+}
+
 /** 入队一条。不返回值、不抛异常——答题路径上任何网络细节都不该被孩子感知 */
 export function enqueueAnswer(a: AnswerPost): void {
   const sid = a.studentId
   currentSid = sid
-  seq += 1
-  const list = capQueue([...read(sid), { ...a, _q: seq }])
+  const list0 = read(sid)
+  let prevMax = 0
+  for (const p of list0) if (p._q > prevMax) prevMax = p._q
+  seq = nextSeq(prevMax, seq)
+  const list = capQueue([...list0, {
+    ...a,
+    /*
+     * 答题时刻在入队时就写死（2026-12-03）。以前不带 at，服务端按「收到的时间」记，
+     * 而队列是攒 5 条一起发的——同一批 5 条的时刻一模一样，后台看不出他是几点走的、
+     * 在哪道题后面停了一下。现在一行一个准时刻，「中断」那一栏才算得出来。
+     */
+    at: a.at || Date.now(),
+    rid: a.rid || newRid(), _q: seq,
+  }])
   write(sid, list)
   if (shouldFlush(list.length)) {
     void flushAnswers()

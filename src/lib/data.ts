@@ -85,8 +85,17 @@ export async function loadAudioIndex(): Promise<Record<string, AudioItem[]>> {
       _audioIndex = idx
       return idx
     } catch {
-      // 加载失败：返回空，页面回退到 Web Speech
-      _audioIndex = {}
+      /*
+       * 加载失败：这次返回空，页面回退到 Web Speech。
+       *
+       * 但**不把空结果记成「已加载」**（2026-12-03）。以前失败时写的是
+       * `_audioIndex = {}`，而 `_audioLoading` 还留着——这一页从生到死都认定
+       * 「清单 = 空」，后面谁再问都拿不到文件，微信里就是整场没声音。
+       * 清单拉不下来多半是那一下网络抖（跨境、刚发版换了个新地址），
+       * 过几秒再问一次就好了。现在失败后把 `_audioLoading` 清掉，
+       * 下次调用重新拉。
+       */
+      _audioLoading = null
       return {}
     }
   })()
@@ -132,16 +141,15 @@ let _wordFiles: Map<string, string> | null = null
 export async function wordFileMap(): Promise<Map<string, string>> {
   if (_wordFiles) return _wordFiles
   const idx = await loadAudioIndex()
-  if (!_wordFiles) {
-    const m = new Map<string, string>()
-    for (const items of Object.values(idx)) {
-      for (const it of items) {
-        if (it.file && !m.has(it.word)) m.set(it.word, it.file)
-      }
+  const m = new Map<string, string>()
+  for (const items of Object.values(idx)) {
+    for (const it of items) {
+      if (it.file && !m.has(it.word)) m.set(it.word, it.file)
     }
-    _wordFiles = m
   }
-  return _wordFiles
+  // 空清单不落缓存：那是「这次没拉到」，不是「一个词都没有录音」
+  if (m.size) _wordFiles = m
+  return m
 }
 
 /**

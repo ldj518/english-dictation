@@ -11,5 +11,5 @@
     "noUnusedLocals": false,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["functions"]
+  "include": ["functions", "src/lib/breaks.ts"]
 }

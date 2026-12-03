@@ -2,20 +2,23 @@
  * 首页主卡（v4）——「今天这一场」的唯一入口。
  *
  * 只在首页显示状态摘要，真正的会话在 /today。
- * 这里的所有数字都来自 buildPlan / queueHealth，和 /today 里那一场是同一个口径
- * ——首页说「约 8 段 28 分钟」，进去就必须是 8 段，不能两边各算一套。
+ * 这里的所有数字都来自 lib/todayPlan.composeToday，和 /today 里那一场是同一个函数
+ * ——首页说「今天 22 个到期词」，进去就必须是 22 个，不能两边各算一套。
+ *
+ * 2026-12-03 之前首页自己拼 buildPlan 的入参，漏了「昨天那批必考」的下限和
+ * 「今天已做」的扣减：首页说 22 个，进去可能是 26 个或 8 个。现在只调一处。
  */
 
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '../lib/store'
-import { WORDS } from '../lib/data'
 import { todayStr } from '../lib/storage'
-import { bjDiffDays, bjDow } from '../lib/bj'
-import { buildPlan, mustTotalOf, mergeCfg, perItemSecOf, rampWeekOf, gapDaysOf } from '../lib/plan'
+import { bjDow } from '../lib/bj'
+import { mustTotalOf, blocksOf, mergeCfg, gapDaysOf } from '../lib/plan'
 import { queueHealth } from '../lib/memory'
+import { composeToday, peekEnterOf } from '../lib/todayPlan'
 import { schoolUnitOf } from '../lib/school'
-import { dayScopeOf, duePoolOf, dueTargetOf, hasNewOf, minMinOf, freshPoolOf, basePickOf } from '../lib/dayScope'
+import { dayScopeOf } from '../lib/dayScope'
 
 export default function TodayCard() {
   const nav = useNavigate()
@@ -25,45 +28,20 @@ export default function TodayCard() {
   const info = useMemo(() => {
     const h = queueHealth(progress, day)
     const gap = gapDaysOf(progress, day)
-    /*
-     * 范围/题量走 lib/dayScope，和 /today 同一份——原来这里自己算一套，
-     * 首页写着「必做 27、15 分钟、每天学 4 个新词」，点进去是另一场。
-     */
-    const sc = dayScopeOf(day)
-    const pool = duePoolOf(progress, day)
-    // 新词池与基础词都在 dayScope 里算，和 /today 同一份
-    const hasNew = hasNewOf(day, freshPoolOf(WORDS, progress.wordState).length)
-    const basePick = basePickOf(progress, day)
-    const cfg = mergeCfg(progress.studyCfg)
-    const week = rampWeekOf(progress.rampFrom || day, day)
-    // 学校单元必须和 /today 用同一个来源，否则首页说 6 段、进去是 8 段
-    const sch = schoolUnitOf(progress)
-    const plan = buildPlan({
-      dayKey: day, gapDays: gap, dueN: dueTargetOf(day, pool.length, h.due),
-      weakN: h.weak, nailN: h.nails,
-      // 手速取近 7 天实测：以前写死 20 秒，题量对快手慢手一个样
-      forgetRate: h.forgetRate, perItemSec: perItemSecOf(progress, day), hasNew,
-      schoolLeft: sch.left,
-      paperOff: sc.paperOff, paperN: sc.paperOff ? 0 : 3,
-      baseN: basePick.length,
-      // 时长走 dayScope（平时 13、考前 20、最后一晚 26）：dueN 只是上限，
-      // capByTime 才是真闸门，两处口径必须同一份
-      rampWeek: week, cfg: { ...progress.studyCfg, minMinWork: minMinOf(day, cfg.minMinWork) },
-    })
+    // 排课只走这一处：昨天那批必考、今天做过的扣减，全在 composeToday 里
+    const c = composeToday(progress, day, { fm: new Map<string, string>(), profileId: 'card', enter: peekEnterOf(day) })
+    const plan = c.plan
     const log = progress.dayLog?.[day]
     return {
-      h, gap, plan, cfg, log, mustAll: mustTotalOf(plan), week, sch, sc,
-      poolTotal: pool.length, baseN: basePick.length,
+      h, gap, plan, cfg: mergeCfg(progress.studyCfg), log, mustAll: mustTotalOf(plan),
+      week: plan.rampWeek, sch: schoolUnitOf(progress), sc: dayScopeOf(day),
+      poolTotal: c.dueTotal, baseN: c.baseNames.length, blocks: blocksOf(plan.segs),
     }
   }, [progress, day])
 
-  const { h, gap, plan, cfg, log, mustAll, week, sc, poolTotal, baseN } = info
-  /*
-   * plan.dueN 是**题数**，不是词数（review 段按「一词两遍」折半）。
-   * 首页写「今天 30 个到期词」会家长一个数字、他做 15 个词——又是两边对不上。
-   * 这里按 reviewWordsOf 的同一条公式反算成词数。
-   */
-  const kvDueN = plan.dueN > 0 ? Math.max(6, Math.ceil(plan.dueN / 2)) : 0
+  const { h, gap, plan, log, mustAll, poolTotal, baseN, blocks, week } = info
+  // 到期词一词一遍，plan.dueN 就是词数（以前按「一词两遍」折半，首页数字要对半看）
+  const kvDueN = plan.dueN
   const done = !!log?.done
   const started = !!log && (log.effSec > 0 || log.mustDone > 0)
   const usedMin = Math.round((log?.effSec || 0) / 60)
@@ -128,7 +106,7 @@ export default function TodayCard() {
       ) : null}
 
       <button className="btn v4homeGo" onClick={() => nav('/today')}>
-        {done ? '✓ 已完成 · 再练一组' : started ? `▶ 继续（还剩 ${Math.max(0, mustAll - (log?.mustDone || 0))} 题）` : `▶ 开始 · ${plan.segs.filter(s => s.k !== 'wrap').length} 段 · 约 ${plan.estMin} 分钟`}
+        {done ? '✓ 已完成 · 再练一组' : started ? `▶ 继续（还剩 ${Math.max(0, mustAll - (log?.mustDone || 0))} 题）` : `▶ 开始 · 分 ${blocks.length} 块 · 约 ${plan.estMin} 分钟`}
       </button>
 
       {!done && (

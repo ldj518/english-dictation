@@ -19,6 +19,7 @@
  * 只读：本文件没有任何 INSERT / UPDATE / DELETE。
  */
 import { type Env, json, fail, preflight, dayKey } from '../_utils'
+import { breaksOf, type BreakRow } from '../../../src/lib/breaks'
 
 interface Row {
   [k: string]: unknown
@@ -39,11 +40,15 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
   const today = dayKey()
   const from = dayKey(Date.now() - (days - 1) * 86400000)
   const week7 = dayKey(Date.now() - 6 * 86400000)
+  const ydayKey = dayKey(Date.now() - 86400000)
 
   try {
     /* ── 今日实时 ── */
     const t = await env.DB.prepare(
       `SELECT COUNT(*) AS n,
+              COUNT(DISTINCT word) AS words,
+              SUM(CASE WHEN aud = 1 THEN 1 ELSE 0 END) AS aud_ok,
+              SUM(CASE WHEN aud = 0 THEN 1 ELSE 0 END) AS aud_bad,
               SUM(CASE WHEN correct = 1 AND COALESCE(peek,0) = 0 THEN 1 ELSE 0 END) AS right_n,
               SUM(CASE WHEN COALESCE(peek,0) = 1 THEN 1 ELSE 0 END) AS peek_n,
               SUM(CASE WHEN kind = 'spell' THEN 1 ELSE 0 END) AS spell_n,
@@ -56,7 +61,7 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
     ).bind(studentId, today).first<Row>()
 
     const recent = await env.DB.prepare(
-      `SELECT seq, kind, word, cn, input, correct, peek, ms, at
+      `SELECT seq, kind, word, cn, input, correct, peek, ms, at, seg, choice, aud, re, session_id
          FROM answers WHERE student_id = ? AND day_key = ?
         ORDER BY id DESC LIMIT 14`
     ).bind(studentId, today).all<Row>()
@@ -84,22 +89,55 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
      * 四选一 / 收尾」这个骨架是准的，段时长也用逐题 ms 累加。
      */
     const stamp = await env.DB.prepare(
-      `SELECT seq, kind, correct, peek, ms FROM answers
-        WHERE student_id = ? AND day_key = ? ORDER BY seq, id`
+      `SELECT seq, kind, correct, peek, ms, at, word, seg, re, session_id FROM answers
+        WHERE student_id = ? AND day_key = ? ORDER BY id`
     ).bind(studentId, today).all<Row>()
 
-    const runs: { k: string; qN: number; rightN: number; peekN: number; ms: number; fromSeq: number }[] = []
+    /*
+     * 今天的中断（2026-12-03）：几点走、走前卡在哪题、回来接没接上。
+     * 算法在 lib/breaks（纯函数，有单测），这里只喂流水。必须按 id 排——
+     * 「从头再来」会让题号回到 1，按 seq 排会把后做的排到前面去。
+     */
+    const flow: BreakRow[] = (stamp.results || []).map((r: Row) => ({
+      at: n(r.at), session: String(r.session_id || ''), seq: n(r.seq), kind: String(r.kind || ''),
+      word: String(r.word || ''), correct: n(r.correct) === 1, ms: n(r.ms),
+      seg: r.seg == null ? null : n(r.seg), re: r.re == null ? null : n(r.re),
+    }))
+    const bk = breaksOf(flow, Date.now())
+
+    /*
+     * 段怎么切：优先用逐题流水上的 seg（2026-12-03 起客户端带）——同一场里同一段的题归在一起，
+     * 段名取计划里的（「到期复习：写出来」「再写一批」）。老流水没有 seg，才退回
+     * 「连续同题型算一段」的老办法。两种混在一起时各切各的，别互相并入。
+     */
+    const planRows: Row[] = (() => {
+      try { return JSON.parse(String(plan?.segs || '[]')) as Row[] } catch { return [] }
+    })()
+    const runs: {
+      k: string; qN: number; rightN: number; peekN: number; ms: number; fromSeq: number
+      seg: number | null; label: string; sid: string
+    }[] = []
     for (const r of (stamp.results || [])) {
       const k = String(r.kind || '')
+      const seg = r.seg == null ? null : n(r.seg)
       const last = runs[runs.length - 1]
-      const ms = n(r.ms)
-      if (last && last.k === k) {
+      // 换了场次（会话 id 变了）也另起一段，哪怕 seg 号相同
+      const sameRun = last && (
+        seg == null
+          ? last.seg == null && last.k === k
+          : last.seg === seg && last.sid === String(r.session_id || '')
+      )
+      if (sameRun) {
         last.qN += 1
         last.rightN += n(r.correct) === 1 ? 1 : 0
         last.peekN += n(r.peek) === 1 ? 1 : 0
-        last.ms += ms
+        last.ms += n(r.ms)
       } else {
-        runs.push({ k, qN: 1, rightN: n(r.correct) === 1 ? 1 : 0, peekN: n(r.peek) === 1 ? 1 : 0, ms, fromSeq: n(r.seq) })
+        runs.push({
+          k, qN: 1, rightN: n(r.correct) === 1 ? 1 : 0, peekN: n(r.peek) === 1 ? 1 : 0, ms: n(r.ms), fromSeq: n(r.seq),
+          seg, label: seg != null && planRows[seg] ? String(planRows[seg].label || '') : '',
+          sid: String(r.session_id || ''),
+        } as typeof runs[number])
       }
     }
 
@@ -112,6 +150,7 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
     const dayRows = await env.DB.prepare(
       `SELECT day_key,
               COUNT(*) AS n,
+              COUNT(DISTINCT word) AS words,
               SUM(CASE WHEN correct = 1 AND COALESCE(peek,0) = 0 THEN 1 ELSE 0 END) AS right_n,
               SUM(CASE WHEN COALESCE(peek,0) = 1 THEN 1 ELSE 0 END) AS peek_n,
               SUM(CASE WHEN kind = 'spell' THEN 1 ELSE 0 END) AS spell_n,
@@ -130,15 +169,57 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
     ).bind(studentId, from, today).all<Row>()
 
     /* ── 队列健康 + 未来 7 天 ── */
-    const queue = await env.DB.prepare(
-      `SELECT COUNT(*) AS total,
-              SUM(CASE WHEN master = 2 THEN 1 ELSE 0 END) AS master,
-              SUM(CASE WHEN master < 2 AND due_day <= ? THEN 1 ELSE 0 END) AS due,
-              SUM(CASE WHEN master < 2 AND s < 4 THEN 1 ELSE 0 END) AS weak,
-              SUM(CASE WHEN master < 2 AND lapses >= 4 THEN 1 ELSE 0 END) AS nails,
-              ROUND(AVG(s), 1) AS avg_s
-         FROM word_state WHERE student_id = ?`
-    ).bind(today, studentId).first<Row>()
+    /*
+     * 队列读设备快照，不读 word_state 表（2026-12-03）。
+     *
+     * word_state 只在他点「结算」时才写，而他从 11 月下旬起几乎不结算——
+     * 表停在 11-27 那次，页面上「到期 195」和手机上首页的数对不上。
+     * 快照是答题时 15 秒节流推上来的，才是他此刻的真实队列。
+     * 快照拉不到（从没同步过的身份）才退回表。
+     */
+    const snap = await env.DB.prepare(
+      `SELECT data, updated_at FROM progress_snapshots WHERE student_id = ?`
+    ).bind(studentId).first<Row>()
+    let queue: Row | null = null
+    let snapAt = 0
+    if (snap?.data) {
+      try {
+        const ws = (JSON.parse(String(snap.data)) as { wordState?: Record<string, Record<string, unknown>> }).wordState || {}
+        let total = 0, master = 0, due = 0, weak = 0, nails = 0, batch = 0, sumS = 0
+        for (const s of Object.values(ws)) {
+          if (!s) continue
+          total++
+          const m = n(s.master), S = Number(s.S || 0)
+          if (m === 2) { master++; continue }
+          sumS += S
+          if (String(s.due || '') <= today) due++
+          if (S < 4) weak++
+          if (n(s.lapses) >= 4) nails++
+          /*
+           * 「昨天那批」今天还剩几个：连击中的（昨天首答写对，今天必须再考）
+           * + 昨天碰过、今天到期的（昨天写错的）。这一批今天必考，排课不受数量限制。
+           * 口径和 lib/memory 的 dueBatchOf 前两层一致。
+           */
+          if (String(s.due || '') <= today && (n(s.ss) >= 1 || s.d === ydayKey)) batch++
+        }
+        queue = {
+          total, master, due, weak, nails, batch,
+          avg_s: total > master ? Math.round((sumS / (total - master)) * 10) / 10 : 0,
+        }
+        snapAt = n(snap.updated_at)
+      } catch { queue = null }
+    }
+    if (!queue) {
+      queue = await env.DB.prepare(
+        `SELECT COUNT(*) AS total,
+                SUM(CASE WHEN master = 2 THEN 1 ELSE 0 END) AS master,
+                SUM(CASE WHEN master < 2 AND due_day <= ? THEN 1 ELSE 0 END) AS due,
+                SUM(CASE WHEN master < 2 AND s < 4 THEN 1 ELSE 0 END) AS weak,
+                SUM(CASE WHEN master < 2 AND lapses >= 4 THEN 1 ELSE 0 END) AS nails,
+                ROUND(AVG(s), 1) AS avg_s
+           FROM word_state WHERE student_id = ?`
+      ).bind(today, studentId).first<Row>()
+    }
 
     const forecast = await env.DB.prepare(
       `SELECT due_day AS day, COUNT(*) AS n FROM word_state
@@ -163,6 +244,8 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
       const pickN = n(r?.pick_n)
       return {
         n: n(r?.n),
+        /** 去重后的词数（题数里同一个词可能出两三遍） */
+        words: n(r?.words),
         rightN: n(r?.right_n),
         peekN: n(r?.peek_n),
         spellN: n(r?.spell_n),
@@ -186,10 +269,17 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
       studentId,
       today: {
         ...K(t),
+        /* 音频：今天自动播过的题里，真人录音真播出来的有多少（aud 列 2026-12-03 才有，老数据为空） */
+        audOk: n(t?.aud_ok),
+        audBad: n(t?.aud_bad),
+        breaks: bk.breaks.map(b => ({
+          at: b.at, awayMin: b.awayMin, ret: b.ret, before: b.before, after: b.after || null,
+        })),
+        breaksStat: bk.stat,
         /* 有效时长：优先用 day_log（含思考间隙），没有就用逐题 ms 累加。
            后者偏小但一定有值——他从不动手结算，不能因此显示成 0 分钟。 */
         effSec: n(log?.eff_sec) || Math.round(n(t?.ms_sum) / 1000),
-        segRuns: runs,
+        segRuns: runs.map((r, i) => ({ ...r, live: i === runs.length - 1 })),
         idleSec: n(log?.idle_sec),
         mustDone: n(log?.must_done),
         mustTotal: n(log?.must_total),
@@ -224,6 +314,12 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
         peek: n(r.peek) === 1,
         ms: n(r.ms),
         at: n(r.at),
+        seg: r.seg == null ? null : n(r.seg),
+        segLabel: r.seg != null && planRows[n(r.seg)] ? String(planRows[n(r.seg)].label || '') : '',
+        choice: r.choice == null ? '' : String(r.choice),
+        aud: r.aud == null ? null : n(r.aud),
+        re: r.re == null ? null : n(r.re),
+        stuck: String(r.input || '') === '卡住跳过',
       })),
       /* 日报：以 answers 为准（逐题落库，天然按天累计）；
          day_log 只补「有效时长 / 完成」这两个它独有的字段 */
@@ -244,6 +340,11 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
         weak: n(queue?.weak),
         nails: n(queue?.nails),
         avgS: Number(queue?.avg_s || 0),
+        /** 昨天那批：今天必考的词数 */
+        batch: n(queue?.batch),
+        /* 队列的来源和新鲜度：快照是设备推的（真），表是结算时写的（他从不结算，是旧的） */
+        source: snapAt ? 'snapshot' : 'table',
+        snapAt,
       },
       forecast: (forecast.results || []).map((r: Row) => ({ day: String(r.day), n: n(r.n) })),
       wrong: (wrong.results || []).map((r: Row) => ({

@@ -44,6 +44,12 @@ export interface PlanSeg {
   words: number
   /** 预计交互次数（题数） */
   q: number
+  /**
+   * 这一段的词从哪来（2026-12-03）。只有 choice 用得上：
+   *   'new'  = 刚教的新词，出听音选义（四选一唯一的去处）
+   *   不传   = 到期词。到期词不再出四选一，这一段按拼写出。
+   */
+  from?: 'new' | 'due'
 }
 
 export interface StudyConfig {
@@ -110,13 +116,10 @@ export const DEFAULT_CFG: StudyConfig = {
   maxMinWeekend: 50,
   newWordCap: 6,
   /*
-   * 清账期每天清多少题（不是词）。
+   * 清账期每天清多少个到期词。
    *
-   * 16 → 30（2026-11-21）。16 是「每词一天只碰一遍」时代的数，
-   * 折算下来 review 段 8 个词 16 题，一天只碰 8 个到期词——
-   * 而 U1–U4 有 164 个写不出来的词，一天 8 个要 20 天才过一遍，期末前跑不完两轮。
-   * 30 题在 reviewWordsOf 里折成 15 个词、每词 2 遍：认一遍、写一遍，
-   * 正是「每天 15 个词，每个词过两关」。
+   * 30 题的时候按「每词两遍」折成 15 个词。2026-12-03 起到期词一词一遍、
+   * 全考拼写，30 就是 30 个词——清账档的一天就是一批的上限。
    */
   settlePerDay: 30,
   // 45 → 80（2026-10-31）。45 这个数是在「每词一天只碰一遍」的前提下定的：
@@ -191,6 +194,23 @@ export interface PlanInput {
   perItemSec: number
   /** 本单元是否还有没学的新词（可教学） */
   hasNew: boolean
+  /**
+   * 今天必须排进去的到期词数下限（2026-12-03）。
+   *
+   * 昨天练过、今天到期的那批词是承诺（昨天写错的今天必考、写对连击的今天再考），
+   * 不能因为「按时间倒推只装得下 22 个」就被挤掉。它只抬高到期词数，
+   * 封顶（maxMin）照样管得住总时长。
+   */
+  dueFloor?: number
+  /**
+   * 今天已经写过多少个到期词（2026-12-03）。
+   *
+   * 一天里重开一场（断点没接上、或他自己点「从头重新做」）时传进来，
+   * 排课从今天的额度里扣掉——原计划 22 个、做过 14 个，新的一场只剩 8 个。
+   * 不扣的话每重开一次就是一份全新的 47 题，「后半段永远做不完」就是这么来的。
+   * 已经答过的词本来就不会再到期（答对往后排、答错排明天），所以这里只扣数量。
+   */
+  dueDone?: number
   /** 学校正在讲的单元还剩几个没学过的词（没有则 0） */
   schoolLeft?: number
   /** 爬坡第几周（0/1/2）。不传 = 不爬坡，按下限原值 */
@@ -213,7 +233,7 @@ export interface DayPlan {
   perItemSec: number
   /** 爬坡第几周（0/1/2）；不爬坡时为 2 */
   rampWeek: number
-  /** 今天该清的到期词数（可能小于 dueN，剩下的顺延不丢） */
+  /** 今天这一批到期词数（一词一遍；池子里剩下的顺延到后面几天，不丢） */
   dueN: number
   /** 今天该学的新词数（含学校单元保底词） */
   newN: number
@@ -319,7 +339,8 @@ function tierNoteOf(tier: Tier, schoolN: number): string {
 /** 段规格表：每段的「人均耗时」用于估算（秒/题） */
 const SEG_SEC: Record<SegKind, number> = {
   warm: 8, learn: 25, review: 20, recall: 22, choice: 9,
-  spell: 24, drill: 14, paper: 40, sent: 45, mean: 30, test: 16, wrap: 30,
+  // 加练（钉子词 / 变式重复）2026-12-03 起只出拼写，按拼写的价算，别按原来的 14 秒
+  spell: 24, drill: 24, paper: 40, sent: 45, mean: 30, test: 16, wrap: 30,
   // 基础词只考写，和拼写同价：一个词真写出来约 24 秒
   base: 24,
 }
@@ -329,19 +350,23 @@ function seg(k: SegKind, label: string, words: number, q: number): PlanSeg {
   return { k, label, words, q, min }
 }
 
+/** 到期词一段最多几个词：约 4 分钟，一段正好是一块（见 blocksOf） */
+export const DUE_SEG_MAX = 12
+
 /**
- * 到期复习段该排几个词。
+ * 到期词分几段写：每段最多 DUE_SEG_MAX 个词，各段一样长。
  *
- * 题数由时长定，词数压到题数的一半（最少 6 个）——平均每词 2 遍。
- * 2026-10-31 之前 words === q，一个词一天只碰一遍：首遍答错就停 S=1，
- * 第二天照样到期，到期池从 56 涨到 108，清账档天天触发。
- * 多复现一遍不是加量（题数没变），是把同样的时间用在同一个词上。
+ * 22 个词 → 11 + 11；30 个 → 10 + 10 + 10；7 个 → 一段。
+ * 以前是 55% / 45% 两段：清账档 17 + 13，前一段 5.7 分钟——
+ * 一块太长就和没分块一样。
  */
-function reviewWordsOf(q: number): number {
-  // 到期池空了（当天已经清完）就别再占位：留 6 个词 + 0 题会让题库
-  // 按「词数」出满 6 道，计划的时长估算和实际题数对不上
-  if (q <= 0) return 0
-  return Math.max(6, Math.ceil(q / 2))
+export function dueChunks(n: number, max = DUE_SEG_MAX): number[] {
+  if (n <= 0) return []
+  const parts = Math.ceil(n / max)
+  const size = Math.ceil(n / parts)
+  const out: number[] = []
+  for (let left = n; left > 0; left -= size) out.push(Math.min(size, left))
+  return out
 }
 
 /**
@@ -395,34 +420,42 @@ export function buildPlan(inp: PlanInput): DayPlan {
   /** 教学段只排一批：正常档就是新词额度，其他档就是学校保底词 */
   const teachN = tier === 'restart' ? 0 : Math.max(schoolN, newN)
 
-  // 今天能处理多少到期词：按「每词 2 轮（拼写 + 选义）」估容量
+  /*
+   * 今天写多少个到期词：一词一遍，词数 = 题数。
+   *
+   * 22 分钟 × 0.42 = 9 分钟复习时间，按单题 18 秒再乘 1.35（答错后要走闭卷回忆，
+   * 一道拼写实际比「单题手速」长）→ 22 个词。以前乘 1.8、再按「每词两遍」折半，
+   * 同样 9 分钟只碰到 8 个词——到期池里 97 个词排队，每天摸 8 个，一轮要十二天，
+   * 第二轮开始时第一轮早忘光了。
+   *
+   * 一天 22 个上下、其中大半是昨天那批（见 memory.dueBatchOf），这就是「一批」：
+   * 昨天写错的今天回来，写对连着的今天再考，写满三天进观察期才离开这一批。
+   */
   const reviewMin = Math.max(3, Math.round(minMin * 0.42))
-  const capByTime = Math.floor((reviewMin * 60) / (perItem * 1.8))
-  let dueToday = Math.min(inp.dueN, Math.max(6, capByTime))
-  if (tier === 'settle') dueToday = Math.min(inp.dueN, cfg.settlePerDay)
-  if (tier === 'restart') dueToday = Math.min(inp.dueN, 12)
+  const capByTime = Math.floor((reviewMin * 60) / (perItem * 1.35))
+  let room = Math.min(inp.dueN, Math.max(6, capByTime))
+  if (tier === 'settle') room = Math.min(inp.dueN, cfg.settlePerDay)
+  if (tier === 'restart') room = Math.min(inp.dueN, 12)
+  /*
+   * 今天已经写过的不重排（见 PlanInput.dueDone）：额度先扣掉它们，
+   * 再和「昨天那批」的下限取大——下限是承诺，不因为今天已经做了几题就被挤掉
+   * （那批词今天都还没碰过，碰过的词本来就不会再到期）。
+   */
+  const dueDone = Math.max(0, Math.round(inp.dueDone || 0))
+  const dueFloor = Math.min(inp.dueN, Math.max(0, Math.round(inp.dueFloor || 0)))
+  const dueToday = Math.min(inp.dueN, Math.max(Math.max(0, room - dueDone), dueFloor))
 
   const segs: PlanSeg[] = []
 
   /*
-   * ── 预习：先听一遍、看一遍，再去考同一批词（不判分）──
+   * ── 预习卡不排了（2026-12-03）──
    *
-   * 2026-11-02 从 3 个扩到 8 个。当天 D1 的实账：到期 118 个词，S 最高只有 2.3
-   * （1.0 有 59 个、1.5 有 40 个），一个都没爬过 3。首答正确率 37%，而答错一次
-   * S 就归 1——一个 S=1 的词要连续 4 次答对才够到拼写门槛（canSpell 要 S≥4），
-   * 概率 1.9%，等于这批词永远不会被写、永远不会涨。池子每天到期 59 个、只清 16 个，
-   * 差额补不上，只会越堆越大。
-   *
-   * 37% 是裸考的正确率：小学词几乎忘光、音形对不上，冷启动只能瞎猜。
-   * 同一场里先给一遍再看，正确率才起得来——这是唯一能把 S 从 1.5 抬出去的杠杆。
-   *
-   * 成本很低：flash 卡每个约 8 秒，8 个多花 40 秒，且不判分、不计入必做。
+   * 预习卡上写着完整英文，只能给「今天不考拼写」的词看。到期词现在全考拼写
+   * （见下面「四选一」那段），一个能看的都没有——留着就是一张 0 题的空段。
    */
-  const previewN = tier === 'restart' ? 0 : Math.min(8, inp.dueN)
-  if (previewN > 0) segs.push(seg('warm', `预习 ${previewN} 个词`, previewN, previewN))
 
   /*
-   * 基础词段（v12）——紧跟在预习后面。
+   * 基础词段（v12）——排在最前面。
    *
    * 位置有讲究：这一段全是小学词（go / big / school / apple），他大概率会写，
    * 开局先给 5 道「我会」的题，比一上来就是 15 个错的词更坐得住。
@@ -434,10 +467,28 @@ export function buildPlan(inp: PlanInput): DayPlan {
   const baseN = Math.max(0, Math.min(8, inp.baseN || 0))
   if (baseN > 0) segs.push(seg('base', `基础词 ${baseN} 个`, baseN, baseN))
 
-  // ── 教学段统一放热身之后：趁还没疲劳把新课过一遍，教完立刻提取 ──
+  // ── 新课：教 → 听音选义 → 写 ──
   if (teachN > 0) {
     segs.push(seg('learn', `新课 ${teachN} 个词`, teachN, teachN))
+    /*
+     * 四选一唯一的去处：刚教过的词（2026-12-03）。
+     *
+     * 到期词上的四选一已经被实账否掉了：新规则后七天首答 16/69 = 23%，
+     * 四选一的瞎蒙线是 25%——他不认得，靠的是蒙。答错还得再写一遍，
+     * 一道题先花 13 秒蒙、再花 20 秒写，不如直接写。
+     *
+     * 新词不一样：教学卡刚给过「音 → 形 → 义」，紧接着听音选义是第一次提取，
+     * 答案是中文意思、不露拼写，不泄题。先给几个做得出来的，再进拼写。
+     */
+    segs.push({ ...seg('choice', '新词先认一遍', teachN, teachN), from: 'new' })
     segs.push(seg('recall', '刚教的写一遍', teachN, teachN))
+  }
+
+  /** 到期词分几段写，每段十来个词、约 4 分钟：第一段叫「到期复习」，后面的叫「再写一批」 */
+  const pushDue = (list: PlanSeg[], n: number) => {
+    dueChunks(n).forEach((c, i) => {
+      list.push(i === 0 ? seg('review', '到期复习：写出来', c, c) : seg('spell', '再写一批', c, c))
+    })
   }
 
   if (tier === 'restart') {
@@ -451,100 +502,69 @@ export function buildPlan(inp: PlanInput): DayPlan {
     segs.push(seg('sent', '拼两句老句子', 2, 2))
   } else if (tier === 'settle' || tier === 'recover') {
     // 只清到期。清账要清得多，恢复只清一半
+    pushDue(segs, dueToday)
     /*
-     * 选义段从「到期数的一半」收到「四分之一」，最少 4 题（2026-11-02）。
-     *
-     * 理由不是省时间，是这一段和「到期复习」撞题型：到期池现在 118 个词
-     * 全是 S<4，review 段出的本来就是听音选义（canSpell 要 S≥4 才给拼写）。
-     * 同一批词、同一个题型，前后各来一遍，第二遍纯属重复劳动——
-     * 而这 6 题省下来刚好换 8 个词的预习（预览）。
-     *
-     * 留 4 题的作用是「换一批词」：review 段吃前 8 个，选义段往后取，
-     * 让当天见过的词从 8 个扩到 10 个以上，而不是在原地里打转。
-     */
-    const half = Math.max(4, Math.floor(dueToday / 4))
-    // 词数减半、题数不变：同样时间，每个词多做一遍（见 qbank 的 pushGraded）。
-    // 到期池清得慢一点没关系——S 涨上去之后这些词本来就不用天天来。
-    segs.push(seg('review', '到期复习', reviewWordsOf(dueToday), dueToday))
-    /*
-     * 纸笔紧跟到期复习，别排在选义后面。
+     * 纸笔紧跟到期复习，别排在后面。
      * 积压档一天只有 39 题，他工作日就做 20–40 题——排在第 37 题等于没排。
      * 刚复习完的词正好拿来写，是这一段最该验的东西。
      */
     if (!inp.paperOff && (dueToday > 0 || paperN > 0)) segs.push(seg('paper', '纸笔 3 词', 3, 3))
     // 钉子词从 5 词 10 题收到 3 词 6 题：错 ≥4 次的词本来就在到期池里排最前，
     // review 段第一个就考它们，这一段只是换题型的补充，不需要再来 10 道
-    if (inp.nailN > 0) segs.push(seg('drill', `钉子词 ${Math.min(3, inp.nailN)} 个`, Math.min(3, inp.nailN), Math.min(3, inp.nailN) * 2))
-    segs.push(seg('choice', '听音选义', half, half))
+    if (inp.nailN > 0) segs.push(seg('drill', `钉子词 ${Math.min(3, inp.nailN)} 个`, Math.min(3, inp.nailN), Math.min(3, inp.nailN)))
     // 积压期只读不出：读懂整句不占工作记忆，拼装会拖慢清账节奏
     if (tier === 'settle') segs.push(seg('mean', '读懂两句', 2, 2))
   } else if (tier === 'sun') {
     /*
-     * 周日：先动笔，再周测。
+     * 周日：周测 + 到期复习。
      *
-     * 纸笔原来排在第 7 段（周测、到期复习、钉子词之后）。11-01 实测：
-     * 他走到周测就用完了耐心，20:40 收工，纸笔 0 词 0 张照片——
-     * 最该练的「提笔写」永远轮不到。4 个词连写带拍照约 3 分钟，
-     * 挪到教学段之后、周测之前，他必然遇到。
+     * 周测原来是 30 道四选一。四选一只留新课之后，周测改成「写 14 个词」——
+     * 卷面上要写的就是这些，认不认得在卷面上不算分。
+     * 纸笔原来排在第 7 段，11-01 实测他走到周测就用完了耐心（纸笔 0 词），
+     * 所以纸笔（开着的话）排在周测之前。
      */
     if (!inp.paperOff) segs.push(seg('paper', '纸笔 4 词', 4, 4))
-    segs.push(seg('test', '周测 30 题', 30, 30))
-    const sunRv = Math.max(8, Math.floor(dueToday * 0.5))
-    segs.push(seg('review', '到期复习', reviewWordsOf(sunRv), sunRv))
-    if (inp.nailN > 0) segs.push(seg('drill', `钉子词 ${Math.min(5, inp.nailN)} 个`, Math.min(5, inp.nailN), Math.min(5, inp.nailN) * 2))
+    segs.push(seg('spell', '周测：写出来', 14, 14))
+    pushDue(segs, Math.max(8, Math.floor(dueToday * 0.5)))
+    if (inp.nailN > 0) segs.push(seg('drill', `钉子词 ${Math.min(5, inp.nailN)} 个`, Math.min(5, inp.nailN), Math.min(5, inp.nailN)))
     segs.push(seg('mean', '读懂 4 句', 4, 4))
     segs.push(seg('sent', '拼出 4 句', 4, 4))
     segs.push(seg('drill', '错题归类复盘', 0, 8))
+    // （复盘 8 题是不判必做的加练：钉子词各写一遍）
   } else if (tier === 'sat') {
     // 周六：清账 + 书写
-    const n = Math.min(dueToday, 28)
-    segs.push(seg('review', '到期复习', reviewWordsOf(n), n))
-    if (inp.nailN > 0) segs.push(seg('drill', `钉子词 ${Math.min(5, inp.nailN)} 个`, Math.min(5, inp.nailN), Math.min(5, inp.nailN) * 2))
+    pushDue(segs, Math.min(dueToday, 28))
+    if (inp.nailN > 0) segs.push(seg('drill', `钉子词 ${Math.min(5, inp.nailN)} 个`, Math.min(5, inp.nailN), Math.min(5, inp.nailN)))
     if (!inp.paperOff) segs.push(seg('paper', '纸笔 8 词', 8, 8))
     segs.push(seg('mean', '读懂 4 句', 4, 4))
     segs.push(seg('sent', '拼出 4 句', 4, 4))
-    segs.push(seg('choice', '混合小测', 20, 20))
+    // 原「混合小测 20 题」全是到期词上的四选一，去掉（理由见上面 choice 那段）
   } else {
     // 正常工作日：先认词，再读整句，最后拼句。
     // 顺序不能反：句意选择会显示整句英文，排在拼写前面就等于把答案给出去。
-    segs.push(seg('review', '到期复习', reviewWordsOf(dueToday), dueToday))
-    /*
-     * 工作日也要动笔（v9）。
-     *
-     * 他的主要症状是「纸上提笔写不出来」，而改之前纸笔段只在周末和清账/重启档出现——
-     * 一周动笔 2–3 次、每次 2–8 个词，工作日一个都不写。光靠选择题提不上书写。
-     *
-     * 位置押在「到期复习」之后：刚认过一轮就写，是对这一轮的真检验。
-     * 别再往后排了——他工作日一场只坐 2.5–10 分钟（20–40 题），
-     * 排在「巩固」之后是第 40 题，等于不存在（11-01 周日版纸笔 0 词就是这么来的）。
-     * 3 个词连写带拍照判分约 2 分钟。到期池空的时候不排——没有词可写，qbank 会产出空段。
-     */
+    pushDue(segs, dueToday)
+    // 纸笔（开着的话）紧跟到期词：刚写过的词正好拿去在纸上再验一遍
     if (!inp.paperOff && (dueToday > 0 || paperN > 0)) segs.push(seg('paper', '纸笔 3 词', 3, 3))
-    segs.push(seg('choice', '听音选义', Math.max(5, Math.min(dueToday, 10)), Math.max(5, Math.min(dueToday, 10))))
-    // 段名写「巩固」不写「拼写」：这一段按词的 S 分流，
-    // S 低的词出的是听音选义，写「拼写」就和实际题型对不上
-    segs.push(seg('spell', '巩固', Math.max(5, Math.min(dueToday, 10)), Math.max(5, Math.min(dueToday, 10))))
     segs.push(seg('mean', '读懂 3 句', 3, 3))
     segs.push(seg('sent', '拼出 3 句', 3, 3))
   }
-
-  // ── 缺口填充（顺序不能反）：还堆着到期词就先清到期，队列空了才做变式重复 ──
-  // 旧逻辑直接补变式重复，结果清账期 182 个词到期、只清 26 个，
-  // 剩下 11 分钟却拿去「同词换题型」——放着 156 个到期词不管，纯属浪费。
+  /*
+   * ── 缺口填充：只补变式重复，不再补「继续清到期」（2026-12-03）──
+   *
+   * 到期词现在是一批一批给的（二十几个词，见 dueBatchOf）。以前这里还按
+   * 剩余分钟数往回加到期词——清账档排了 30 个词、再补 26 个，一场 56 个词，
+   * 「一批」又变回了清不完的账。分钟数不够的那部分用不判必做的加练去填，
+   * 到期词的数只由上面那一段决定。
+   */
   let estMin = segs.reduce((s, x) => s + x.min, 0)
-  let gap = minMin - estMin - 1   // 留 1 分钟收尾
-  const remainingDue = inp.dueN - dueToday
-  if (gap > 1 && remainingDue >= 4) {
-    const byDue = Math.min(remainingDue, cfg.fillMax, Math.round((gap * 60) / SEG_SEC.review))
-    if (byDue >= 3) {
-      segs.push(seg('review', `继续清到期 +${byDue} 题`, reviewWordsOf(byDue), byDue))
-      dueToday += byDue
-      estMin += Math.round(((byDue * SEG_SEC.review) / 60) * 10) / 10
-      gap = minMin - estMin - 1
-    }
-  }
+  const gap = minMin - estMin - 1   // 留 1 分钟收尾
   if (gap > 1) {
-    const fillQ = Math.min(cfg.fillMax, Math.round((gap * 60) / SEG_SEC.drill))
+    /*
+     * 加练最多 12 题（2026-12-03）。以前只受 fillMax=40 限制：恢复档排得短，
+     * 一下补出「变式重复 40 题」——十来个钉子词各写四遍，题库从 28 题涨到 68 题，
+     * 他看到的还是「还剩 40 道」。加练是不判必做的填充料，不该比正课还长。
+     */
+    const fillQ = Math.min(FILL_Q_MAX, cfg.fillMax, Math.round((gap * 60) / SEG_SEC.drill))
     if (fillQ >= 4) {
       segs.push(seg('drill', `变式重复 ${fillQ} 题`, Math.ceil(fillQ / 2), fillQ))
       estMin += Math.round(((fillQ * SEG_SEC.drill) / 60) * 10) / 10
@@ -666,6 +686,87 @@ export function rotateByUnit<T extends { word: string; state?: { lapses?: number
   const mine = rest.filter(x => unitOf(x.word) === todayUnit)
   const others = rest.filter(x => unitOf(x.word) !== todayUnit)
   return [...nails, ...mine, ...others]
+}
+
+/** 加练段一次最多排几题（见 buildPlan 里的缺口填充） */
+export const FILL_Q_MAX = 12
+
+/** 一块大约几分钟（见 blocksOf）。实测他连续做题多在 0–5 分钟，一块就是一个「坐得住」的长度 */
+export const BLOCK_MIN = 5
+
+export interface PlanBlock {
+  /** 第几块（0 起） */
+  i: number
+  /** 给人看的名字 */
+  label: string
+  /** 这一块盖住哪几段（闭区间） */
+  fromSeg: number
+  toSeg: number
+  q: number
+  min: number
+}
+
+/** 段名的短说法：「到期复习：写出来」→「到期复习」，「基础词 5 个」→「基础词」 */
+function shortLabel(label: string): string {
+  return (label.split(/[：:]/)[0] || label).replace(/\s*\d+.*$/, '').trim() || label
+}
+
+/**
+ * 把一场切成几块（2026-12-03）。
+ *
+ * 实账（11-28 起）：38 次中途切走，76% 是答错之后走的；连续做题大多在 0–5 分钟。
+ * 他看到的进度是「已做 12/47」——还剩 35 道，怎么算都做不完，走是正常的。
+ * 一块一块给：每块约 5 分钟、十来道题，屏幕上写「第 2 块，还剩 2 块」。
+ * 块的边界也是允许歇脚的地方——一块做完再走，回来从下一块接着。
+ *
+ * 规则：按段的顺序往下装，装够 4 分钟就收一块（段不拆开——拆开会让
+ * 「第 13 题到第 18 题」这种说法既难懂也没法在段进度条上对出来）。
+ * 剩下的段凑不满 2 分钟就并进上一块，免得最后孤零零一个 30 秒的小块。
+ * wrap 和没有题的段不算。
+ */
+export function blocksOf(segs: PlanSeg[]): PlanBlock[] {
+  const live = segs
+    .map((s, idx) => ({ s, idx }))
+    .filter(x => x.s.k !== 'wrap' && x.s.q > 0)
+  const out: PlanBlock[] = []
+  let cur: { fromSeg: number; toSeg: number; q: number; min: number; names: string[] } | null = null
+  const close = () => {
+    if (!cur) return
+    const last = out[out.length - 1]
+    // 凑不满 2 分钟的小尾巴并进上一块
+    if (last && cur.min < 2 && last.min + cur.min <= BLOCK_MIN + 3) {
+      last.toSeg = cur.toSeg
+      last.q += cur.q
+      last.min = Math.round((last.min + cur.min) * 10) / 10
+      return
+    }
+    out.push({
+      i: out.length, fromSeg: cur.fromSeg, toSeg: cur.toSeg, q: cur.q, min: cur.min,
+      label: cur.names.length > 1 ? `${cur.names[0]} 等 ${cur.names.length} 段` : cur.names[0],
+    })
+  }
+  for (const { s, idx } of live) {
+    /*
+     * 这一段放进去会撑到七分钟以上，而手上这一块已经有两分钟了 → 先收块。
+     * 不收的话「4 分钟收一块」只在加进去**之后**才判断，
+     * 一个 5.7 分钟的到期复习段前面挂一个 1.5 分钟的小段，出来就是 7.2 分钟一块。
+     */
+    /*
+     * 这一段自己就有 4 分钟以上（一个到期复习段），而上一块已经有东西了 → 它另起一块。
+     * 不另起的话 1.5 分钟的小段挂在 5.7 分钟的大段前面，出来一块 7.2 分钟。
+     */
+    if (cur && ((cur.min >= 2 && cur.min + s.min > BLOCK_MIN + 1) || s.min >= BLOCK_MIN - 1)) {
+      close(); cur = null
+    }
+    cur = cur || { fromSeg: idx, toSeg: idx, q: 0, min: 0, names: [] }
+    cur.toSeg = idx
+    cur.q += s.q
+    cur.min = Math.round((cur.min + s.min) * 10) / 10
+    cur.names.push(shortLabel(s.label))
+    if (cur.min >= 4) { close(); cur = null }
+  }
+  close()
+  return out.map((b, i) => ({ ...b, i }))
 }
 
 /**

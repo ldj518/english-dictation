@@ -5,11 +5,11 @@
  * 不引测试框架：见 scripts/run-tests.mjs 顶部说明。
  */
 import {
-  gradeWord, newState, isNail, dueWordList, queueHealth,
+  gradeWord, newState, isNail, dueWordList, queueHealth, dueBatchOf,
   migrateFromLegacy, assertMigration, S_MAX, S_MASTER, LAPSES_NAIL, RETRY_CAP,
   type WordState,
 } from '../src/lib/memory'
-import { BATCH, QUEUE_MAX, capQueue, shouldFlush } from '../src/lib/answerQueue'
+import { BATCH, QUEUE_MAX, capQueue, shouldFlush, nextSeq } from '../src/lib/answerQueue'
 import { MID_WORDS, PAST_VERBS, EXAM_DAYS, spellTip } from '../src/data/midterm'
 import { FLAT_BLANKS, judgeWord, judgePast, judgeBlank } from '../src/lib/examJudge'
 import { buildSteps, retryStepsOf, RETRY_DAY_MAX } from '../src/lib/examPlan'
@@ -20,8 +20,8 @@ import {
   buildPlan, tierOf, gateCheck, mustTotalOf, mergeCfg, newAllowOf,
   rampWeekOf, rampMinOf, perItemSecOf, capHit, settleDaysLeft,
   lastStudyDay, gapDaysOf, recentSentsOf, rotateUnitOf, rotateByUnit,
-  dedupeRecs,
-  DEFAULT_CFG, type PlanInput,
+  dedupeRecs, blocksOf, dueChunks, DUE_SEG_MAX, FILL_Q_MAX, MUST_SEGS,
+  DEFAULT_CFG, type PlanInput, type PlanSeg,
 } from '../src/lib/plan'
 import {
   gateOf, gradePaper, makeRun, patchLeft, buildPaper, unitWords,
@@ -36,7 +36,9 @@ import { sentUnitIds, getSentUnit, pickSents, cnDistractors, contentSet, isNearD
 import { scrambleOrder, judgeSentence, buildQBank, canSpell, spellHint } from '../src/lib/qbank'
 import { schoolUnitOf } from '../src/lib/school'
 import { inTeachScope, basePickOf, freshPoolOf, TEACH_UNITS } from '../src/lib/dayScope'
-import { judge } from '../src/lib/storage'
+import { judge, freezeBaseWords, type DayStash } from '../src/lib/storage'
+import { composeToday, fillMissingAudio, NAIL_CAP } from '../src/lib/todayPlan'
+import { breaksOf, type BreakRow } from '../src/lib/breaks'
 import { BASE_WORDS_ORDER } from '../src/lib/data'
 import type { Progress } from '../src/types'
 import wordsJson from '../src/data/words.json'
@@ -483,7 +485,8 @@ t('战报六块齐全且结论只讲事实', (x: T) => {
   ]
   const d = buildReport(p, plan, recs, '2026-10-28')
   x.eq(d.score, 67, '首答对 2/3')
-  x.eq(d.dueOk, 1, '到期对 1 个')
+  // 「再写一批」（spell 段）现在也是到期词的段，第 1 段那个拼写对的也算到期词
+  x.eq(d.dueOk, 2, '到期对 2 个')
   const txt = reportText(d)
   for (const k of ['①', '②', '③', '④', '⑤', '⑥']) x.ck(txt.includes(k), `缺第 ${k} 块`)
   x.ck(txt.includes('速答 1 题'), '结论提到速答不计掌握')
@@ -972,7 +975,8 @@ t('每日计划：句子关 6 句且排在拼写之后', (x: T) => {
   const meanN = p.segs.filter(s => s.k === 'mean').reduce((a, s) => a + s.q, 0)
   x.eq(sentN, 3, '意群拼装 3 句')
   x.eq(meanN, 3, '句意选择 3 句')
-  const iSpell = kinds.indexOf('spell')
+  // 到期词最多排成一段 review（12 个词以内没有「再写一批」），所以取最后一段到期词的位置
+  const iSpell = Math.max(kinds.lastIndexOf('spell'), kinds.lastIndexOf('review'))
   const iMean = kinds.indexOf('mean')
   const iSent = kinds.indexOf('sent')
   x.ck(iSpell >= 0 && iMean > iSpell, '句意选择必须在拼写之后（整句英文里含答案）')
@@ -1006,13 +1010,16 @@ t('周末档优先于清账档，但积压到两倍阈值就让位', (x: T) => {
   x.eq(tierOf(11, 200, DEFAULT_CFG, '2026-10-31'), 'restart', '断档最优先')
 })
 
-t('周末档：到期 108 时复习段每词两遍，段不会被 0 题占位', (x: T) => {
+t('周末档：到期 108 时复习段一词一遍，每段不超过 12 个词，段不会被 0 题占位', (x: T) => {
   // 2026-11-01 周日的真实状况（10-31 收工后到期池 108）
   const p = buildPlan(planIn({ dayKey: '2026-11-01', gapDays: 1, dueN: 108, weakN: 100, nailN: 52, hasNew: true }))
   x.eq(p.tier, 'sun', '周日走周日档，不被清账拦下')
-  const rv = p.segs.find(s => s.k === 'review')
-  x.ck(!!rv && rv.q > 0, '有到期复习段')
-  x.ck(!!rv && rv.words < rv.q, `复习段题数应多于词数：${rv?.q} 题 / ${rv?.words} 词`)
+  const rv = p.segs.filter(s => (s.k === 'review' || s.k === 'spell') && !s.label.startsWith('周测'))
+  x.ck(rv.length > 0, '有到期复习段')
+  // 2026-12-03：一词一遍。以前「词数是题数的一半」，第二遍是二十秒前的短时记忆
+  x.ck(rv.every(s => s.q === s.words), `题数就是词数：${rv.map(s => s.q + '/' + s.words).join(' ')}`)
+  x.ck(rv.every(s => s.q <= DUE_SEG_MAX), `每段不超过 12 个词：${rv.map(s => s.q).join(' ')}`)
+  x.eq(p.segs.find(s => s.label.startsWith('周测'))?.q, 14, '周测写 14 个词')
 
   // 到期池空了也不能排出一个「6 词 0 题」的段（题库会按词数出满 6 道）
   const idle = buildPlan(planIn({ dayKey: '2026-11-01', gapDays: 0, dueN: 0, weakN: 0, nailN: 0, hasNew: true }))
@@ -1020,31 +1027,22 @@ t('周末档：到期 108 时复习段每词两遍，段不会被 0 题占位', 
   x.ck(empty.every(s => s.q > 0 && s.words > 0), '没有「0 题的复习段」')
 })
 
-t('到期复习：题数比词多时同词多遍，且不混题型（防泄题）', (x: T) => {
+t('到期复习：一词一遍、全出拼写，各段的词不重复（到期词不再出四选一）', (x: T) => {
   const wj = wordsJson as { word: string; cn: string }[]
-  const due = wj.slice(0, 60).map(w => ({ word: w.word, cn: w.cn }))
+  const due = wj.slice(0, 60).map(w => ({ word: w.word, cn: w.cn, S: 1 }))
   const plan = buildPlan(planIn({ dayKey: '2026-10-29', gapDays: 1, dueN: 100, weakN: 80, nailN: 0, hasNew: false }))
   x.eq(plan.tier, 'settle', '先确认是清账档')
-  const rv = plan.segs.find(s => s.k === 'review')
-  x.ck(!!rv, '有到期复习段')
-  x.ck(!!rv && rv.q > rv.words, `复习段题数应多于词数：${rv?.q} 题 / ${rv?.words} 词`)
-
   const bank = buildQBank({
     plan, dueWords: due, newWords: [], fileMap: new Map(), profileId: 't', enter: 1,
   })
-  const si = plan.segs.findIndex(s => s.k === 'review')
-  const qs = bank.qs.filter(q => q.seg === si)
-  const cnt = new Map<string, number>()
-  const kinds = new Map<string, Set<string>>()
-  for (const q of qs) {
-    cnt.set(q.word, (cnt.get(q.word) || 0) + 1)
-    if (!kinds.has(q.word)) kinds.set(q.word, new Set())
-    kinds.get(q.word)!.add(q.kind)
-  }
-  x.ck(qs.length > cnt.size, `题数应大于词数：${qs.length} 题 / ${cnt.size} 词`)
-  x.ck([...cnt.values()].every(n => n >= 2), '每个词至少出 2 遍')
-  // 选义题的四个选项里就摆着拼写答案，同一段里先选义再拼写等于送分
-  x.ck([...kinds.values()].every(s => s.size === 1), '同一词在复习段里只有一种题型')
+  const dueSis = plan.segs.map((s, i) => i).filter(i => ['review', 'spell'].includes(plan.segs[i].k))
+  const qs = bank.qs.filter(q => dueSis.includes(q.seg))
+  // 2026-12-03：到期词上的四选一首答 23%，等于瞎蒙线，全部改成拼写
+  x.ck(qs.length > 0 && qs.every(q => q.kind === 'spell'), '到期词的题全是拼写，一道四选一都没有')
+  const words = qs.map(q => q.word)
+  x.eq(new Set(words).size, words.length, `一词一遍：${qs.length} 题 / ${new Set(words).size} 个词`)
+  // 加练段（钉子词 / 变式重复）也不再出四选一
+  x.ck(bank.qs.every(q => q.kind !== 'pick'), '整场没有四选一（到期词、钉子词都不出）')
 })
 
 t('重启档：教的和考的是同一批词（教 12 考 8）', (x: T) => {
@@ -1164,10 +1162,33 @@ t('拼写分级：S=1 的词出听音选义，不逼默写', (x: T) => {
   const bank = buildQBank({ plan, dueWords: due, newWords: [], fileMap: new Map(), profileId: 't', enter: 1 })
   const spellWords = bank.qs.filter(q => q.kind === 'spell').map(q => q.word)
   const weak = due.filter(w => w.S < 4).map(w => w.word)
-  x.ck(spellWords.every(w => !weak.includes(w)),
-    `S=1 的词不该出拼写，但出了：${spellWords.filter(w => weak.includes(w)).join(',')}`)
-  x.ck(spellWords.length > 0, '也不能一道拼写都没有，那就变成纯选择题了')
-  x.ck(bank.qs.filter(q => q.kind === 'pick').length > 0, '拼不出的词出听音选义')
+  /*
+   * 2026-12-03 改判：到期词不再按 S 分流，S=1 的词也出拼写。
+   * 账：新规则后七天，到期词上的四选一首答 16/69 = 23%，瞎蒙线是 25%——
+   * 他不认得，是靠蒙；答错还得再写一遍。canSpell 留着给老存档，不再决定出什么题。
+   */
+  x.ck(weak.every(w => spellWords.includes(w)),
+    `S=1 的词也要写，漏了：${weak.filter(w => !spellWords.includes(w)).join(',')}`)
+  x.eq(bank.qs.filter(q => q.kind === 'pick').length, 0, '到期词一道四选一都不出')
+})
+
+t('听音选义只给刚教的新词，选项是中文、不露拼写', (x: T) => {
+  const wj = wordsJson as { word: string; cn: string }[]
+  const newWords = wj.slice(80, 86).map(w => ({ word: w.word, cn: w.cn }))
+  const dueWords = wj.slice(0, 8).map(w => ({ word: w.word, cn: w.cn, S: 1 }))
+  const plan = buildPlan(planIn({ dayKey: '2026-10-29', dueN: 8, hasNew: true, schoolLeft: 6 }))
+  const c = plan.segs.find(s => s.k === 'choice')
+  x.ck(!!c && c.from === 'new', '有四选一段，而且标明是新词的')
+  const order = plan.segs.map(s => s.k)
+  x.ck(order.indexOf('learn') < order.indexOf('choice') && order.indexOf('choice') < order.indexOf('recall'),
+    `顺序是 教 → 认 → 写：${order.join(',')}`)
+  const bank = buildQBank({ plan, dueWords, newWords, fileMap: new Map(), profileId: 't', enter: 1 })
+  const picks = bank.qs.filter(q => q.kind === 'pick')
+  x.eq(picks.length, 6, '新词每个出一道四选一')
+  x.ck(picks.every(q => newWords.some(w => w.word === q.word)), '四选一只考新词')
+  x.eq(picks[0].options.length, 6, '一个对的 + 五个干扰项')
+  // 防泄题：选项里不能出现这个英文单词本身
+  x.ck(picks.every(q => q.options.every(o => !o.text.toLowerCase().includes(q.word.toLowerCase()))), '选项是中文意思，不含英文拼写')
 })
 
 t('写错过的词下次必须再写：S=1 也照出拼写', (x: T) => {
@@ -1223,7 +1244,7 @@ t('写错过的词下次必须再写：S=1 也照出拼写', (x: T) => {
   x.ck(leak.length === 0, `预习卡泄了要默写的词：${leak.join(',')}`)
 })
 
-t('拼写分级：刚教的词全拼（教学段不能被分级砍掉）', (x: T) => {
+t('刚教的词全拼（教学段之后紧跟着写）', (x: T) => {
   const due = [
     { word: 'hold on', cn: '别挂断', S: 1 },
     { word: 'darling', cn: '亲爱的', S: 1 },
@@ -1606,7 +1627,8 @@ t('纸笔段排在周测之前（否则他走到周测就收工，一个词都�
   // 2026-11-01 实测：周日 14 分钟，走到周测就用完耐心，纸笔 0 词 0 张照片。
   const sun = buildPlan(planIn({ dayKey: '2026-11-01', gapDays: 1, dueN: 60, weakN: 8, nailN: 3 }))
   const iP = sun.segs.findIndex(s => s.k === 'paper')
-  const iT = sun.segs.findIndex(s => s.k === 'test')
+  // 2026-12-03：周测从「30 道四选一」改成「写 14 个词」，kind 是 spell，靠 label 认
+  const iT = sun.segs.findIndex(s => s.label.startsWith('周测'))
   x.ck(iP >= 0, '周日要有纸笔段')
   x.ck(iP < iT, '纸笔必须排在周测前面')
   x.eq(sun.segs[iP].q, 4, '周日的纸笔收到 4 个词（约 3 分钟）')
@@ -1620,33 +1642,21 @@ t('纸笔段排在周测之前（否则他走到周测就收工，一个词都�
   x.ck(before <= 25, `纸笔之前只排了 ${before} 题`)
 })
 
-t('预习段：只给「今天不考拼写」的词，且不增加总题量', (x: T) => {
-  // 2026-11-02 的账：到期 118 个词、S 最高 2.3、首答 37%、答错归 1。
-  // 一个 S=1 的词要连续 4 次答对才够到 canSpell 的 S≥4，概率 1.9% ——
-  // 所以这 118 个词既考不到拼写、也涨不上去。预习是唯一能抬正确率的杠杆。
-  const strong = { word: 'weekend', cn: '周末', S: 16 }
-  const middle = { word: 'holiday', cn: '假日', S: 8 }
-  const weak = Array.from({ length: 12 }, (_, i) => ({
+t('预习卡不排了：到期词全考拼写，没有一个词能提前看', (x: T) => {
+  /*
+   * 预习卡上写着完整英文，只能给「今天不考拼写」的词看。2026-12-03 起到期词
+   * 全部考写，一个能看的都没有——留着就是一张 0 题的空段，或者直接泄题。
+   */
+  const due = Array.from({ length: 14 }, (_, i) => ({
     word: `w${String(i).padStart(2, '0')}`, cn: `词${i}`, S: 1.5,
   }))
-  // S≥4 的词排在最前面：预习段不能把他们也印成 flash 卡（那就是直接给默写答案）
-  const due = [strong, middle, ...weak]
-  const plan = buildPlan(planIn({ dayKey: '2026-11-02', gapDays: 0, dueN: due.length, weakN: 12, nailN: 0 }))
+  const plan = buildPlan(planIn({ dayKey: '2026-11-02', gapDays: 0, dueN: 30, weakN: 12, nailN: 0 }))
+  x.ck(!plan.segs.some(s => s.k === 'warm'), '没有预习段')
   const bank = buildQBank({ plan, dueWords: due, newWords: [], fileMap: new Map(), profileId: 't', enter: 1 })
-
-  const wSeg = plan.segs.findIndex(s => s.k === 'warm')
-  x.eq(wSeg, 0, '预习必须是第一段')
-  x.eq(plan.segs[0].q, 8, '预习 8 个词')
-
-  const flash = bank.qs.filter(q => q.kind === 'flash')
-  x.eq(flash.length, 8, '题库里确实是 8 张 flash 卡')
-  const strongWords = [strong.word, middle.word]
-  x.ck(flash.every(q => !strongWords.includes(q.word)),
-    `S≥4 的词不该进预习（等于给拼写答案）：${flash.filter(q => strongWords.includes(q.word)).map(q => q.word).join(',')}`)
-  x.ck(flash.every(q => !q.scored && !q.must), '预习不判分、不计入必做')
-
-  // 总题数不能被预习撑大：他一天只坐 20–40 题
-  x.ck(plan.segs.reduce((s, g) => s + g.q, 0) <= 42, '清账档总题数仍守在 42 以内')
+  x.eq(bank.qs.filter(q => q.kind === 'flash').length, 0, '题库里没有一张预习卡')
+  x.ck(bank.qs.every(q => q.kind !== 'pick' || q.segKind === 'choice'), '防泄题：题库里没有到期词的四选一')
+  // 总题数不能被撑大：他一天只坐 20–40 题
+  x.ck(plan.segs.reduce((s, g) => s + g.q, 0) <= 48, `清账档总题数仍守在 48 以内：${plan.segs.reduce((s, g) => s + g.q, 0)}`)
 })
 
 t('跳过纸笔：必做可以满，但当天不算完成', (x: T) => {
@@ -2070,4 +2080,371 @@ t('基础词：3 个字母以内的词不给首字母', (x: T) => {
   x.eq(qs[0].hint, '··', 'go 不给首字母')
   x.eq(qs[1].hint, 'h···', 'have 四个字母，照常给首字母')
   x.eq(needKeys('go', false), 2, '不给首字母就得敲满 2 个键')
+})
+
+/* ══════════ 一批一批地学（2026-12-03）══════════ */
+
+t('到期词分段：每段最多 12 个词、各段一样长', (x: T) => {
+  x.eq(dueChunks(22), [11, 11], '22 → 11 + 11')
+  x.eq(dueChunks(30), [10, 10, 10], '30 → 10 + 10 + 10')
+  x.eq(dueChunks(12), [12], '12 → 一段')
+  x.eq(dueChunks(7), [7], '7 → 一段')
+  x.eq(dueChunks(0), [], '0 → 没有')
+  x.ck(dueChunks(25).every(c => c <= DUE_SEG_MAX), '没有超过 12 的段')
+  x.eq(dueChunks(25).reduce((a, b) => a + b, 0), 25, '分段不丢词')
+})
+
+t('排课一批 20–30 个词：不再往回加「继续清到期」，加练不超过 12 题', (x: T) => {
+  const settle = buildPlan(planIn({ dayKey: '2026-12-04', gapDays: 0, dueN: 150, weakN: 100, nailN: 8, hasNew: false }))
+  x.eq(settle.tier, 'settle', '池子 150 是清账档')
+  x.eq(settle.dueN, 30, '清账档一批 30 个词（上限）')
+  x.ck(!settle.segs.some(s => s.label.includes('继续清到期')), '没有「继续清到期」——一批就是一批')
+  const drill = settle.segs.filter(s => s.k === 'drill').reduce((a, s) => a + s.q, 0)
+  x.ck(drill <= FILL_Q_MAX + 5, `加练最多 12 题（钉子词另算）：${drill}`)
+  x.ck(mustTotalOf(settle) <= 34, `必做不超过 30 个词 + 读懂 2 句：${mustTotalOf(settle)}`)
+
+  // 页面传进来的时长是 22 分钟（dayScope.minMinOf），这里照传，不然排出来的是 13 分钟的量
+  const normal = buildPlan(planIn({ dayKey: '2026-12-04', gapDays: 0, dueN: 40, weakN: 30, nailN: 8, cfg: { minMinWork: 22 } }))
+  x.eq(normal.tier, 'normal', '池子 40 走正常档')
+  x.eq(normal.dueN, 20, '正常档 22 分钟排 20 个词')
+  x.ck(normal.segs.every(s => s.k !== 'choice' || s.from === 'new'), '四选一只有新词那一段')
+  // 到期词全在必做里：必做 = 到期词 + 读懂 3 句 + 拼句 3 句
+  x.eq(mustTotalOf(normal), normal.dueN + 6, '必做 = 到期词 + 6 道句子题')
+})
+
+t('昨天那批是下限：时间闸门挤不掉，今天做过的只扣额度不扣下限', (x: T) => {
+  const base = { dayKey: '2026-12-04', gapDays: 0, dueN: 40, weakN: 30, nailN: 0, cfg: { minMinWork: 22 } }
+  x.eq(buildPlan(planIn({ ...base })).dueN, 20, '没有下限时按时间排 20 个')
+  x.eq(buildPlan(planIn({ ...base, dueFloor: 26 })).dueN, 26, '昨天那批 26 个 → 今天至少 26 个')
+  x.eq(buildPlan(planIn({ ...base, dueDone: 8 })).dueN, 12, '今天做过 8 个 → 只排剩下的 12 个')
+  x.eq(buildPlan(planIn({ ...base, dueFloor: 26, dueDone: 8 })).dueN, 26, '下限不被「今天做过」扣掉（那批词今天都还没碰）')
+  x.eq(buildPlan(planIn({ ...base, dueFloor: 99 })).dueN, 40, '下限封顶在池子长度')
+  // 中间态：额度扣完、下限又没有时，不能排出 0 词 0 题的空段
+  const none = buildPlan(planIn({ ...base, dueDone: 40 }))
+  x.ck(!none.segs.some(s => (s.k === 'review' || s.k === 'spell') && s.q === 0), '没有 0 题的到期段')
+})
+
+t('dueBatchOf：连击中和昨天碰过的排最前且不受数量限制，其余才限额、钉子词限流', (x: T) => {
+  const day = '2026-12-04'
+  const yday = bjAddDays(day, -1)
+  const mk = (i: number, s: Record<string, unknown>) => ({ word: `w${String(i).padStart(2, '0')}`, state: { S: 1, due: day, lapses: 0, ...s } })
+  // 列表顺序故意打乱：到期池是按风险排的，不是按「昨天那批」
+  const list = [
+    mk(0, {}),
+    mk(1, { lapses: 5 }),
+    mk(2, { ss: 1 }),
+    mk(3, {}),
+    mk(4, { d: yday }),
+    mk(5, { lapses: 6 }),
+    ...Array.from({ length: 30 }, (_, i) => mk(10 + i, { lapses: i % 2 ? 7 : 0 })),
+    mk(40, { ss: 2 }),
+    mk(41, { d: yday }),
+  ]
+  const out = dueBatchOf(list, day, { cap: 10, nailCap: 2 })
+  const names = out.map(o => o.word)
+  // ① 连击中 ② 昨天碰过，一个不漏，排在最前
+  x.eq(names.slice(0, 2).sort(), ['w02', 'w40'], '连击中的两个在最前（不受 cap=10 限制）')
+  x.eq(names.slice(2, 4).sort(), ['w04', 'w41'], '昨天碰过的紧跟其后')
+  x.eq(out.length, 10, '其余按 cap 补到 10 个')
+  const rest = names.slice(4)
+  const nails = rest.filter(w => ['w01', 'w05'].includes(w) || (Number(w.slice(1)) >= 10 && Number(w.slice(1)) % 2 === 1))
+  x.ck(nails.length <= 2, `「其余」里钉子词不超过 nailCap=2：${nails.join(',')}`)
+  // 同层里写错过的排最前
+  const miss = new Set(['w41', 'w03'])
+  const out2 = dueBatchOf(list, day, { miss, cap: 10 })
+  x.eq(out2.slice(0, 2).map(o => o.word).sort(), ['w02', 'w40'], '连击层里没有错词，顺序不变')
+  x.eq(out2[2].word, 'w41', '昨天那层里写错过的排第一')
+  x.eq(out2[4].word, 'w03', '「其余」里写错过的排第一')
+  // 承诺层的数量 = 调用方给排课的下限
+  const floor = list.filter(o => (o.state.ss || 0) >= 1 || o.state.d === yday).length
+  x.eq(floor, 4, '下限 = 连击中 + 昨天碰过')
+  const promised = list.filter(o => (o.state.ss || 0) >= 1 || o.state.d === yday)
+  x.ck(promised.every(o => out.slice(0, floor).includes(o)), '下限那几个词一定在结果的最前面')
+})
+
+t('一批一批地学：昨天那批今天必考，重开只排剩下的，基础词不换', (x: T) => {
+  const wj = wordsJson as { word: string; cn: string; unit: string }[]
+  const scope = wj.filter(w => inTeachScope(w.word))
+  const targets = scope.slice(0, 60).map(w => w.word)
+  // 周三 → 周四：两个工作日。周末的时长是另一套（minMinWeekend），会把数带偏
+  const d1 = Date.UTC(2026, 11, 2, 11, 0, 0)   // 北京 12-02（周三）19:00
+  const day1 = bjDayKey(d1)
+  const day2 = bjAddDays(day1, 1)
+  const ws: Record<string, WordState> = {}
+  for (const w of scope) ws[w.word] = { S: 1, due: bjAddDays(day1, 3), lapses: 0, streak: 0, master: 0, at: d1, ok: 0, n: 1 }
+  for (const w of targets) ws[w] = { ...ws[w], due: day1 }
+  let pg = { wordState: ws, studyCfg: {} } as unknown as Progress
+  const fm = new Map<string, string>()
+  const dueWordsOf = (c: { bank: { qs: { word: string; segKind: string; must: boolean }[] } }) =>
+    c.bank.qs.filter(q => (q.segKind === 'review' || q.segKind === 'spell') && q.must).map(q => q.word)
+
+  // ── 第一天：池子 60 个到期，排一批 ──
+  const c1 = composeToday(pg, day1, { fm, profileId: 't1' })
+  x.eq(c1.dueDone, 0, '今天还没做过')
+  x.eq(c1.floor, 0, '昨天没碰过，没有下限')
+  x.eq(c1.plan.dueN, 20, '第一天一批 20 个词（22 分钟 × 手速 20 秒）')
+  const batch1 = dueWordsOf(c1)
+  x.eq(new Set(batch1).size, 20, '一词一遍')
+  x.eq(c1.baseNames.length, 5, '基础词 5 个')
+  x.ck(c1.bank.qs.filter(q => q.segKind === 'base').every(q => c1.baseNames.includes(q.word)), '基础词段出的就是那 5 个')
+  x.ck(!c1.plan.segs.some(s => s.k === 'learn' || s.k === 'choice'), '教过的单元没有新词，就不排「新课」')
+
+  // 他做这一批：前 12 个首答写对，后 8 个写错
+  for (const [i, w] of batch1.entries()) {
+    ws[w] = gradeWord(ws[w], i < 12, { channel: 'spell', now: d1 + 60000 * (i + 1) })
+  }
+  // 中间态：每个词的到期日都压到明天——写对的不能按 S 排到后天
+  x.ck(batch1.every(w => ws[w].due === day2), '昨天那批 20 个词全部明天到期')
+  x.eq(batch1.slice(0, 12).filter(w => ws[w].ss === 1).length, 12, '写对的 12 个连击 +1')
+  x.eq(batch1.slice(12).filter(w => (ws[w].ss || 0) === 0).length, 8, '写错的连击归零')
+
+  // ── 第一天做过以后重开：到期词排 0，基础词不换 ──
+  for (const w of c1.baseNames.slice(0, 2)) ws[w] = gradeWord(undefined, true, { channel: 'spell', now: d1 + 3600000 })
+  const c1b = composeToday({ ...pg, wordState: ws } as unknown as Progress, day1, { fm, profileId: 't1', stash: c1.stash })
+  x.eq(c1b.dueDone, 20, '第一天那 20 个已经判过分')
+  x.eq(c1b.plan.dueN, 0, '同一天重开：到期词一个都不再排')
+  x.eq(dueWordsOf(c1b), [], '没有到期词的题')
+  x.eq(c1b.baseNames, c1.baseNames.slice(2), '基础词还是原来那 5 个里没做的 3 个，没有换一批')
+  x.ck(!c1b.empty, '还有基础词可做，不算空场')
+
+  // ── 第二天：昨天那批一个不少，占满今天的一批 ──
+  const c2 = composeToday({ ...pg, wordState: ws } as unknown as Progress, day2, { fm, profileId: 't1' })
+  x.eq(c2.floor, 20, '下限 = 昨天那批 20 个')
+  const batch2 = dueWordsOf(c2)
+  x.ck(batch1.every(w => batch2.includes(w)), `昨天写过的 20 个词今天一个不少：缺 ${batch1.filter(w => !batch2.includes(w)).join(',')}`)
+  x.eq(new Set(batch2).size, 20, '今天这一批还是 20 个：昨天的 20 个占满')
+  x.eq(c2.plan.dueN, 20, '排课数量 = 下限')
+
+  // ── 第二天做了一半重开：只排剩下的，做过的不再来 ──
+  const done10 = batch2.slice(0, 10)
+  for (const [i, w] of done10.entries()) ws[w] = gradeWord(ws[w], false, { channel: 'spell', now: d1 + 86400000 + 60000 * i })
+  const c2b = composeToday({ ...pg, wordState: ws } as unknown as Progress, day2, { fm, profileId: 't1' })
+  x.eq(c2b.dueDone, 10, '今天已判过分 10 个')
+  x.eq(c2b.plan.dueN, 10, '20 − 10 = 10：不是又一份 20 个')
+  const batch2b = dueWordsOf(c2b)
+  x.ck(!batch2b.some(w => done10.includes(w)), '做过的 10 个不再排（明天必到）')
+  x.eq(batch2b.slice().sort(), batch2.slice(10).sort(), '排的正是昨天那批里还没做的 10 个')
+
+  // 当天第一次定基础词：算一次就定下来，再算不许换
+  let calls = 0
+  const f1 = freezeBaseWords(null, day1, () => { calls++; return ['go', 'big', 'apple'] }, () => true)
+  const f2 = freezeBaseWords(f1.stash, day1, () => { calls++; return ['red', 'one', 'two'] }, w => w !== 'big')
+  x.eq(calls, 1, '今天定过就不再算')
+  x.eq(f2.base, ['go', 'apple'], '沿用定过的，只剔掉不用再做的')
+  const f3 = freezeBaseWords(f1.stash, bjAddDays(day1, 1), () => ['red'], () => true)
+  x.eq(f3.base, ['red'], '换了一天重新定')
+  const st: DayStash = { day: day1, base: ['go'] }
+  x.eq(freezeBaseWords(st, day1, () => [], () => true).base, ['go'], '存档里定过的直接用')
+})
+
+t('四选一只留给刚教的新词；重启档冻结新词，就不该把「学校单元」传下去', (x: T) => {
+  const wj = wordsJson as { word: string; cn: string; unit: string }[]
+  const scope = wj.filter(w => inTeachScope(w.word))
+  const day = bjDayKey(Date.UTC(2026, 11, 3, 11, 0, 0))   // 北京 12-04（周五）
+  // 教过的单元里只剩最后 6 个词没学过
+  const ws: Record<string, WordState> = {}
+  for (const w of scope.slice(0, -6)) ws[w.word] = { S: 1, due: bjAddDays(day, 2), lapses: 0, streak: 0, master: 0, at: 1, ok: 0, n: 1 }
+  // 学过的最后 30 个已经到期
+  for (const w of scope.slice(-36, -6)) ws[w.word] = { ...ws[w.word], due: bjAddDays(day, -1) }
+  const kindsOf = (c: { bank: { qs: { kind: string }[] } }) => c.bank.qs.map(q => q.kind)
+  const fm = new Map<string, string>()
+
+  // 昨天刚学过：有新课，四选一只出现在「新词先认一遍」那一段
+  const c1 = composeToday({ wordState: ws, studyCfg: {}, lastActiveDay: bjAddDays(day, -1) } as unknown as Progress, day, { fm, profileId: 't1' })
+  x.ck(c1.plan.newN > 0, '还有没学过的词，排了新课')
+  x.ck(!!c1.schoolUnit, '排了新课才算在学这个单元')
+  const picks1 = c1.bank.qs.filter(q => q.kind === 'pick')
+  const newSeg = c1.plan.segs.find(s => s.k === 'choice')
+  x.ck(newSeg?.from === 'new', '选义那一段的词来自新课')
+  x.eq(picks1.length, c1.plan.newN, '四选一只有新课那几道')
+  x.ck(picks1.every(q => !ws[q.word]), '出的都是没学过的词，不是到期词')
+  // 到期的词全是拼写，没有一道四选一
+  const dueQs = c1.bank.qs.filter(q => ws[q.word])
+  x.ck(dueQs.length > 0 && dueQs.every(q => q.kind !== 'pick'), '到期词里没有一道四选一（只有拼写和句子题）')
+  x.eq(c1.bank.qs.filter(q => q.segKind === 'review' && q.kind !== 'spell').length, 0, '到期复习这一段全是拼写')
+  x.eq(kindsOf(c1).filter(k => k === 'teach').length, c1.plan.newN, '新课卡一张对一个新词')
+
+  // 隔了 12 天回来：重启档冻结新词，一场里一道四选一都没有
+  const c2 = composeToday({ wordState: ws, studyCfg: {}, lastActiveDay: bjAddDays(day, -12) } as unknown as Progress, day, { fm, profileId: 't1' })
+  x.eq(c2.plan.tier, 'restart', '断了 12 天 → 重启档')
+  x.eq(c2.plan.newN, 0, '新词冻结')
+  x.eq(c2.schoolUnit, '', '没排新词，就不指定「学校单元」（句子关按到期词所在的单元挑）')
+  x.eq(kindsOf(c2).filter(k => k === 'pick').length, 0, '重启档没有四选一')
+  x.ck(kindsOf(c2).filter(k => k === 'teach').every(() => true) && kindsOf(c2).some(k => k === 'teach'), '重学旧词用的还是教学卡')
+})
+
+t('连击中的词：同一天第二次判对，到期日也不许超过明天', (x: T) => {
+  // 以前这里漏着：重开一场把今天写对过的词再考一次，DAY_GRADE_CAP=2 第二次照常翻倍，
+  // due 排到 4 天后，「连续 3 天」就断了
+  const d = Date.UTC(2026, 11, 4, 11, 0, 0)
+  const today = bjDayKey(d)
+  const tomorrow = bjAddDays(today, 1)
+  let s = gradeWord({ ...newState(d), S: 1, d: bjAddDays(today, -1) }, true, { channel: 'spell', now: d })
+  x.eq(s.ss, 1, '首答写对，连击 1')
+  x.eq(s.due, tomorrow, '到期日压到明天')
+  s = gradeWord(s, true, { channel: 'spell', now: d + 3600000 })
+  x.eq(s.ss, 1, '同一天不算第二次连击')
+  x.eq(s.due, tomorrow, '第二次判对也不能把词排到后天')
+  x.ck(s.S > 2, `第二次照常涨强度（S=${s.S}），只是不往后推`)
+  const bad = gradeWord(s, false, { channel: 'spell', now: d + 7200000 })
+  x.eq(bad.due, tomorrow, '写错：明天必到')
+  x.eq(bad.ss, 0, '连击归零')
+  // 连击满了（进观察期）的词不受这条管，7 天后回考照旧
+  const done = { ...s, ss: 3, watch: bjAddDays(today, 7), due: bjAddDays(today, 7) }
+  const later = gradeWord(done, true, { channel: 'spell', now: Date.UTC(2026, 11, 11, 11, 0, 0) })
+  x.eq(later.master, 2, '观察期回考通过 → 毕业')
+})
+
+/* ══════════ 分块与出口 ══════════ */
+
+t('blocksOf：装够 4 分钟收一块，小尾巴并进上一块，大段自己一块', (x: T) => {
+  const seg = (k: string, label: string, q: number, min: number): PlanSeg => ({ k: k as PlanSeg['k'], label, words: q, q, min })
+  const segs = [
+    seg('base', '基础词 5 个', 5, 2),
+    seg('review', '到期复习：写出来', 10, 3.3),
+    seg('spell', '再写一批', 10, 4),
+    seg('drill', '钉子词 3 个', 3, 1.2),
+    seg('mean', '读懂两句', 2, 1),
+    seg('drill', '变式重复 12 题', 12, 4.8),
+    seg('wrap', '结算', 1, 0.5),
+  ]
+  const b = blocksOf(segs)
+  x.eq(b.map(x => [x.fromSeg, x.toSeg]), [[0, 1], [2, 2], [3, 4], [5, 5]], '块的划分')
+  x.eq(b.map(x => x.q), [15, 10, 5, 12], '每块的题数')
+  x.eq(b.map(x => x.i), [0, 1, 2, 3], '块号连续（0 起）')
+  x.ck(b.every(x => x.toSeg < 6), '结算不算块')
+  x.ck(b.every(x => x.label.length > 0), '每块有名字')
+  // 4 分钟以上的大段自己一块，前面的小段不挂在它身上；凑不满 2 分钟的小尾巴并进上一块
+  const b2 = blocksOf([seg('base', '基础词 5 个', 5, 2), seg('review', '到期复习：写出来', 12, 4), seg('recall', '刚教的写一遍', 4, 1.2)])
+  x.eq(b2.map(x => [x.fromSeg, x.toSeg]), [[0, 0], [1, 2]], '基础词一块；到期复习带着 1.2 分钟的小尾巴一块')
+  const b3 = blocksOf([seg('review', '到期复习：写出来', 12, 4), seg('mean', '读懂两句', 2, 1)])
+  x.eq(b3.map(x => [x.fromSeg, x.toSeg]), [[0, 1]], '1 分钟的小尾巴不单独成块')
+  // 没有 0 题的块：全是不出题的段就没有块
+  x.eq(blocksOf([seg('learn', '新课 4 个词', 0, 1), seg('wrap', '结算', 1, 0.5)]), [], '没有题就没有块')
+  x.eq(blocksOf([]), [], '空计划不出块')
+  // 真实排课出来的块：3–5 块，每块不超过 8 分钟
+  const plan = buildPlan(planIn({ dayKey: '2026-12-04', gapDays: 0, dueN: 150, weakN: 100, nailN: 8 }))
+  const rb = blocksOf(plan.segs)
+  x.ck(rb.length >= 2 && rb.length <= 6, `清账档 ${rb.length} 块`)
+  x.ck(rb.every(x => x.min <= 8), `每块不超过 8 分钟：${rb.map(x => x.min).join('/')}`)
+  x.eq(rb.reduce((a, x) => a + x.q, 0), plan.segs.filter(s => s.k !== 'wrap').reduce((a, s) => a + s.q, 0), '题一道不落地分进块里')
+})
+
+/* ══════════ 上报去重 ══════════ */
+
+t('队列序号跨刷新接着涨：老记录不再永远删不掉', (x: T) => {
+  // 12-02 的 `pick genie` 存了 6 遍：页面刷新后模块变量从 0 重数，
+  // 新记录的序号比队列里没发出去的老记录小，flushAnswers 的 `p._q > maxQ` 永远删不掉它
+  x.eq(nextSeq(5, 0), 6, '队列里最大是 5，页面刷新后变量是 0 → 从 6 往后数')
+  x.eq(nextSeq(5, 9), 10, '变量更大就用变量的')
+  x.eq(nextSeq(0, 1), 2, '正常情况接着涨')
+  // 同一批待发：老记录一定比新记录小，才能被「发到第几条」精确删掉
+  const q = [{ _q: 5 }, { _q: 6 }, { _q: 7 }]
+  const maxQ = 7
+  x.eq(q.filter(p => p._q > maxQ).length, 0, '全发出去之后队列清空')
+})
+
+t('断点里的题缺音频：补上文件，不丢断点', (x: T) => {
+  const wj = wordsJson as { word: string; cn: string }[]
+  const plan = buildPlan(planIn({ dayKey: '2026-12-04', gapDays: 0, dueN: 6, hasNew: true, schoolLeft: 2 }))
+  const due = wj.slice(0, 6).map(w => ({ word: w.word, cn: w.cn }))
+  const fresh = wj.slice(100, 102).map(w => ({ word: w.word, cn: w.cn }))
+  // 清单没拉到 → 整场题 file 全是 null
+  const bank = buildQBank({ plan, dueWords: due, newWords: fresh, fileMap: new Map(), profileId: 't', enter: 1 })
+  x.ck(bank.qs.length > 0 && bank.qs.every(q => !q.file), '前提：没清单时题目都没有 file')
+  const fm = new Map<string, string>(wj.slice(0, 102).map(w => [w.word, `words/${w.word}.mp3`]))
+  // 只有「会播音的题型」且清单里真有这个词的才补：拼写、四选一、教学卡
+  const want = bank.qs.filter(q => ['spell', 'pick', 'flash', 'teach'].includes(q.kind) && fm.get(q.word))
+  const { bank: fixed, patched } = fillMissingAudio(bank, fm)
+  x.eq(patched, want.length, '该补的都补上了')
+  x.eq(fixed.qs.length, bank.qs.length, '题一道没多没少')
+  x.ck(fixed.qs.every(q => q.file === (['spell', 'pick', 'flash', 'teach'].includes(q.kind) ? fm.get(q.word) || null : null)),
+    '补的是这个词自己的录音；清单里没有的、不播音的题型保持 null')
+  x.eq(fixed.qs.map(q => q.id), bank.qs.map(q => q.id), '题没动（题号、顺序都不变）')
+  x.eq(fixed.enter, bank.enter, '进场数不变（重建题库才用得上）')
+  x.ck(bank.qs.every(q => !q.file), '不改进来的那份（断点存档原样）')
+  // 真没有录音的词保持 null，播放时走兜底
+  const { bank: part, patched: p2 } = fillMissingAudio(bank, new Map([[due[0].word, 'words/a.mp3']]))
+  x.ck(p2 >= 1 && part.qs.filter(q => q.word === due[0].word && q.kind === 'spell').every(q => q.file === 'words/a.mp3'), '清单里有的补上')
+  x.ck(part.qs.some(q => !q.file), '清单里没有的保持 null，不硬塞')
+  x.eq(fillMissingAudio(part, new Map([[due[0].word, 'words/a.mp3']])).patched, 0, '都补过了就不再动')
+  const { bank: same, patched: p0 } = fillMissingAudio(fixed, fm)
+  x.eq(p0, 0, '已经有 file 的不重复补')
+  x.ck(same === fixed, '没有要补的原样返回')
+})
+
+/* ══════════ 中断怎么算（后台那一栏） ══════════ */
+
+t('中断：两题之间空了 60 秒以上算走开，走前那题、回来接没接上都记着', (x: T) => {
+  const t0 = Date.UTC(2026, 11, 4, 11, 0, 0)
+  let n = 0
+  const row = (at: number, ms: number, o: Partial<BreakRow> = {}): BreakRow => ({
+    at, ms, session: 's1', seq: ++n, kind: 'spell', word: `w${n}`, correct: true, seg: 1, ...o,
+  })
+  // 正常连着做：每题 10 秒、题间 2 秒，不算走开
+  const flat = Array.from({ length: 12 }, (_, i) => row(t0 + i * 12000, 10000, { seq: i + 1 }))
+  x.eq(breaksOf(flat).breaks.length, 0, '连着做不算中断')
+
+  // 第 5 题答错之后走了 5 分钟，回来接着做
+  n = 0
+  const g = Array.from({ length: 8 }, (_, i) => row(t0 + i * 12000 + (i >= 5 ? 300000 : 0), 10000, { seq: i + 1 }))
+  g[4].correct = false
+  g[5].re = 1
+  const r = breaksOf(g)
+  x.eq(r.breaks.length, 1, '一次中断')
+  x.eq(r.breaks[0].before.word, 'w5', '走之前是第 5 题')
+  x.ck(!r.breaks[0].before.ok, '走之前那题是答错的')
+  x.eq(r.breaks[0].ret, 'resume', '回来接着上次的做')
+  x.eq(r.breaks[0].after.word, 'w6', '回来第一题是第 6 题')
+  x.ck(r.breaks[0].awayMin >= 4 && r.breaks[0].awayMin <= 5, `走开约 5 分钟：${r.breaks[0].awayMin}`)
+  x.eq(r.stat.afterWrong, 1, '走前答错的 +1')
+  x.eq(r.stat.kept, 1, '接上了')
+  x.eq(r.stat.entries.resume, 1, '进场标记数到一次「接着做」')
+
+  // 老数据没有标记：会话变了 = 新开一场；题号往回退 = 从头再来
+  n = 0
+  const a = [row(t0, 10000), row(t0 + 600000, 10000, { session: 's2', seq: 1 })]
+  x.eq(breaksOf(a).breaks[0].ret, 'new', '会话 id 变了 → 新开一场')
+  n = 0
+  const b = [row(t0, 10000, { seq: 7 }), row(t0 + 600000, 10000, { seq: 1 })]
+  x.eq(breaksOf(b).breaks[0].ret, 'restart', '题号回退 → 从头再来')
+  n = 0
+  const c = [row(t0, 10000, { seq: 7 }), row(t0 + 600000, 10000, { seq: 8 })]
+  x.eq(breaksOf(c).breaks[0].ret, 'stay', '同一场、题号接着 → 没走远')
+  n = 0
+  const e = [row(t0, 10000), row(t0 + 600000, 10000, { re: 5 })]
+  x.eq(breaksOf(e).breaks[0].ret, 'restart', '带了标记就认标记')
+
+  // 新数据一行一批，退化成相邻两行相减：空了 = 间隔 − 下一题的用时
+  let n2 = 0
+  const one = (at: number): BreakRow => ({ at, ms: 10000, session: 's1', seq: ++n2, kind: 'spell', word: `w${n2}`, correct: true })
+  x.eq(breaksOf([one(t0), one(t0 + 68000)]).breaks.length, 0, '间隔 68 秒、下一题用 10 秒 → 只空了 58 秒，不算')
+  x.eq(breaksOf([one(t0), one(t0 + 72000)]).breaks.length, 1, '空了 62 秒才算')
+  // 走了没回来：最后一题到现在过了 60 秒
+  n = 0
+  const gone = breaksOf([row(t0, 10000)], t0 + 10 * 60000)
+  x.eq(gone.breaks.length, 1, '最后一条之后一直没回来也算一次')
+  x.eq(gone.breaks[0].ret, 'gone', '标记为没回来')
+  x.eq(gone.stat.gone, 1, '没回来的 +1')
+  x.eq(breaksOf([row(t0, 10000)]).breaks.length, 0, '不传「现在」就不猜')
+  x.eq(breaksOf([row(t0, 10000)], t0 + 30000).breaks.length, 0, '最后一条之后不满 60 秒不算走')
+})
+
+t('中断：老数据 5 条同一时刻写入，不能凭空算出走开', (x: T) => {
+  // 老流水是攒 5 条发的：同一批 5 条的 at 一模一样（服务端按收到的时间记）
+  const t0 = Date.UTC(2026, 11, 4, 11, 0, 0)
+  let n = 0
+  const batch = (at: number, o: Partial<BreakRow> = {}): BreakRow[] =>
+    Array.from({ length: 5 }, () => ({ at, ms: 12000, session: 's1', seq: ++n, kind: 'spell', word: `w${n}`, correct: true, ...o }))
+  // 两批之间 = 后一批 5 题的用时（60 秒）+ 3 秒：其实一直连着做
+  const ok = [...batch(t0), ...batch(t0 + 63000)]
+  x.eq(breaksOf(ok).breaks.length, 0, '连着做不算中断（直接拿相邻两行相减会多出一次）')
+  // 两批之间 = 60 秒 + 2 分钟：真的走开了
+  n = 0
+  const away = [...batch(t0), ...batch(t0 + 63000 + 120000)]
+  const r = breaksOf(away)
+  x.eq(r.breaks.length, 1, '走开 2 分钟')
+  x.eq(r.breaks[0].before.word, 'w5', '走之前是前一批的最后一题')
+  x.eq(r.breaks[0].after.word, 'w6', '回来第一题是后一批的第一题')
+  x.ck(r.breaks[0].awayMin === 2, `走开 2 分钟：${r.breaks[0].awayMin}`)
 })

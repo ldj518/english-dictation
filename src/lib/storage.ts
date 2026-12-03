@@ -239,6 +239,53 @@ export function clearResume(profileId: string): void {
   try { localStorage.removeItem(resumeKey(profileId)) } catch { /* ignore */ }
 }
 
+/* ── 当天排定的基础词（2026-12-03）：一天只定一次 ───────── */
+
+/**
+ * 今天这一场「基础词」是哪几个。存下来是为了同一天里重开一场时不换词。
+ */
+export interface DayStash {
+  day: string
+  base?: string[]
+}
+
+const stashKey = (profileId: string) => `eng-dict-daystash:${profileId}`
+
+export function loadDayStash(profileId: string): DayStash | null {
+  try {
+    const raw = localStorage.getItem(stashKey(profileId))
+    if (!raw) return null
+    const st = JSON.parse(raw as string) as DayStash
+    return st && typeof st.day === 'string' ? st : null
+  } catch { return null }
+}
+
+export function saveDayStash(profileId: string, st: DayStash): void {
+  try { localStorage.setItem(stashKey(profileId), JSON.stringify(st)) } catch { /* 存不下就算了 */ }
+}
+
+/**
+ * 今天的基础词：今天已经定过就用定过的，没定过才算一次。
+ *
+ * 为什么不能每次现算：`basePickOf` 按「到期 → 没学过 → 学过没到期」挑，
+ * 而他每答一个词状态就变。12-03 那场 20:05 做到第 35 题重开，基础词从
+ * go / apple / family / here / head 变成 red / morning / one / come / small——
+ * 每重开一次就多塞 5 个只见一面的词，原来那 5 个做到一半就算没做过。
+ *
+ * `keep` 用来剔掉今天已经不用再考的（写过了，或者已经毕业）。
+ */
+export function freezeBaseWords(
+  prev: DayStash | null,
+  day: string,
+  compute: () => string[],
+  keep: (w: string) => boolean,
+): { base: string[]; stash: DayStash } {
+  const old = prev && prev.day === day && Array.isArray(prev.base) ? prev.base.filter(Boolean) : []
+  if (old.length) return { base: old.filter(keep), stash: { day, base: old } }
+  const base = [...new Set(compute())]
+  return { base: base.filter(keep), stash: { day, base } }
+}
+
 /* ── 设备主人标记（v3.3）：这台设备「今天谁学」选的人 ── */
 const OWNER_KEY = 'eng-dict-device-owner'
 

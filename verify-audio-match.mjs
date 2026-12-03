@@ -114,7 +114,12 @@ try {
     seenPlays = s.plays.length
 
     /* 换题：能答就答 */
-    if (s.q && Date.now() - qEnterAt > 700) {
+    /*
+     * 四选一有 3 秒锁（2026-11-26 起）：进题 3 秒内选项是灰的，点了不算。
+     * 不等的话每 140ms 报一次「没找到选项」，还白耗掉这一题的采样窗口。
+     */
+    const lock = s.q && (s.q.kind === 'pick' || s.q.kind === 'mean') ? 3400 : 700
+    if (s.q && Date.now() - qEnterAt > lock) {
       const q = s.q
       const moved = await page.evaluate(async (q) => {
         const sleep = ms => new Promise(r => setTimeout(r, ms))

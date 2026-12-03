@@ -513,6 +513,11 @@ button.fg:active{transform:scale(.96)}
   padding:10px 12px;border-radius:0 8px 8px 0;font-size:13px;line-height:1.65}
 .v4note.bad{background:var(--bad-soft);border-left-color:var(--bad)}
 .v4note.ok{background:var(--ok-soft);border-left-color:var(--ok)}
+/* 卡住出口（2026-12-03）：30 秒没动才出现的一个细按钮，不抢题卡的戏 */
+.v4stuck{display:flex;justify-content:center;margin-top:8px}
+.v4stuck .btn{font-size:13px;padding:7px 12px;max-width:100%}
+/* 面板第一格的字变长了（「第 2 块 · 共 4 块」），一行放得下，不许被挤没 */
+.v4pl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 抄写屏的即时反馈：不清空输入，只说差在哪 */
 .v4copyerr{margin-top:8px;font-size:12.5px;line-height:1.5;color:var(--bad);text-align:center}
 

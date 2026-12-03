@@ -22,23 +22,20 @@ import { useNavigate } from 'react-router-dom'
 import Shell from '../components/Shell'
 import LetterKeyboard from '../components/LetterKeyboard'
 import { useStore } from '../lib/store'
-import { WORDS } from '../lib/data'
 import { wordFileMap, playWordText } from '../lib/data'
-import { bjDayKey, bjDiffDays, bjAddDays, fmtSec, fmtSecCn } from '../lib/bj'
+import { bjDayKey, fmtSec } from '../lib/bj'
 import { EXAM_DAYS } from '../data/midterm'
-import { buildPlan, gateCheck, mergeCfg, mustTotalOf, settleDaysLeft, perItemSecOf, rampWeekOf, capHit, gapDaysOf, rotateByUnit, rotateUnitOf, recentSentsOf, dedupeRecs, type DayPlan } from '../lib/plan'
-import { queueHealth, dueWordList, RETRY_CAP, type Channel } from '../lib/memory'
+import { gateCheck, mergeCfg, settleDaysLeft, capHit, dedupeRecs, blocksOf, type DayPlan } from '../lib/plan'
+import { dueWordList, type Channel } from '../lib/memory'
 import { buildReport, reportText, reportImage } from '../lib/report'
 import { reportOut } from '../lib/api'
-import {
-  buildQBank, cnOf, unitOf, judgeSentence, SENTENCES, spellHint, type Q, type QBank,
-} from '../lib/qbank'
+import { cnOf, judgeSentence, spellHint, type Q, type QBank } from '../lib/qbank'
 import { EffTimer } from '../lib/timer'
 import { unlockAudio } from '../lib/player'
-import { todayStr, loadResume, saveResume, clearResume, type ResumeState } from '../lib/storage'
+import { todayStr, loadResume, saveResume, clearResume, loadDayStash, saveDayStash, type ResumeState } from '../lib/storage'
 import { nextGate, unitName } from '../lib/gate'
 import { schoolUnitOf } from '../lib/school'
-import { dayScopeOf, duePoolOf, dueTargetOf, hasNewOf, minMinOf, freshPoolOf, basePickOf, BASE_PER_DAY } from '../lib/dayScope'
+import { dayScopeOf } from '../lib/dayScope'
 import { needKeys, stillNeed, lettersOf, isMash } from '../lib/keyGate'
 import { RecallGate } from '../components/RecallGate'
 import { reportDay, newSessionId } from '../lib/api'
@@ -48,7 +45,8 @@ import { judge, judgeWithFirst } from '../lib/storage'
 import { syllableText } from '../lib/syllables'
 import { readHintOf } from '../lib/readHint'
 import { uploadPaperPhoto, createShot, saveMarks, flushPendingMarks, photoUrl } from '../lib/paperShot'
-import { fetchSpellMiss, mergeSpellMiss } from '../lib/spellMiss'
+import { fetchSpellMiss } from '../lib/spellMiss'
+import { composeToday, fillMissingAudio } from '../lib/todayPlan'
 import type { DayLog, PaperShotWord } from '../types'
 
 /** 单题结果（首答计入分数） */
@@ -106,6 +104,30 @@ const RETRY_MAX = 3
  */
 const PICK_MIN_SEC = 3
 
+/**
+ * 一道题多久没动算「卡住了」（2026-12-03）。
+ *
+ * 实账（11-28 起）：38 次中途切走，76% 是答错之后走的；连续做题大多在 0–5 分钟。
+ * 他想不出来的时候屏幕上没有任何出路——只有键盘，和一个不知道在哪的「结束」。
+ * 走了再回来断点有时接不上，于是从头来。
+ *
+ * 30 秒没碰键盘就给一个出口：「想不起来？跳过，明天再考」。
+ * 跳过按答错记（分数照实算，S 归 1、明天必到），换来的是**人留在这一场里**。
+ */
+const STUCK_SEC = 30
+
+/** 会「卡住」的题型：要动脑的那些。教学卡和预习卡是看一眼就走的，不设出口 */
+const STUCK_KINDS = new Set(['spell', 'pick', 'mean', 'sent'])
+
+/** 进学习场会自动播一遍的题型：只有这些题的 aud 才有意义 */
+const AUD_KINDS = new Set(['pick', 'spell', 'flash'])
+
+/** 进场标记：这一条是不是刚进学习场的头一下（上报用，见 lib/api 的 AnswerPost.re） */
+const RE_NONE = 0
+const RE_RESUME = 1   // 接着上次的断点做
+const RE_NEW = 3      // 断点没接上、开了一场新的
+const RE_RESTART = 5  // 他自己点了从头再来
+
 /** 断点存档里的 graded 兼容两种格式：老版本是 [词, 'recog'|'prod']，新版本是 [词, GradMark] */
 function normGraded(raw: Iterable<[string, unknown]>): Map<string, GradMark> {
   const m = new Map<string, GradMark>()
@@ -152,6 +174,22 @@ export default function Today() {
   const [schoolUnit, setSchoolUnit] = useState('')
   /** 今天中途退出留下的断点；null = 没有 */
   const [resume, setResume] = useState<ResumeState | null>(null)
+  /** 「从头重新做」的二次确认 */
+  const [restartAsk, setRestartAsk] = useState(false)
+  /** 这一题 30 秒没动：屏幕上给一个出口（见 STUCK_SEC） */
+  const [stuckOff, setStuckOff] = useState(false)
+  /** 四选一上卡住跳过了：不再逼他写，直接放行 */
+  const [stuckSkip, setStuckSkip] = useState(false)
+  /** 刚做完一块、进到下一块：第一题上方提一句，翻到下一题就没了 */
+  const [blockMsg, setBlockMsg] = useState<{ qi: number; text: string } | null>(null)
+  /** 上一次操作的时刻（卡住计时） */
+  const stuckT0 = useRef(Date.now())
+  /** 这一题的自动播放有没有失败过（window 上的 eng-dict-audio-fail 事件） */
+  const audioFailRef = useRef(false)
+  /** 做到过的最大块号：跨块提示只在真的往前走时弹，从头再来重走不弹 */
+  const maxBlockRef = useRef(-1)
+  /** 进场标记（RE_*），只带在这一场的第一条作答上 */
+  const reRef = useRef(0)
 
   // 答题交互状态
   const [sel, setSel] = useState<string | null>(null)      // 选中的选项 key
@@ -259,10 +297,22 @@ export default function Today() {
     const pg = progRef.current
     // 音频映射要等（本地缓存查一遍），拼写错词是「选词优化」——
     // 两件事并行，别让后者给开局加一次往返延迟
-    const [fm, remoteMiss] = await Promise.all([
+    const [fm0, remoteMiss] = await Promise.all([
       wordFileMap().catch(() => new Map<string, string>()),
       fetchSpellMiss(profile.id).catch(() => []),
     ])
+    /*
+     * 清单一个词都没有 = 那一下没拉到，不是真的一个录音都没有。
+     *
+     * 以前这时候照常往下排：整场题 file 全是 null，微信里整场没声音；
+     * 等下次重开清单到了，旧判据又把这份断点当成「补音频之前的旧存档」丢掉。
+     * 排课前面只有这一处要等清单，等一下值得。
+     */
+    let fm = fm0
+    if (fm.size === 0) {
+      await new Promise(r => setTimeout(r, 1200))
+      fm = await wordFileMap().catch(() => new Map<string, string>())
+    }
     setFileMap(fm)
     audioRef.current = fm
 
@@ -275,36 +325,27 @@ export default function Today() {
      */
     const saved = loadResume(profile.id, day)
     if (saved?.plan && saved?.bank) {
-      const sb = saved.bank as QBank
-      /*
-       * 存档里的题「本来该有音频、却没有」→ 整份作废。
-       *
-       * v12.1：234 个小学基础词原先没有音频文件，走 Web Speech，微信里静默无声
-       * （X5 没有英文 TTS 语音包）。补完音频后，今天已经存在手机里的断点
-       * 仍然抱着那批 file=null 的题——接着做就一直没声音，
-       * 家长会以为没修好。所以这里主动丢掉旧存档、按新音频重建。
-       *
-       * 判据用 fileMap 反查：现在有音频（fm 里有）而存档里没 file 的，
-       * 说明是「补音频之前存下的」。真没音频的词（比如将来漏了）不算，避免死循环重建。
-       */
       /*
        * 纸笔段关掉之后，旧存档里那 3 道 paper 题会让必做永远差 3 题——
        * 他做的是上一版计划，界面还在等纸笔照片（这一段已经判不了了）。
-       * 和 staleAudio 一样，直接丢存档重建，别让他接着做一份废计划。
+       * 这种存档接着做是死路，丢掉重建。
        */
       const stalePaper = dayScopeOf(day).paperOff && (saved.plan as DayPlan | undefined)?.segs?.some(s => s.k === 'paper')
-      const staleAudio = sb.qs.some(q =>
-        // 基础词段：2026-11-21 之前这 234 个词一个音频文件都没有，存档里必定 file=null。
-        // 这条不看 fileMap——手机上的旧清单也查不到，光靠反查会漏判。
-        (q.segKind === 'base' && !q.file) ||
-        (!q.file && !!fm.get(q.word) &&
-          (q.kind === 'spell' || q.kind === 'pick' || q.kind === 'flash' || q.kind === 'teach'))
-      )
-      if (staleAudio || stalePaper) {
+      if (stalePaper) {
         clearResume(profile.id)
-      } else if (saved.qi > 0 && saved.qi < sb.qs.length) {
+      } else if (saved.qi > 0 && saved.qi < (saved.bank as QBank).qs.length) {
+        /*
+         * 断点里的题缺音频 → 补上，不丢断点（2026-12-03）。
+         *
+         * 这里原来还有一条 staleAudio：题目该有 file 却没有 → 整份作废、从头重排。
+         * 它有个没想到的触发方式：清单那一下没拉下来，整场题 file 全是 null，
+         * 他做到第 35 题，下次重开时清单到了，每道题都算「旧存档」——
+         * 于是做了的 35 题不算，基础词换一批，从头来。12-03 那一晚 7 次。
+         * 「补音频之前的旧存档别让他接着做」这个目的，把文件补上就达到了，用不着丢题。
+         */
+        const fixed = fillMissingAudio(saved.bank as QBank, fm)
         setPlan(saved.plan as DayPlan)
-        setBank(sb)
+        setBank(fixed.bank)
         setDueTotal(dueWordList(pg, day, cnOf).length)
         setSchoolUnit(schoolUnitOf(pg).unit)
         sidRef.current = saved.sid
@@ -315,197 +356,33 @@ export default function Today() {
         gradedRef.current = new Map()
         gradedQRef.current = new Set()
         setResume(saved)
+        // 补上的文件趁现在拉进缓存，别等他做到那题再等一趟
+        void warmAudio(fixed.bank.qs.slice(saved.qi).map(q => q.file))
         setPhase('start')
         return
       }
       clearResume(profile.id)
     }
 
-    const state = pg.wordState || {}
-    const h = queueHealth(pg, day)
-    // 断档天数统一从 plan.gapDaysOf 出（lastDay 与 dayLog.done 取较晚者），
-    // 别在这里自己拼一遍——两个入口各算一次必然对不上
-    const gap = gapDaysOf(pg, day)
-
     /*
-     * 范围与题量的判断统一在 lib/dayScope 里（首页主卡用的是同一份）。
-     *
-     * 2026-11-17 的坑：这一段原来只写在 Today.tsx，首页 TodayCard 自己又算一套，
-     * 结果首页说「必做 27、15 分钟、每天学 4 个新词」，点进去是 48 词、30 分钟、零新词。
+     * 排什么、挑哪些词，全在 lib/todayPlan（纯函数，拿真实快照就能跑）。
+     * 昨天那批必考、基础词一天只定一次、重开时扣掉今天做过的额度，都在那里。
      */
-    const sc = dayScopeOf(day)
-    const dueBase = duePoolOf(pg, day)
-
-    // 单题耗时取近 7 天实测（有效时间 ÷ 作答数）。以前写死 20 秒，
-    // 「按手速倒推题量」等于没做——快手慢手排出来一模一样。
-    const perItem = perItemSecOf(pg, day)
-
-    // 还有没有没学过的词（决定今天能不能上新词）
-    // 考前不教新词：U5 不考，教了就是白占教学段那几分钟
-    /*
-     * 新词池也要锁范围（2026-11-21）。
-     * 旧写法 WORDS.filter 是全库取，U5 排在 U1 前面，于是学校讲到 U4、
-     * App 在教 U5——和到期池混进 U5 是同一个病，同一个口径修。
-     */
-    const fresh = freshPoolOf(WORDS, state)
-    const hasNew = hasNewOf(day, fresh.length)
-
-    // ── 学校单元：课本进度从答题记录推，不用家长每天报 ──
-    const sch = schoolUnitOf(pg)
-    const schoolUnit = sch.unit
-    const schoolLeft = sch.left
-
-    /*
-     * 纸笔段优先练「拼写没过」的词（v11）。
-     *
-     * 账有两份：服务端从 answers 算（最全，11-03 之前的老错词也在里面），
-     * 本地 progress.spellMiss 兜底（离线时照排）。取并集，同词取更近那天。
-     *
-     * 只取近两周：更早的错记已经不说明现在写不写得出来，
-     * 而且这些词明天到期复习照样会碰见，不必在纸上补一遍。
-     * 取 8 个是周日纸笔段的上限，多的给后面的场次留着。
-     */
-    const missSince = bjAddDays(day, -14)
-    const paperMiss = mergeSpellMiss(pg.spellMiss, remoteMiss)
-      .filter(m => m.day >= missSince && !!pg.wordState?.[m.word])
-      .slice(0, 8)
-      .map(m => ({ word: m.word, cn: cnOf(m.word), S: pg.wordState?.[m.word]?.S }))
-
-    /*
-     * 基础词（v12）：固定 5 个小学高频词，只考写，不占教材词的配额。
-     * 挑词规则在 dayScope.basePickOf 里——首页也要显示同一个数，
-     * 不许这边算一份、首页再算一份（11-17 的坑就在这里）。
-     */
-    const basePick = basePickOf(pg, day, BASE_PER_DAY)
-
-    const p = buildPlan({
-      dayKey: day,
-      gapDays: gap,
-      /*
-       * 考前给一个「够大但不吓人」的到期数。
-       *
-       * 直接传 dueBase.length（锁范围后 150+）会把档位顶成清账档，
-       * 每天只清 16 个——4 天 64 个，盖不住 167 个写不出来的词。
-       * 传 40 是让他走正常档：一天 40 个词、约 30 分钟，四天正好一轮。
-       * 最后一晚给 48：U3+U4 一共 115 个，一轮碰四成，剩下的明早再看。
-       */
-      dueN: dueTargetOf(day, dueBase.length, h.due),
-      weakN: h.weak,
-      nailN: h.nails,
-      forgetRate: h.forgetRate,
-      perItemSec: perItem,
-      hasNew,
-      schoolLeft,
-      baseN: basePick.length,
-      paperN: paperMiss.length,
-      /*
-       * 纸笔段停用一周（2026-11-09 → 11-16）。
-       *
-       * 11-08、11-09 连续两天 0 张照片：段他进了、词没写、照片没拍，
-       * 账面留 3 个必做，结算页反复劝他补拍，他一次都没补。
-       * 这一周与其留个「跳过按钮」，不如先把这一段收掉，
-       * 把必做做实（默写 + 拼写），等能盯住动笔再放回来。
-       * 写死日期而不是加开关：到点自动恢复，不留一个需要记得关的手柄。
-       */
-      paperOff: sc.paperOff,
-      rampWeek: rampWeekOf(pg.rampFrom || day, day),
-      /*
-       * 考前「多学一会」只能改时长，改 dueN 没用。
-       *
-       * 11-17 晚把 dueN 抬到 48，实际还是 27 题 13 分钟：buildPlan 里
-       * dueToday = min(dueN, capByTime)，capByTime 是按分钟数反推的。
-       * dueN 只是上限，时长才是闸门（详见 lib/dayScope 的 minMinOf）。
-       */
-      cfg: { ...pg.studyCfg, minMinWork: minMinOf(day, cfg.minMinWork) },
+    const c = composeToday(pg, day, {
+      fm, remoteMiss, stash: loadDayStash(profile.id), profileId: profile.id,
     })
-    setPlan(p)
-    setSchoolUnit(schoolUnit)
+    saveDayStash(profile.id, c.stash)
+    setPlan(c.plan)
+    setSchoolUnit(c.schoolUnit)
+    setDueTotal(c.dueTotal)
+    const b = c.bank
 
-    // 到期词（按风险排，已按考试范围过滤）→ 再按单元轮转：今天轮到哪个单元就一路清
-    setDueTotal(dueBase.length)
-    const dueUnits = Array.from(new Set(dueBase.map(x => unitOf(x.word))))
-    const rotated = rotateByUnit(dueBase, rotateUnitOf(dueUnits, day), unitOf)
-    /**
-     * 写错过的词（拼写首答错）排到最前面。
-     *
-     * 光在 qbank 里给它们「优先出拼写」不够——到期池 40+ 个词、review 段只取前
-     * 8 个，2026-11-10 那几个拼写错词排在池子中段，takeDue 根本轮不到它们，
-     * 结果 review 段 8 道题全是没写过的词，「下次必须再写一遍」成了空话。
-     *
-     * 稳定分区、不用 sort：sort 会把 rest 的原始风险顺序打乱，
-     * 而那个顺序是 dueWordList 按「钉子词 → 快到期 → 弱」精排出来的。
-     */
-    const missWords = new Set(paperMiss.map(m => m.word))
-    const dueAll = [
-      ...rotated.filter(x => missWords.has(x.word)),
-      ...rotated.filter(x => !missWords.has(x.word)),
-    ]
-
-    /**
-     * 钉子词限流（2026-11-17 晚）。
-     *
-     * dueWordList 的排序给钉子词 +1000 分，永远排最前。这批词的账是：
-     * meet up 错 12 次、remove 12 次、terrible 11 次、teach 10 次、waste 9 次……
-     * 于是每一场的前 8 个位置全被这 8 个词占死，今晚 27 题又全是它们。
-     * 而 U4 的 62 个词里 61 个写不出来，一个都没轮到——考前最该碰的那批，
-     * 被「钉子优先」这件本来对的事挤掉了。
-     *
-     * 同一个词连错十几次，说明问题不在「今天没练」，在「练的方式不对」
-     * （换个提示、换个题型才会动）。限制它占的名额，剩下的名额让给没见过面的词。
-     * 只在考前窗口内限流：平时还是钉子优先，那是修死结的主路径。
-     */
-    // 钉子词每天最多占 4 个名额：47 个钉子词轮 12 天全部过一遍，
-    // 剩下的名额留给没碰过的词（详见下面的长注释）
-    const nailCap = 4
-    const picked: typeof dueAll = []
-    let nailUsed = 0
-    // 拼写刚错过的词不受限流——「明天必须再写一遍」是承诺，不是配额
-    for (const x of dueAll) {
-      if (picked.length >= p.dueN) break
-      if (!missWords.has(x.word)) continue
-      picked.push(x)
-    }
-    for (const x of dueAll) {
-      if (picked.length >= p.dueN) break
-      if (missWords.has(x.word)) continue
-      if ((x.state.lapses || 0) >= 4) {
-        if (nailUsed >= nailCap) continue
-        nailUsed++
-      }
-      picked.push(x)
-    }
-    // 兜底：配额都占满还没凑够数（极端情况），直接按原顺序补齐
-    if (picked.length < p.dueN) {
-      for (const x of dueAll) {
-        if (picked.length >= p.dueN) break
-        if (!picked.includes(x)) picked.push(x)
-      }
-    }
-    const due = picked.map(x => ({ word: x.word, cn: x.cn, S: x.state.S }))
-    const nails = dueAll.filter(x => x.state.lapses >= 4).slice(0, 10)
-      .map(x => ({ word: x.word, cn: x.cn, S: x.state.S }))
-
-    // 新词：学校单元优先（跟课堂走），其余按词表顺序补
-    const freshSorted = [
-      ...fresh.filter(w => (w.unit || 'extra') === schoolUnit),
-      ...fresh.filter(w => (w.unit || 'extra') !== schoolUnit),
-    ]
-    const newWords = freshSorted.slice(0, p.newN).map(w => ({ word: w.word, cn: cnOf(w.word) }))
-
-    if (!due.length && !newWords.length && !paperMiss.length && !basePick.length) {
+    if (c.empty) {
       setErr('还没有可学的词。先去做一次听写或单元测，系统会建立记忆状态。')
       setPhase('start')
       return
     }
 
-    const b = buildQBank({
-      plan: p, dueWords: due, newWords, nailWords: nails, baseWords: basePick,
-      unit: schoolUnit, fileMap: fm, profileId: profile.id,
-      paperMiss,
-      // 跨天去重：前几天做过的句子今天排到队尾（一个单元只有 23–34 句，
-      // 每天 3–5 句，不去重的话第二周开始全是上周原句）
-      recentSents: recentSentsOf(pg, day),
-    })
     setBank(b)
     // 音频预热：把这一场要用的词音频在开局时悄悄拉进缓存。
     // 不做的话，页面上得快、一点发音还是要等一趟跨境请求（晚上 1–9 秒）。
@@ -516,6 +393,8 @@ export default function Today() {
     // 每次重建题库（换天/换身份）都算新的一场，会话 id 也要换，
     // 否则昨天的逐题记录会被今天的结算当成同一次会话删掉
     sidRef.current = newSessionId()
+    // 今天已经学过却没有断点可接 = 开了一场新的（后台要数「切回来以后接没接上」）
+    reRef.current = c.dueDone > 0 || !!progRef.current.dayLog?.[day]?.qN ? RE_NEW : RE_NONE
     setRecs([])
     gradedRef.current = new Map()
     gradedQRef.current = new Set()
@@ -566,21 +445,35 @@ export default function Today() {
     }
     // 续做之后结算必须重写：退出时那份 dayLog 是半截的，不重置 savedRef 就永远改不回来
     savedRef.current = ''
+    reRef.current = RE_RESUME
     setPhase('run')
   }, [resume, bank])
 
-  /** 重来：清掉存档，同一份题从第 1 题开始 */
+  /**
+   * 从头再走一遍：同一份题从第 1 题开始，**今天判过的分原样保留**（2026-12-03）。
+   *
+   * 以前这里是整份清零：答题记录、已判分的词全丢，于是从头再做一遍等于
+   * 今天第二次判分——答过的词 S 照常翻倍，题数也翻倍。他做半天发现
+   * 「重来一遍分数涨得快」，这就是 163 题、同一条流水存好几遍的来路之一。
+   *
+   * 现在重来只是「把做过的题再看一遍」：这些题不再记分、不再上报，
+   * 真正判分的只有断点那一道还没答的题。想不出那道题，选「继续」就行，
+   * 所以按钮上加了二次确认。
+   */
   const restartRun = useCallback(() => {
     clearResume(profile.id)
     setResume(null)
-    setRecs([])
+    // 今天判过分的题和记录都留着，只是题号回到第 1 题
+    setRecs((resume?.recs as Rec[]) || [])
+    gradedRef.current = normGraded(resume?.graded || [])
+    gradedQRef.current = new Set((bank?.qs || []).slice(0, resume?.qi || 0).map(x => x.id))
     setQi(0)
     qiRef.current = 0
-    gradedRef.current = new Map()
-    gradedQRef.current = new Set()
     savedRef.current = ''
+    reRef.current = RE_RESTART
+    setRestartAsk(false)
     setPhase('run')
-  }, [profile.id])
+  }, [profile.id, resume, bank])
 
   /** 首次进答题时建计时器；接着当天已累计的时间算（中途退出不清零） */
   const startTimerOnce = useCallback(() => {
@@ -657,6 +550,43 @@ export default function Today() {
 
   /* ── 当前题 ── */
   const q: Q | null = bank ? bank.qs[qi] || null : null
+
+  /* ── 块（2026-12-03）：一场切成几个 5 分钟上下的小段 ──
+   *
+   * 他看到的进度原来是「已做 12/47」——还剩 35 道，怎么算都做不完，走是正常的。
+   * 一块一块给，一块做完看得见。块的划分在 lib/plan 的 blocksOf（纯函数）。 */
+  const blocks = useMemo(() => (plan ? blocksOf(plan.segs) : []), [plan])
+  /** 第 seg 段属于第几块（0 起）。题目都在块里，找不到就是 -1 */
+  const blockIdxOfSeg = (seg: number) => blocks.reduce((acc, b, i) => (seg >= b.fromSeg ? i : acc), -1)
+  const bi = q ? blockIdxOfSeg(q.seg) : -1
+  const curBlock = bi >= 0 ? blocks[bi] : null
+  /** 这一块里的题（连续的一段）和其中已经判过的 */
+  const blockQs = useMemo(() => {
+    if (!bank || !curBlock) return [] as Q[]
+    return bank.qs.filter(x => x.seg >= curBlock.fromSeg && x.seg <= curBlock.toSeg)
+  }, [bank, curBlock])
+  const blockDone = useMemo(() => {
+    const seen = new Set(dedupeRecs(recs).map(r => r.qid))
+    return blockQs.filter(x => seen.has(x.id)).length
+  }, [blockQs, recs])
+  /** 这一块的第几题（1 起） */
+  const biIn = q ? blockQs.indexOf(q) + 1 : 0
+  const blocksLeft = bi >= 0 ? blocks.length - bi - 1 : 0
+
+  /* 进到新的一块：第一题上方提一句「上一块做完了」 */
+  useEffect(() => {
+    if (phase !== 'run' || !bank || bi < 0) return
+    const prev = maxBlockRef.current
+    if (bi <= prev) return
+    maxBlockRef.current = bi
+    if (prev < 0) return
+    setBlockMsg({
+      qi,
+      text: blocksLeft > 0
+        ? `上一块做完了，还剩 ${blocksLeft} 块。`
+        : '上一块做完了，这是最后一块。',
+    })
+  }, [phase, qi, bank])
 
   /**
    * 拼写题的交卷门槛。
@@ -765,7 +695,7 @@ export default function Today() {
   useEffect(() => {
     if (!q) return
     setSel(null); setInput(''); setTries(0); setVerdict(''); setPeeked(false); setMashN(0); setMashSkip(false)
-    setShowCn(false); setTaught(false); setPicked([]); setRedoWrite(false); setRedoWrong(false)
+    setShowCn(false); setTaught(false); setPicked([]); setRedoWrite(false); setRedoWrong(false); setStuckSkip(false)
     qStart.current = Date.now()
     if (q.kind === 'pick' && q.options) {
       setChoiceOrder(q.options.slice())
@@ -779,9 +709,36 @@ export default function Today() {
       setPool(q.order ? q.order.slice() : segs.map((_, i) => i))
     }
     // 听力题必须自动播：孩子没听到就选＝瞎猜。播不出来由 player 内部兜底提示
+    // 这一题的播放失败标记要清掉（上一题没播出来不代表这一题也播不出来）
+    audioFailRef.current = false
     if (q.kind === 'pick' || q.kind === 'flash' || q.kind === 'spell') void play(q)
     setTick(t => t + 1)
   }, [qi, q?.id])
+
+  /*
+   * 音频播不出来时 player 会往 window 上广播一个事件（加载失败 / 被拦 / 卡住不动）。
+   * 这里只是接住它：这一题上报时 aud=0，后台才看得出「今天有多少题其实没声音」。
+   */
+  useEffect(() => {
+    const onFail = () => { audioFailRef.current = true }
+    window.addEventListener('eng-dict-audio-fail', onFail)
+    return () => window.removeEventListener('eng-dict-audio-fail', onFail)
+  }, [])
+
+  /* ── 卡住出口（2026-12-03）──
+   *
+   * 30 秒没碰键盘，屏幕上出现一个出口。只对「还没答」的题开：答错之后本来就有
+   * 闭卷回忆关的跳过链接，那里不用再来一个。 */
+  useEffect(() => {
+    if (phase !== 'run' || !q || !STUCK_KINDS.has(q.kind)) return
+    stuckT0.current = Date.now()
+    const iv = window.setInterval(() => {
+      // 切出去了不算卡在这题上；切回来那一刻 if 立刻为真，出口直接就在屏幕上
+      if (document.visibilityState !== 'visible') return
+      setStuckOff(Date.now() - stuckT0.current >= STUCK_SEC * 1000)
+    }, 1000)
+    return () => { window.clearInterval(iv); setStuckOff(false) }
+  }, [phase, qi, q?.id])
 
   /* ── 播放 ── */
   /**
@@ -821,8 +778,15 @@ export default function Today() {
    * @param correct 首答是否正确
    * @param peek 是否点了「不会，看答案」
    * @param hinted 是否用过提示
+   * @param choice 四选一 / 句意选择：他选的那个选项（选项文字）
    */
   const gradedQRef = useRef<Set<string>>(new Set())   // 已记过分的题 id
+
+  /** 每一次操作都算「还在这题上」。卡住计时（STUCK_SEC）靠它重新起算 */
+  const tapNow = useCallback(() => {
+    stuckT0.current = Date.now()
+    timer.current?.tap()
+  }, [])
 
   /* ── 分段进出（v5）：看孩子卡在哪一段。按 seg 序号聚，切段时关上一段 ── */
   const segStats = useRef<Record<number, { enterAt: number; leaveAt: number; qN: number; rightN: number; peekN: number }>>({})
@@ -838,9 +802,9 @@ export default function Today() {
     segCur.current = idx
   }, [q])
 
-  const grade = useCallback((correct: boolean, opts: { peek?: boolean; hinted?: boolean; input?: string } = {}) => {
+  const grade = useCallback((correct: boolean, opts: { peek?: boolean; hinted?: boolean; input?: string; choice?: string; stuck?: boolean } = {}) => {
     if (!q) return
-    timer.current?.tap()
+    tapNow()
     // 一道题只记一次。答错重做时若再记一遍，必做会变成 57/43、总作答会虚高，
     // 战报和后台统计全跟着错（实测就是这个）。
     if (gradedQRef.current.has(q.id)) return
@@ -859,7 +823,8 @@ export default function Today() {
        * 而 11-26 那 107 道 1.9 秒的四选一，光看耗时只能猜他乱点，
        * 看得到输入才能确认他连键盘都没碰。
        */
-      input: opts.input || '',
+      // 卡住跳过的选择题没有输入内容，记一句看得懂的话，后台不用靠耗时去猜
+      input: opts.input || (opts.stuck ? '卡住跳过' : ''),
       seg: q.seg, must: q.must,
     }
     setRecs(prev => [...prev, rec])
@@ -892,7 +857,20 @@ export default function Today() {
       peek: !!opts.peek,
       fast,
       input: rec.input,
+      /* ── 2026-12-03 补的四列 ── */
+      // 属于今天计划的第几段（后台「卡在哪一段」靠它）
+      seg: q.seg,
+      // 四选一 / 句意选择选的是哪个选项
+      choice: opts.choice,
+      /*
+       * 这一题的音频真播出来了没有：1 真人录音播了；0 走了系统朗读或被拦。
+       * 只在自动播过的题型上记，别的题型不传。
+       */
+      aud: AUD_KINDS.has(q.kind) ? (audioFailRef.current ? 0 : 1) : undefined,
+      // 刚进学习场的头一下：1 接断点 / 3 开了新的一场 / 5 从头再来。只带在第一条上
+      re: reRef.current || undefined,
     })
+    reRef.current = RE_NONE
 
     // 一个词当天怎么判，三种口子：
     //  ① 首次 —— 今天还没判过这个词，按通道正常判（认得档封顶 4，产出档翻倍）
@@ -971,6 +949,23 @@ export default function Today() {
       }
     }
   }, [q, cfg.fastMs, gradeOne, noteSpellMiss])
+
+  /** 卡住了：按答错记，给出路。拼写题进闭卷回忆关（那里本来就有跳过链接） */
+  const skipStuck = useCallback(() => {
+    if (!q) return
+    setVerdict('bad')
+    if (q.kind === 'spell') {
+      grade(false, { hinted: true, input })
+      setInput('')
+      return
+    }
+    grade(false, { hinted: true, stuck: true })
+    // 选择题走答错流程的终点：把重选机会用完，直接给「下一个」。
+    // 四选一本来是「答错必须写一遍」，这里不逼：他想不起来的是意思，不是拼写
+    setTries(2)
+    if (q.kind === 'pick') setStuckSkip(true)
+  }, [q, grade, input])
+
 
   /** 下一题 */
   const next = useCallback(() => {
@@ -1156,6 +1151,7 @@ export default function Today() {
         correct: ok,
         kind: 'paper',
         seq: bank.qs.indexOf(x) + 1,
+        seg: x.seg,
         ms: perMs,
         attempts: 1,
         peek: false,
@@ -1187,7 +1183,7 @@ export default function Today() {
         st.rightN += newRecs.filter(r => r.correct).length
       }
     }
-    timer.current?.tap()
+    tapNow()
 
     // 回写结论。shotReq 可能还没回来（网络慢），等它一下但不阻塞跳转
     const sid = shotReqRef.current
@@ -1363,8 +1359,8 @@ export default function Today() {
           </div>
           <div className="v4kpis">
             <div className="v4kpi">
-              <div className="v">{[...segs].filter(s => s.k !== 'wrap').length}</div>
-              <div className="l">段</div>
+              <div className="v">{blocks.length}</div>
+              <div className="l">块（每块约 5 分钟）</div>
             </div>
             <div className="v4kpi">
               <div className="v">{plan.minMin}′</div>
@@ -1380,12 +1376,14 @@ export default function Today() {
             </div>
           </div>
 
+          {/* 按块列，不按段列：他要知道的是「几小块」，不是「几个段」。
+              「到期复习」这种词孩子看不懂也不关心，直接写做几道题 */}
           <div className="v4segl">
-            {segs.filter(s => s.k !== 'wrap').map((s, i) => (
+            {blocks.map((b, i) => (
               <div key={i} className="v4segrow">
                 <span className="v4segn">{i + 1}</span>
-                <span className="v4segname">{s.label}</span>
-                <span className="v4segmin">{s.q > 0 ? `${s.q} 题 · ` : ''}{s.min}′</span>
+                <span className="v4segname">{segs.slice(b.fromSeg, b.toSeg + 1).map(x => x.label).join(' · ')}</span>
+                <span className="v4segmin">{b.q} 题 · {b.min}′</span>
               </div>
             ))}
           </div>
@@ -1413,14 +1411,21 @@ export default function Today() {
             </div>
           )}
           <div className="v4note">
-            <b>这场什么时候结束？</b>必做 {mustAll} 题做完就结束（做错也算做完，但要重做一次），
+            <b>这场什么时候结束？</b>必做 {mustAll} 题做完就结束（做错也算做完），
             不用凑时长——做得快就早点收工。看答案的题不超过 40%。最多 {plan.maxMin} 分钟封顶。
           </div>
 
           {resume ? (
             <>
               <div className="v4note ok" style={{ marginTop: 12 }}>
-                上次做到第 <b>{resume.qi + 1}</b> 题（共 {bank?.qs.length || 0} 题）就退出了，接着做不用重来。
+                {(() => {
+                  // 断点文案用「块」说：前面几块已经过了，停在第几块
+                  const rbi = blockIdxOfSeg(bank?.qs[resume.qi]?.seg ?? -1)
+                  if (rbi <= 0) {
+                    return <>上次做到第 <b>{resume.qi + 1}</b> 题（共 {bank?.qs.length || 0} 题）就退出了，接着做不用重来。</>
+                  }
+                  return <>前面 <b>{rbi}</b> 块已经做完了，上次停在第 <b>{rbi + 1}</b> 块的第 <b>{resume.qi + 1 - (bank?.qs.findIndex(x => x.seg === blocks[rbi].fromSeg) || 0)}</b> 题。接着做不用重来。</>
+                })()}
               </div>
               <button className="btn" style={{ marginTop: 10 }} onClick={() => {
                 unlockAudio()
@@ -1429,13 +1434,26 @@ export default function Today() {
               }}>
                 ▶ 继续（第 {resume.qi + 1} 题）
               </button>
-              <button className="btn ghost" style={{ marginTop: 8 }} onClick={() => {
-                unlockAudio()
-                startTimerOnce()
-                restartRun()
-              }}>
-                从头重新做
-              </button>
+              {!restartAsk ? (
+                <button className="btn ghost" style={{ marginTop: 8 }} onClick={() => setRestartAsk(true)}>
+                  从头重新做
+                </button>
+              ) : (
+                /* 二次确认：12-03 一晚他有两次点了这个，今天做过的题全部重判、题数翻倍 */
+                <div className="v4note" style={{ marginTop: 8 }}>
+                  <b>真要从第 1 题再来一遍？</b>
+                  今天做过的 {resume.qi} 题分数不变，再来一遍不多记分、也不多学新词。
+                  {` `}
+                  <div className="row" style={{ gap: 8, marginTop: 8 }}>
+                    <button className="btn ghost" style={{ flex: 1 }} onClick={() => {
+                      unlockAudio()
+                      startTimerOnce()
+                      restartRun()
+                    }}>从第 1 题再来</button>
+                    <button className="btn" style={{ flex: 1.3 }} onClick={() => setRestartAsk(false)}>算了，接着做</button>
+                  </div>
+                </div>
+              )}
             </>
           ) : (
             <button className="btn" style={{ marginTop: 14 }} onClick={() => {
@@ -1696,21 +1714,27 @@ export default function Today() {
         {mustAll > 0 && mustDone >= mustAll ? '完成 ✓' : '结束'}
       </button>
     }>
-      {/* 三格面板：恒定可见，任何时候都知道还差多少 */}
+      {/*
+        * 三格面板：块 / 还剩几块 / 必做。
+        *
+        * 2026-12-03 之前第一格是「已做 12/47」，第三格是用时。两个数对他都没用：
+        * 分母越大越想走，用时只提醒他坐了多久。现在第一格只看眼前这一块。
+        * 整场的进度没丢——必做那一格就是它。
+        */}
       <div className="v4panel">
         <div className="v4pg">
-          <div className="v4pv">{doneN}<span>/{bank.qs.length}</span></div>
-          <div className="v4pl">已做</div>
-          <div className="v4bar"><i style={{ width: donePct + '%', background: 'var(--blue)' }} /></div>
+          <div className="v4pv">{blockDone}<span>/{blockQs.length || 1}</span></div>
+          <div className="v4pl">{curBlock ? `第 ${bi + 1} 块 · 共 ${blocks.length} 块` : '本块'}</div>
+          <div className="v4bar"><i style={{ width: Math.min(100, Math.round((blockDone / Math.max(1, blockQs.length)) * 100)) + '%', background: 'var(--blue)' }} /></div>
+        </div>
+        <div className="v4pg">
+          <div className="v4pv">{blocksLeft > 0 ? blocksLeft : '最后'}</div>
+          <div className="v4pl">{blocksLeft > 0 ? '块还没做' : '一块，做完就收工'}</div>
         </div>
         <div className="v4pg">
           <div className="v4pv">{mustDone}<span>/{mustAll}</span></div>
           <div className="v4pl">必做</div>
           <div className="v4bar"><i style={{ width: mustPct + '%', background: mustPct >= 100 ? 'var(--ok)' : 'var(--gold)' }} /></div>
-        </div>
-        <div className="v4pg">
-          <div className="v4pv">{fmtSec(snap.effSec)}</div>
-          <div className="v4pl">用时</div>
         </div>
       </div>
 
@@ -1719,6 +1743,15 @@ export default function Today() {
       {mustAll > 0 && mustDone >= mustAll && doneN < bank.qs.length && (
         <div className="v4note" style={{ marginTop: 8 }}>
           <b>今天的必做已经做完了。</b>点右上角「完成 ✓」结算就行，后面 {bank.qs.length - doneN} 道加练不做也算完成。
+        </div>
+      )}
+
+      {/* 卡住出口：30 秒没动才出现，答了题就不出现（见 STUCK_SEC） */}
+      {stuckOff && verdict === '' && q && STUCK_KINDS.has(q.kind) && (
+        <div className="v4stuck" style={{ marginTop: 8 }}>
+          <button className="btn ghost" style={{ width: '100%' }} onClick={skipStuck}>
+            {q.kind === 'spell' ? '想不起来 · 看一眼记住它 ›' : '想不起来 · 跳过，明天再考 ›'}
+          </button>
         </div>
       )}
 
@@ -1736,8 +1769,15 @@ export default function Today() {
 
       {curSeg && (
         <div className="v4seghd">
-          <span>第 {q!.seg + 1} 段 · {curSeg.label}</span>
-          <span className="sub small">{qi + 1}/{bank.qs.length}</span>
+          <span>{curSeg.label}</span>
+          <span className="sub small">{biIn > 0 ? `本块第 ${biIn} 题` : `${qi + 1}/${bank.qs.length}`}</span>
+        </div>
+      )}
+
+      {/* 刚进新的一块：提一句，翻到下一题就没了 */}
+      {blockMsg && blockMsg.qi === qi && blockMsg.text && (
+        <div className="v4note ok" style={{ marginTop: 8 }}>
+          <b>{blockMsg.text}</b>想歇一下可以，回来接着这儿做。
         </div>
       )}
 
@@ -1766,7 +1806,7 @@ export default function Today() {
             {/* 给个能按的按钮，别只写「点单词可以再听一遍」——
                 他看长句慢，一个 🔊 按钮比一句提示管用 */}
             <button className="v4playmini" onClick={() => void play(q)}>🔊 再听一遍</button>
-            <button className="btn" onClick={() => { timer.current?.tap(); next() }}>记住了 →</button>
+            <button className="btn" onClick={() => { tapNow(); next() }}>记住了 →</button>
           </div>
         )}
 
@@ -1788,7 +1828,7 @@ export default function Today() {
               */}
             <button className="btn" style={{ marginTop: 14 }}
               onClick={() => {
-                timer.current?.tap()
+                tapNow()
                 if (!taught) { setTaught(true); return }
                 next()
               }}>
@@ -1818,7 +1858,7 @@ export default function Today() {
                       className={'v4opt' + (sel === o.key ? ' sel' : '')
                         + (verdict && sel === o.key ? (verdict === 'ok' ? ' ok' : ' bad') : '')}
                       disabled={!!verdict || pickLeft > 0}
-                      onClick={() => { if (!verdict && pickLeft <= 0) { timer.current?.tap(); setSel(o.key) } }}>
+                      onClick={() => { if (!verdict && pickLeft <= 0) { tapNow(); setSel(o.key) } }}>
                       {o.text}
                     </button>
                   ))}
@@ -1830,7 +1870,7 @@ export default function Today() {
                 onClick={() => {
                   const ok = sel === q.answerKey
                   setVerdict(ok ? 'ok' : 'bad')
-                  grade(ok, { hinted: tries > 0 })
+                  grade(ok, { hinted: tries > 0, choice: choiceOrder.find(o => o.key === sel)?.text })
                   if (ok) {
                     scheduleNext(520)
                   } else {
@@ -1844,7 +1884,7 @@ export default function Today() {
             {verdict === 'bad' && (
               <div className="v4note bad" style={{ marginTop: 12 }}>
                 {peeked ? <>看过了：<b>{q.cn}</b>。</> : <>这个不对。<b>{q.cn}</b> 才是它的意思。</>}
-                {peeked ? (
+                {peeked || stuckSkip ? (
                   // 看答案的题已扣分母、S 归 1、进错词本，没必要再重做一遍——
                   // 让他重做只会变成「照着答案点一遍」，纯浪费时间
                   <button className="btn" style={{ marginTop: 10 }} onClick={() => next()}>下一个 →</button>
@@ -1876,7 +1916,7 @@ export default function Today() {
                       <input className="v4input" value={input} readOnly inputMode="none"
                         onChange={e => setInput(e.target.value)} placeholder="写出来才算过" />
                       <LetterKeyboard
-                        onKey={ch => { timer.current?.tap(); setInput(v => v + ch) }}
+                        onKey={ch => { tapNow(); setInput(v => v + ch) }}
                         onBackspace={() => setInput(v => v.slice(0, -1))}
                         onSubmit={() => {
                           if (spellShort > 0) return
@@ -1920,7 +1960,7 @@ export default function Today() {
           <div>
             <div className="v4prompt" style={{ textAlign: 'center' }}>
               {showCn ? q.cn : (
-                <button className="btn ghost" onClick={() => { timer.current?.tap(); setShowCn(true) }}>
+                <button className="btn ghost" onClick={() => { tapNow(); setShowCn(true) }}>
                   点这里看中文
                 </button>
               )}
@@ -1932,7 +1972,7 @@ export default function Today() {
               placeholder="在这里拼出来" />
             {verdict === '' && (
               <LetterKeyboard
-                onKey={ch => { timer.current?.tap(); setInput(v => v + ch) }}
+                onKey={ch => { tapNow(); setInput(v => v + ch) }}
                 onBackspace={() => setInput(v => v.slice(0, -1))}
                 onSubmit={() => {
                   // 敲不够长度不给判——这是这一屏唯一的门槛，灰着的 ✓ 是它唯一的说明
@@ -2040,7 +2080,7 @@ export default function Today() {
                   className={'v4opt' + (sel === o.key ? ' sel' : '')
                     + (verdict && sel === o.key ? (verdict === 'ok' ? ' ok' : ' bad') : '')}
                   disabled={!!verdict}
-                  onClick={() => { if (!verdict) { timer.current?.tap(); setSel(o.key) } }}>
+                  onClick={() => { if (!verdict) { tapNow(); setSel(o.key) } }}>
                   {o.text}
                 </button>
               ))}
@@ -2050,7 +2090,7 @@ export default function Today() {
                 onClick={() => {
                   const ok = sel === q.cnKey
                   setVerdict(ok ? 'ok' : 'bad')
-                  grade(ok, { hinted: tries > 0 })
+                  grade(ok, { hinted: tries > 0, choice: choiceOrder.find(o => o.key === sel)?.text })
                   if (ok) scheduleNext(520)
                   else setTries(t => t + 1)
                 }}>
@@ -2085,7 +2125,7 @@ export default function Today() {
               {picked.map((p, i) => (
                 <button key={p.idx} className="v4tok on"
                   onClick={() => {
-                    timer.current?.tap()
+                    tapNow()
                     setPicked(x => x.filter((_, j) => j !== i))
                     setPool(x => [...x, p.idx])
                   }}>{p.text}</button>
@@ -2096,7 +2136,7 @@ export default function Today() {
               {pool.map(idx => (
                 <button key={idx} className="v4tok"
                   onClick={() => {
-                    timer.current?.tap()
+                    tapNow()
                     setPicked(p => [...p, { idx, text: sentSegs[idx] }])
                     setPool(p => p.filter(x => x !== idx))
                   }}>{sentSegs[idx]}</button>
@@ -2155,7 +2195,7 @@ export default function Today() {
                   ))}
                 </div>
                 <button className="btn" style={{ marginTop: 16, width: '100%' }}
-                  onClick={() => { timer.current?.tap(); setPaperPhase('photo') }}>
+                  onClick={() => { tapNow(); setPaperPhase('photo') }}>
                   写完了，去拍照 →
                 </button>
               </>
@@ -2283,13 +2323,13 @@ export default function Today() {
                             <div className="row" style={{ gap: 8, marginTop: 10 }}>
                               <button className="btn" style={{ flex: 1 }}
                                 onClick={() => {
-                                  timer.current?.tap()
+                                  tapNow()
                                   setPaperMarks(m => ({ ...m, [x.word]: true }))
                                   setPaperOpen('')
                                 }}>写对了</button>
                               <button className="btn ghost" style={{ flex: 1 }}
                                 onClick={() => {
-                                  timer.current?.tap()
+                                  tapNow()
                                   setPaperMarks(m => ({ ...m, [x.word]: false }))
                                   setPaperOpen('')
                                 }}>写错了</button>

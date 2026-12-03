@@ -81,8 +81,13 @@ export function buildReport(
   const score = noPeek.length ? Math.round((right / noPeek.length) * 100) : 0
 
   const segKind = (i: number) => plan.segs[i]?.k || ''
-  const newRecs = recs.filter(r => ['learn', 'recall'].includes(segKind(r.seg)))
-  const dueRecs = recs.filter(r => ['review', 'choice', 'spell', 'test'].includes(segKind(r.seg)))
+  // 新词的四选一（段上带 from:'new'）是新词的第一次提取，算新词那一块，不算到期词
+  const isNewSeg = (i: number) => {
+    const s = plan.segs[i]
+    return !!s && (['learn', 'recall'].includes(s.k) || (s.k === 'choice' && s.from === 'new'))
+  }
+  const newRecs = recs.filter(r => isNewSeg(r.seg))
+  const dueRecs = recs.filter(r => !isNewSeg(r.seg) && ['review', 'choice', 'spell', 'test'].includes(segKind(r.seg)))
   const baseRecs = recs.filter(r => segKind(r.seg) === 'base')
 
   /**

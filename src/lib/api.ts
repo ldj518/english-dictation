@@ -748,6 +748,11 @@ export async function fetchDayAnswers(studentId: string, day: string): Promise<A
  * 失败就算了——不能因为网络把答题卡住。
  */
 export interface AnswerPost {
+  /**
+   * 答题时刻（毫秒）。队列在入队时写死；服务端按它记「几点答的」。
+   * 不传的话服务端按收到的时间记——攒 5 条一起发，5 条就成同一个时刻了。
+   */
+  at?: number
   studentId: string
   sessionId: string
   dayKey: string
@@ -762,6 +767,22 @@ export interface AnswerPost {
   attempts?: number
   peek?: boolean
   fast?: boolean
+  /** 幂等键：客户端生成，服务端按它去重（重发几次只存一行） */
+  rid?: string
+  /** 属于今天计划的第几段（0 起；-1 = 补充练习）。后台「卡在哪一段」靠它 */
+  seg?: number
+  /** 四选一 / 句意选择：他选的是哪个选项（选项文字）。拼写题留空 */
+  choice?: string
+  /**
+   * 这一题的音频有没有真播出来（2026-12-03）。
+   *   1 = 用真人录音播了；0 = 走了系统朗读 / 被拦（微信里等于没声音）；不传 = 不知道
+   */
+  aud?: number
+  /**
+   * 这一条是不是「刚进学习场」的头一两下：1 接着上次的断点做；5 他自己点了从头重做；
+   * 3 断点没接上、开了一场新的。后台用它回答「切回来以后接没接上」。
+   */
+  re?: number
 }
 
 export function postAnswer(a: AnswerPost): void {

@@ -63,6 +63,15 @@
                background:var(--accent);color:#fff;font-size:15px;font-weight:600}
   .foot{font-size:11px;color:var(--sub);text-align:center;margin-top:18px;line-height:1.7}
   .empty{color:var(--sub);font-size:13px;padding:6px 0}
+  .bk{display:grid;grid-template-columns:44px 1fr auto;gap:8px;align-items:baseline;
+      padding:7px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .bk:last-child{border-bottom:none}
+  .bk .w{font-weight:600}
+  .bk .r{font-size:12px;text-align:right;white-space:nowrap}
+  .bk .in{font-size:11.5px;color:var(--sub);margin-top:1px;line-height:1.5}
+  .sub{font-size:12.5px;color:var(--sub);margin-top:4px}
+  .tag.warn{background:var(--warnbg);color:var(--warn)}
+  .tag.bad{background:var(--badbg);color:var(--bad)}
   details summary{cursor:pointer;font-size:12px;color:var(--sub);outline:none}
 </style>
 </head>
@@ -98,6 +107,12 @@
     </div>
     <div class="bar"><i id="barFill" style="width:0%"></i></div>
     <div class="barline"><span id="barLeft">—</span><span id="barRight">—</span></div>
+    <div class="sub" id="todaySub">—</div>
+  </div>
+
+  <div class="card">
+    <h2>今天的中断</h2>
+    <div id="breaks"><div class="empty">今天还没开始</div></div>
   </div>
 
   <div class="card">
@@ -114,7 +129,7 @@
     <h2>每日日报</h2>
     <table>
       <thead><tr>
-        <th>日期</th><th class="num">题</th><th class="num">正确</th>
+        <th>日期</th><th class="num">题</th><th class="num">词</th><th class="num">正确</th>
         <th class="num">拼写</th><th class="num">选义秒</th><th class="num">分钟</th><th>完成</th>
       </tr></thead>
       <tbody id="days"></tbody>
@@ -128,6 +143,10 @@
       <div class="kpi"><b id="qWeak">—</b><span>写不出</span></div>
       <div class="kpi"><b id="qMaster">—</b><span>已毕业</span></div>
       <div class="kpi"><b id="qAvg">—</b><span>平均 S</span></div>
+    </div>
+    <div class="grid" style="grid-template-columns:repeat(4,1fr);margin-top:8px">
+      <div class="kpi"><b id="qBatch">—</b><span>昨天那批（今天必考）</span></div>
+      <div class="kpi" style="grid-column:span 3"><b id="qSrc" style="font-size:13px;line-height:34px">—</b><span>队列数据来源</span></div>
     </div>
     <div class="chips" id="forecast" style="margin-top:10px"></div>
   </div>
@@ -221,6 +240,20 @@
     $('barRight').textContent = t.mustTotal
       ? ('必做 ' + t.mustDone + '/' + t.mustTotal)
       : (planQ ? p + '%' : (t.done ? '已完成' : ''));
+    /*
+     * 题数旁的三个小字（2026-12-03）：去重词数、进场方式、音频。
+     * 题数会把同一个词的二三遍都算上；「163 题」其实只碰到 60 个词。
+     */
+    var bits = [];
+    if (t.n) bits.push('去重 ' + (t.words || 0) + ' 个词');
+    var en = t.breaksStat ? t.breaksStat.entries : null;
+    if (en && (en.resume + en.fresh + en.restart) > 0) {
+      bits.push('进场：接着做 ' + en.resume + ' 次 · 新开一场 ' + en.fresh + ' 次 · 从头再来 ' + en.restart + ' 次');
+    }
+    if (t.audOk || t.audBad) {
+      bits.push('音频 ' + t.audOk + ' 题播出来' + (t.audBad ? ' · <span class="bad">' + t.audBad + ' 题没播出来</span>' : ''));
+    }
+    $('todaySub').innerHTML = bits.join(' &nbsp;·&nbsp; ') || '—';
 
     /*
      * 分段。优先用 seg_log（他自己结算过才有），否则用接口按
@@ -232,17 +265,55 @@
                    sec: s.sec, live: !s.leaveAt };
         })
       : (t.segRuns || []).map(function (r) {
-          return { k: r.k, qN: r.qN, rightN: r.rightN, peekN: r.peekN,
-                   sec: Math.round(r.ms / 1000), live: false };
+          // 新流水带段号和段名（「到期复习：写出来」）；老流水只有题型
+          return { k: r.k, label: r.label || '', qN: r.qN, rightN: r.rightN, peekN: r.peekN,
+                   sec: Math.round(r.ms / 1000), live: !!r.live };
         });
 
     $('segs').innerHTML = segs.length ? segs.map(function (s) {
-      var name = SEG_NAME[s.k] || KIND_NAME[s.k] || s.k || '—';
+      var name = s.label || SEG_NAME[s.k] || KIND_NAME[s.k] || s.k || '—';
       return '<div class="seg"><div><b>' + esc(name) + '</b> ' +
         '<span class="muted" style="font-size:12px">' + s.qN + ' 题 · 对 ' + s.rightN +
         (s.peekN ? ' · 看答案 ' + s.peekN : '') + '</span></div>' +
         '<div class="r">' + (s.sec ? s.sec + ' 秒' : (s.live ? '进行中' : '')) + '</div></div>';
     }).join('') : '<div class="empty">今天还没开始</div>';
+
+    /*
+     * 中断（2026-12-03）。一条 = 他走开了一次（两题之间空了 60 秒以上）。
+     * 每条回答三件事：几点走的、走之前那道题对不对、回来以后接没接上。
+     */
+    var bs = (t.breaks || []);
+    var bst = t.breaksStat || { n: 0, afterWrong: 0, kept: 0, reopened: 0, gone: 0, awayMin: 0 };
+    var RET = {
+      stay: ['没走远，回来接着做', ''],
+      resume: ['回来接着上次做', ''],
+      new: ['回来开了一场新的（前面的没接上）', 'bad'],
+      restart: ['回来点了从头再来', 'warn'],
+      gone: ['到现在还没回来', 'muted']
+    };
+    var head = bs.length
+      ? '今天走开 ' + bst.n + ' 次：走之前那题答错的 ' + bst.afterWrong + ' 次' +
+        '，回来接上的 ' + bst.kept + ' 次，从头来 / 新开一场的 ' + bst.reopened + ' 次' +
+        '，走开一共 ' + bst.awayMin + ' 分钟。'
+      : (t.n ? '今天一次都没走开。' : '');
+    $('breaks').innerHTML = bs.length ? (
+      '<div class="sub" style="margin:0 0 4px">' + head + '</div>' +
+      bs.slice().reverse().map(function (b) {
+        var r = RET[b.ret] || RET.stay;
+        var after = b.after
+          ? '回来第一题 ' + esc(b.after.word) + ' ' + (b.after.ok ? '对' : '错')
+          : '';
+        return '<div class="bk">' +
+          '<span class="muted">' + hhmm(b.at) + '</span>' +
+          '<div><span class="w">' + esc(b.before.word) + '</span> ' +
+          '<span class="' + (b.before.ok ? 'ok' : 'bad') + '">' + (b.before.ok ? '对' : '错') + '</span>' +
+          '<span class="in">走开 ' + b.awayMin + ' 分钟 · ' + (b.before.sec || '?') + ' 秒答的</span>' +
+          (after ? '<div class="in">' + after + '</div>' : '') +
+          '</div>' +
+          '<span class="r ' + r[1] + '">' + r[0] + '</span>' +
+          '</div>';
+      }).join('')
+    ) : '<div class="empty">' + (head || '今天还没开始') + '</div>';
 
     /* 最近作答 */
     var rs = d.recent || [];
@@ -250,12 +321,20 @@
       var okCls = r.correct ? 'ok' : 'bad';
       var okTxt = r.correct ? '对' : '错';
       var inp = r.input ? ' ' + esc(r.input) : (r.peek ? ' 看答案' : '');
+      // 2026-12-03 起新流水带：段名、选了哪个选项、音频有没有播出来、是不是刚进场
+      var extra = [];
+      if (r.choice) extra.push('选：' + r.choice);
+      if (r.stuck) extra.push('卡住 30 秒后跳过的');
+      var tags = '<span class="tag' + (r.kind === 'spell' ? ' base' : '') + '" style="margin-left:6px">' +
+        esc(r.segLabel || KIND_NAME[r.kind] || r.kind) + '</span>';
+      if (r.aud === 0) tags += '<span class="tag bad" style="margin-left:4px">没播出来</span>';
+      if (r.re === 1) tags += '<span class="tag" style="margin-left:4px">接着上次做</span>';
+      if (r.re === 3) tags += '<span class="tag bad" style="margin-left:4px">新开一场</span>';
+      if (r.re === 5) tags += '<span class="tag warn" style="margin-left:4px">从头再来</span>';
       return '<div class="rowitem">' +
         '<span class="muted" style="font-size:11px">' + hhmm(r.at) + '</span>' +
-        '<div><span class="w">' + esc(r.word) + '</span>' +
-        '<span class="tag' + (r.kind === 'spell' ? ' base' : '') + '" style="margin-left:6px">' +
-        esc(KIND_NAME[r.kind] || r.kind) + '</span>' +
-        '<div class="in">' + (inp || '&nbsp;') + '</div></div>' +
+        '<div><span class="w">' + esc(r.word) + '</span>' + tags +
+        '<div class="in">' + (inp || '&nbsp;') + (extra.length ? ' · ' + esc(extra.join(' · ')) : '') + '</div></div>' +
         '<span class="' + okCls + '">' + okTxt + '</span>' +
         '<span class="muted" style="font-size:11px">' + (r.ms ? Math.round(r.ms / 1000) + 's' : '') + '</span>' +
         '</div>';
@@ -268,12 +347,13 @@
       var cls = acc >= 0.6 ? 'ok' : (acc > 0 ? 'bad' : 'muted');
       return '<tr><td>' + mmdd(x.day) + '</td>' +
         '<td class="num">' + x.n + '</td>' +
+        '<td class="num muted">' + (x.words || '—') + '</td>' +
         '<td class="num ' + cls + '">' + pct(x.rightN, x.n) + '</td>' +
         '<td class="num">' + pct(x.spellRight, x.spellN) + '</td>' +
         '<td class="num">' + (x.pickAvgSec || '—') + '</td>' +
         '<td class="num">' + (x.effSec ? Math.round(x.effSec / 60) : '—') + '</td>' +
         '<td>' + (x.done ? '<span class="ok">✓</span>' : '<span class="muted">·</span>') + '</td></tr>';
-    }).join('') : '<tr><td colspan="7" class="muted">暂无数据</td></tr>';
+    }).join('') : '<tr><td colspan="8" class="muted">暂无数据</td></tr>';
 
     /* 队列 */
     var q = d.queue || {};
@@ -281,6 +361,10 @@
     $('qWeak').textContent = q.weak || 0;
     $('qMaster').textContent = q.master || 0;
     $('qAvg').textContent = q.avgS || 0;
+    $('qBatch').textContent = q.batch || 0;
+    $('qSrc').textContent = q.source === 'snapshot'
+      ? ('手机推上来的快照 · ' + hhmm(q.snapAt) + ' 更新')
+      : '旧表（他没结算，这个数可能停在好几天前）';
     var fc = d.forecast || [];
     $('forecast').innerHTML = fc.length ? fc.map(function (f) {
       return '<span class="chip">' + mmdd(f.day) + ' · ' + f.n + '</span>';

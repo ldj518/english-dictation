@@ -51,10 +51,20 @@ interface RawRow {
   word?: string; cn?: string; input?: string; correct?: boolean
   kind?: string
   seq?: number; ms?: number; attempts?: number; peek?: boolean; fast?: boolean; at?: number
+  /** 幂等键（2026-12-03）：客户端生成，重发只存一行 */
+  rid?: string
+  /** 属于今天计划的第几段（0 起；-1 = 补充练习） */
+  seg?: number
+  /** 四选一 / 句意选择选的哪个选项 */
+  choice?: string
+  /** 音频是否真播出来：1 真人录音 / 0 系统朗读或被拦 */
+  aud?: number
+  /** 刚进学习场的标记：1 接断点 / 5 从头重做 / 3 开了新的一场 */
+  re?: number
 }
 
 /** 校验并归一一条；不合法返回 null（批量时跳过该条，不拖累整批） */
-function norm(b: RawRow): (string | number)[] | null {
+function norm(b: RawRow): (string | number | null)[] | null {
   const studentId = (b.studentId || '').trim()
   const word = (b.word || '').trim()
   if (!studentId || !word) return null
@@ -67,6 +77,12 @@ function norm(b: RawRow): (string | number)[] | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dk)) return null
 
   const kind = KINDS.has(String(b.kind || '')) ? String(b.kind) : ''
+  const int = (v: unknown, lo: number, hi: number) => {
+    const x = Math.round(Number(v))
+    return Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) : null
+  }
+  const rid = String(b.rid || '').trim()
+  const aud = int(b.aud, 0, 1)
 
   return [
     sessionId, studentId, dk, at, word.slice(0, 60), (b.cn || '').slice(0, 120),
@@ -75,12 +91,28 @@ function norm(b: RawRow): (string | number)[] | null {
     Math.max(0, Math.round(b.ms || 0)),
     Math.max(1, Math.round(b.attempts || 1)),
     b.peek ? 1 : 0, b.fast ? 1 : 0, kind,
+    // 幂等键只认字母数字、40 字以内；不合法的当没带
+    /^[A-Za-z0-9_-]{6,40}$/.test(rid) ? rid : null,
+    int(b.seg, -1, 60),
+    b.choice ? String(b.choice).slice(0, 120) : null,
+    aud,
+    int(b.re, 0, 9),
   ]
 }
 
-const SQL = `INSERT INTO answers
-  (session_id, student_id, day_key, at, word, cn, input, correct, seq, ms, attempts, peek, fast, kind)
-  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+/*
+ * INSERT OR IGNORE：同一条作答重发（客户端超时但服务端已经写进去了）只存一行。
+ * 靠的是 answers(student_id, rid) 上的唯一索引——rid 为 NULL 的老数据不受影响
+ * （SQLite 里 NULL 互不相等）。
+ *
+ * 为什么必须有：2045 条流水里有 37 条重复，12-02 的 `pick genie` 存了 6 遍。
+ * 跨境一趟 1–9 秒，客户端超时后又用 sendBeacon 补发一遍，服务端两遍都写进去了。
+ * 重复行会直接把题数、首答正确率全带偏。
+ */
+const SQL = `INSERT OR IGNORE INTO answers
+  (session_id, student_id, day_key, at, word, cn, input, correct, seq, ms, attempts, peek, fast, kind,
+   rid, seg, choice, aud, re)
+  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   try {
@@ -88,7 +120,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
     // 批量：坏一条跳一条；一条都不合法才报错
     const list = Array.isArray(body.answers) ? body.answers.slice(0, BATCH_MAX) : [body]
-    const rows = list.map(norm).filter((r): r is (string | number)[] => !!r)
+    const rows = list.map(norm).filter((r): r is (string | number | null)[] => !!r)
     if (!rows.length) return fail(list.length ? '没有一条作答合法' : '缺少 word')
 
     if (rows.length === 1) {

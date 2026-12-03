@@ -317,6 +317,17 @@ export function gradeWord(prev: WordState | undefined, correct: boolean, opts: G
   if (!solidWrite && prev?.d === today && cur.due > bjAddDays(today, 1)) {
     cur.due = bjAddDays(today, 1)
   }
+  /*
+   * 连击进行中（ss 1–2）的词，到期日不许超过明天（2026-12-03）。
+   *
+   * 上面那条只管「当天补救」。还有一条漏网：同一天重开一场，今天已经写对过的词
+   * 又被考了一次（DAY_GRADE_CAP 是 2，第二次照常翻倍：2 → 4），due 跟着排到 4 天后。
+   * ss 还停在 1，可词 4 天后才回来——「连续 3 天」又断了。
+   * 连击期只认「明天」，别的都往后排不上。
+   */
+  if ((cur.ss || 0) >= 1 && (cur.ss || 0) < SPELL_GOAL && !cur.watch && cur.due > bjAddDays(today, 1)) {
+    cur.due = bjAddDays(today, 1)
+  }
   return cur
 }
 
@@ -375,6 +386,59 @@ export function dueWordList(
     out.push({ word, cn: cnOf(word), state: s, overdue, risk })
   }
   return out.sort((a, b) => b.risk - a.risk || a.word.localeCompare(b.word))
+}
+
+/**
+ * 今天这一批到期词（2026-12-03）：先接昨天的，再往后补。
+ *
+ * 病：到期池里堆着约 97 个词，每天按风险从头取十几个。昨天练过的词今天
+ * 被别的词挤到后面——`USA`（11-27 首答写对）、`waste`（11-30 首答写对）
+ * 之后再没出现过，写对连击停在 1。每天都见的词才学得会（`school`
+ * 连错三天后连对两天），隔三天再见等于从头学。
+ *
+ * 三层，顺序就是优先级：
+ *  ① 连击中（ss ≥ 1 且今天到期）——昨天首答写对，今天必须再考，一个都不能漏
+ *  ② 昨天碰过、今天到期——昨天写错的（due 被压到明天）全在这里
+ *  ③ 其余按传进来的顺序（风险 + 单元轮转），钉子词限流
+ *
+ * ①② 是承诺，不受 cap 限制；cap 只管 ③。所以「一批」的上限就是
+ * 昨天那批的规模（排课每天最多给二十几个），不会越滚越大。
+ * miss（拼写错过）在同一层里排最前。
+ */
+export function dueBatchOf<T extends { word: string; state: WordState }>(
+  list: T[],
+  day: string,
+  opts: { miss?: Set<string>; cap?: number; nailCap?: number } = {},
+): T[] {
+  const miss = opts.miss || new Set<string>()
+  const cap = opts.cap ?? 24
+  const nailCap = opts.nailCap ?? 4
+  const yest = bjAddDays(day, -1)
+  const hot: T[] = []
+  const yday: T[] = []
+  const rest: T[] = []
+  const seen = new Set<string>()
+  for (const x of list) {
+    if (!x?.word || seen.has(x.word)) continue
+    seen.add(x.word)
+    const s = x.state
+    if ((s.ss || 0) >= 1) hot.push(x)
+    else if (s.d === yest) yday.push(x)
+    else rest.push(x)
+  }
+  const missFirst = (a: T[]) => [...a.filter(x => miss.has(x.word)), ...a.filter(x => !miss.has(x.word))]
+  const out = [...missFirst(hot), ...missFirst(yday)]
+  let nails = 0
+  // 「其余」这一层里写错过的也排最前（单测查出来的：第一版漏了这一层，w00 排在了错词前面）
+  for (const x of missFirst(rest)) {
+    if (out.length >= cap) break
+    if (!miss.has(x.word) && (x.state.lapses || 0) >= LAPSES_NAIL) {
+      if (nails >= nailCap) continue
+      nails++
+    }
+    out.push(x)
+  }
+  return out
 }
 
 /** 未来 N 天每天到期的词数（后台柱图用） */

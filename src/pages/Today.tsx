@@ -165,6 +165,8 @@ export default function Today() {
    * 连续挡两次之后照常判错、给答案——不然他一辈子卡在这一题上（死锁）。
    */
   const [mashN, setMashN] = useState(0)
+  /** 第三次还在乱敲：这一题跳过（不给答案，明天再考） */
+  const [mashSkip, setMashSkip] = useState(false)
   const [verdict, setVerdict] = useState<'' | 'ok' | 'bad'>('')
   const [peeked, setPeeked] = useState(false)
   const [showCn, setShowCn] = useState(false)              // 拼写题中文提示是否已点开
@@ -762,7 +764,7 @@ export default function Today() {
 
   useEffect(() => {
     if (!q) return
-    setSel(null); setInput(''); setTries(0); setVerdict(''); setPeeked(false); setMashN(0)
+    setSel(null); setInput(''); setTries(0); setVerdict(''); setPeeked(false); setMashN(0); setMashSkip(false)
     setShowCn(false); setTaught(false); setPicked([]); setRedoWrite(false); setRedoWrong(false)
     qStart.current = Date.now()
     if (q.kind === 'pick' && q.options) {
@@ -782,10 +784,34 @@ export default function Today() {
   }, [qi, q?.id])
 
   /* ── 播放 ── */
+  /**
+   * 播这一题的词。
+   *
+   * ⚠️ 2026-12-03 改：**先用题目自带的 q.file，别按词名去查清单**。
+   *
+   * 原来的写法是 `playWordText(qq.word)`——把已经知道答案的东西又查了一遍：
+   * 题目构建时 `q.file` 就是 `fileOf(word)` 查出来的，播放却绕回
+   * `wordFileMap()`（整份 manifest 扫一遍才建得起来）。
+   *
+   * 于是「刚进学习、清单还没拉下来」的那几十秒里，map 是空的：
+   *   · 微信 X5 回落到系统朗读，而它没有英文语音包 → 静默 → 没声音
+   *   · Chrome 回落到系统朗读 → 出声，但那是合成音，尾音、重音都和真人录音不一样
+   * 孩子听到的和屏幕上那个词对不上，家长报的「开始的时候单词和音频对应不上」就是它。
+   * 这个类问题以前修过一次（补 234 个基础词音频），但只补了文件，
+   * 播放链路里「按词名重查」这一步还在，慢网/冷启动照样会掉回朗读。
+   *
+   * 现在：q.file 有值就直接播；只有它真的是 null（这个词确实没录音）才走兜底。
+   */
   const play = useCallback(async (qq: Q | null, slow = false) => {
     if (!qq) return
     unlockAudio()
-    await playWordText(qq.word, slow ? 0.7 : 1)
+    const rate = slow ? 0.7 : 1
+    if (qq.file) {
+      const { playWord } = await import('../lib/player')
+      await playWord({ no: 0, word: qq.word, cn: qq.cn || '', file: qq.file }, rate)
+      return
+    }
+    await playWordText(qq.word, rate)
   }, [])
 
   /* ── 判分 ── */
@@ -1921,9 +1947,29 @@ export default function Today() {
                    * 只在「还没看过答案」时拦（tries === 0）：看过答案之后的输入
                    * 是抄写和回忆，不是首答，拦它没有意义。
                    */
-                  if (tries === 0 && mashN < 2 && isMash(input)) {
-                    setMashN(n => n + 1)
+                  if (tries === 0 && isMash(input)) {
+                    /*
+                     * 前两次挡回去，第三次不再挡——但**也不给答案**（2026-12-03）。
+                     *
+                     * 11-28 的账：9 道拼写 9 道首答乱敲，每题平均 3.6 条记录。
+                     * 也就是说他两下就摸清了「挡两下之后照常判错给答案」，
+                     * 于是一道题敲三遍废字母，两秒钟换一个答案。
+                     * 门槛只是把「乱敲换答案」变慢了三倍，没有让它失效。
+                     *
+                     * 真正要掐的是「乱敲 → 看到答案」这个因果：
+                     * 第三下还乱敲，这一题直接记为错、跳到下一题，答案一个字都不给。
+                     * 想不出来可以老老实实写一个错答案（那会判错并给答案），
+                     * 也可以点「跳过」——但乱敲不再有任何收益。
+                     */
+                    if (mashN < 2) {
+                      setMashN(n => n + 1)
+                      setInput('')
+                      return
+                    }
+                    grade(false, { input })
                     setInput('')
+                    setMashSkip(true)
+                    scheduleNext(1600)
                     return
                   }
                   const ok = judgeSpell(input, q)
@@ -1945,6 +1991,11 @@ export default function Today() {
               被挡回来必须有话说：屏幕不解释，他只会以为键盘坏了，再敲一串更快的。
               第二句给的是「接下来做什么」，不是「你错了」——这时候还没判对错。
             */}
+            {mashSkip && (
+              <div className="v4note" style={{ marginTop: 8 }}>
+                <b>这一题先跳过。</b>乱敲换不到答案——想不起来就照着读音写一个，写错也不要紧。
+              </div>
+            )}
             {verdict === '' && mashN > 0 && (
               <div className="v4note" style={{ marginTop: 8 }}>
                 <b>这不是在拼，是在按键。</b>

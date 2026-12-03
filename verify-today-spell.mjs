@@ -272,6 +272,33 @@ try {
     const stillThere = await hasRecallType()
     ok(!stillThere, `打对之后离开了回忆关（${ans2}）`)
   }
+  /* ── 7. 第三次还在乱敲：跳过，且不许给答案 ── */
+  console.log('== 7. 连敲三次乱码 ==')
+  const got7 = await walkToSpell()
+  if (!got7) {
+    console.log('     （没有拼写题了，这一段跳过）')
+  } else {
+    const h7 = await page.evaluate(() => (document.querySelector('.v4hint')?.innerText || '').trim())
+    const n7 = Number((h7.match(/(\d+)\s*个字母/) || [])[1] || 5)
+    // 生产包里没有 window.__qb，只能读屏上的题面（hint 里是遮住的词 + 字母数）
+    const wordBefore = h7
+    for (let round = 0; round < 3; round++) {
+      await clearKeys()
+      for (let i = 0; i < n7 + 1; i++) await tapKey('k')
+      await pressGo()
+      await wait(round < 2 ? 500 : 2200)
+    }
+    const txt7 = await bodyText()
+    ok(!/正确答案/.test(txt7), '三次乱敲之后也没有摆出答案')
+    const after7 = await page.evaluate(() => ({
+      hint: (document.querySelector('.v4hint')?.innerText || '').trim(),
+      spell: !!document.querySelector('.kb-key'),
+      note: /这一题先跳过/.test(document.body.innerText),
+    }))
+    const left = !after7.spell || after7.hint !== wordBefore
+    ok(left || after7.note, `这一题被跳过（${wordBefore || '?'} → ${after7.hint || '已离开拼写屏'}）`)
+  }
+
 } catch (e) {
   console.log('  [脚本中断]', String(e).slice(0, 300))
   fails.push('脚本中断：' + String(e).slice(0, 120))

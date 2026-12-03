@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>学习后台</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#fff; --ink:#14181f; --sub:#6b7280; --line:#e6e8ec;
+    --ok:#0f8a4d; --okbg:#e8f6ee; --bad:#c0392b; --badbg:#fdecea;
+    --warn:#a8620a; --warnbg:#fdf3e3; --accent:#1f6feb; --accentbg:#eaf1fe;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#0f1216; --card:#171b21; --ink:#e8ecf2; --sub:#8f98a6; --line:#242a33;
+           --okbg:#0f2a1d; --badbg:#2a1512; --warnbg:#2a2011; --accentbg:#101f36; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:15px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+       padding:14px 12px 40px;max-width:760px;margin:0 auto;-webkit-text-size-adjust:100%}
+  h1{font-size:17px;margin:0;letter-spacing:.3px}
+  .top{display:flex;align-items:baseline;gap:8px;justify-content:space-between;margin-bottom:10px}
+  .top .meta{font-size:12px;color:var(--sub)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+  .card h2{font-size:13px;margin:0 0 10px;color:var(--sub);font-weight:600;letter-spacing:.4px}
+  .big{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--sub);flex:none}
+  .dot.live{background:var(--ok);box-shadow:0 0 0 4px var(--okbg)}
+  .now{font-size:17px;font-weight:700}
+  .now small{font-weight:400;font-size:12px;color:var(--sub);margin-left:6px}
+  .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .kpi{background:var(--bg);border-radius:10px;padding:9px 8px;text-align:center}
+  .kpi b{display:block;font-size:19px;line-height:1.2;font-variant-numeric:tabular-nums}
+  .kpi span{font-size:11px;color:var(--sub)}
+  .bar{height:7px;background:var(--line);border-radius:99px;overflow:hidden;margin-top:11px}
+  .bar i{display:block;height:100%;background:var(--accent);border-radius:99px}
+  .barline{display:flex;justify-content:space-between;font-size:11px;color:var(--sub);margin-top:5px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{padding:6px 4px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+  th{color:var(--sub);font-weight:500;font-size:11px}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  .ok{color:var(--ok);font-weight:600}
+  .bad{color:var(--bad);font-weight:600}
+  .tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:6px;background:var(--accentbg);color:var(--accent)}
+  .tag.base{background:var(--warnbg);color:var(--warn)}
+  .muted{color:var(--sub)}
+  .rowlist{display:flex;flex-direction:column;gap:0}
+  .rowitem{display:grid;grid-template-columns:52px 1fr auto auto;gap:8px;align-items:center;
+           padding:7px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .rowitem:last-child{border-bottom:none}
+  .rowitem .w{font-weight:600}
+  .rowitem .in{font-size:11px;color:var(--sub)}
+  .seg{display:grid;grid-template-columns:1fr auto;gap:4px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .seg:last-child{border-bottom:none}
+  .seg .r{font-size:12px;color:var(--sub);text-align:right}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{font-size:12px;padding:3px 8px;border-radius:99px;background:var(--bg);border:1px solid var(--line)}
+  .gate{max-width:320px;margin:60px auto;text-align:center}
+  .gate input{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);
+              background:var(--card);color:var(--ink);font-size:17px;text-align:center;letter-spacing:4px}
+  .gate button{margin-top:10px;width:100%;padding:12px;border-radius:10px;border:none;
+               background:var(--accent);color:#fff;font-size:15px;font-weight:600}
+  .foot{font-size:11px;color:var(--sub);text-align:center;margin-top:18px;line-height:1.7}
+  .empty{color:var(--sub);font-size:13px;padding:6px 0}
+  details summary{cursor:pointer;font-size:12px;color:var(--sub);outline:none}
+</style>
+</head>
+<body>
+
+<div id="gate" class="gate" hidden>
+  <h1 style="margin-bottom:6px">学习后台</h1>
+  <div class="muted" style="font-size:12px;margin-bottom:16px">只读 · 不参与学习进度</div>
+  <input id="pin" type="password" inputmode="numeric" maxlength="12" placeholder="口令">
+  <button id="enter">进入</button>
+  <div id="pinerr" class="bad" style="font-size:12px;margin-top:8px" hidden>口令不对</div>
+</div>
+
+<div id="app" hidden>
+  <div class="top">
+    <h1>学习后台</h1>
+    <div class="meta" id="clock">—</div>
+  </div>
+
+  <div class="card">
+    <div class="big">
+      <span class="dot" id="dot"></span>
+      <div>
+        <div class="now" id="nowText">加载中…</div>
+        <div class="muted" id="nowSub" style="font-size:12px">—</div>
+      </div>
+    </div>
+    <div class="grid">
+      <div class="kpi"><b id="kQ">—</b><span>今天题数</span></div>
+      <div class="kpi"><b id="kAcc">—</b><span>首答正确</span></div>
+      <div class="kpi"><b id="kMin">—</b><span>有效分钟</span></div>
+      <div class="kpi"><b id="kSpell">—</b><span>拼写正确</span></div>
+    </div>
+    <div class="bar"><i id="barFill" style="width:0%"></i></div>
+    <div class="barline"><span id="barLeft">—</span><span id="barRight">—</span></div>
+  </div>
+
+  <div class="card">
+    <h2>今天的分段</h2>
+    <div id="segs"><div class="empty">今天还没开始</div></div>
+  </div>
+
+  <div class="card">
+    <h2>最近作答（倒序）</h2>
+    <div id="recent" class="rowlist"><div class="empty">—</div></div>
+  </div>
+
+  <div class="card">
+    <h2>每日日报</h2>
+    <table>
+      <thead><tr>
+        <th>日期</th><th class="num">题</th><th class="num">正确</th>
+        <th class="num">拼写</th><th class="num">选义秒</th><th class="num">分钟</th><th>完成</th>
+      </tr></thead>
+      <tbody id="days"></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>词库与队列</h2>
+    <div class="grid" style="grid-template-columns:repeat(4,1fr)">
+      <div class="kpi"><b id="qDue">—</b><span>到期</span></div>
+      <div class="kpi"><b id="qWeak">—</b><span>写不出</span></div>
+      <div class="kpi"><b id="qMaster">—</b><span>已毕业</span></div>
+      <div class="kpi"><b id="qAvg">—</b><span>平均 S</span></div>
+    </div>
+    <div class="chips" id="forecast" style="margin-top:10px"></div>
+  </div>
+
+  <div class="card">
+    <h2>近 7 天错得最多</h2>
+    <div class="chips" id="wrong"><span class="empty">—</span></div>
+  </div>
+
+  <div class="foot">
+    只读页面 · 每 20 秒刷新一次 · 不会写入任何学习数据<br>
+    <span id="updated">—</span>
+  </div>
+</div>
+
+<script>
+(function () {
+  var API = '/api/admin/live';
+  var PIN_KEY = 'adm_pin_v1';
+  var timer = null, inflight = false;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  };
+  var hhmm = function (ts) {
+    if (!ts) return '--:--';
+    var d = new Date(ts);
+    var z = function (x) { return String(x).padStart(2, '0'); };
+    return z(d.getHours()) + ':' + z(d.getMinutes());
+  };
+  var hhmmss = function (ts) {
+    if (!ts) return '--:--:--';
+    var d = new Date(ts);
+    var z = function (x) { return String(x).padStart(2, '0'); };
+    return z(d.getHours()) + ':' + z(d.getMinutes()) + ':' + z(d.getSeconds());
+  };
+  var mmdd = function (day) { return day ? day.slice(5) : ''; };
+  var since = function (ms) {
+    if (!ms) return '';
+    var m = Math.floor(ms / 60000);
+    if (m < 1) return '刚刚';
+    if (m < 60) return m + ' 分钟前';
+    var h = Math.floor(m / 60);
+    if (h < 24) return h + ' 小时前';
+    return Math.floor(h / 24) + ' 天前';
+  };
+
+  var SEG_NAME = {
+    warm: '热身', preview: '预习', base: '基础词', new: '新课', teach: '教读',
+    flash: '见词听音', review: '复习', drill: '变式', choice: '四选一',
+    mean: '读懂两句', sent: '拼句', test: '周测', paper: '纸笔',
+    dict: '默写', wrap: '收尾', exam: '考试'
+  };
+  var KIND_NAME = { spell: '拼写', pick: '选义', sent: '拼句', mean: '选义', flash: '看图', teach: '跟读', paper: '纸笔' };
+
+  function pct(a, b) { return b > 0 ? Math.round(a / b * 100) + '%' : '—'; }
+
+  function render(d) {
+    var t = d.today;
+    var now = d.now;
+    var idle = t.lastAt ? now - t.lastAt : 0;
+    var live = t.lastAt && idle < 3 * 60000;
+
+    $('dot').className = 'dot' + (live ? ' live' : '');
+    if (!t.n) {
+      $('nowText').textContent = '今天还没开始';
+      $('nowSub').textContent = d.todayKey + ' · 计划 ' + (t.plan ? t.plan.minMin + ' 分钟' : '—');
+    } else if (live) {
+      var segName = t.segs.length ? (SEG_NAME[t.segs[t.segs.length - 1].k] || t.segs[t.segs.length - 1].k) : '';
+      $('nowText').innerHTML = '正在学' + (segName ? ' <small>' + esc(segName) + '</small>' : '');
+      $('nowSub').textContent = '最后一道题 ' + hhmmss(t.lastAt) + ' · ' + since(idle);
+    } else {
+      $('nowText').innerHTML = '今天学过 <small>' + since(idle) + '停的</small>';
+      $('nowSub').textContent = '开始 ' + hhmm(t.firstAt) + ' · 最后 ' + hhmmss(t.lastAt);
+    }
+
+    $('kQ').textContent = t.n || 0;
+    $('kAcc').textContent = pct(t.rightN, t.n);
+    $('kMin').textContent = t.effSec ? Math.round(t.effSec / 60) : 0;
+    $('kSpell').textContent = pct(t.spellRight, t.spellN);
+
+    var planQ = t.plan ? t.plan.targetQ : 0;
+    var p = planQ > 0 ? Math.min(100, Math.round(t.n / planQ * 100)) : 0;
+    $('barFill').style.width = p + '%';
+    $('barLeft').textContent = planQ
+      ? ('计划 ' + planQ + ' 题 · ' + (t.plan.tier || ''))
+      : ('今天已做 ' + t.n + ' 题');
+    $('barRight').textContent = t.mustTotal
+      ? ('必做 ' + t.mustDone + '/' + t.mustTotal)
+      : (planQ ? p + '%' : (t.done ? '已完成' : ''));
+
+    /*
+     * 分段。优先用 seg_log（他自己结算过才有），否则用接口按
+     * 「连续同题型」切出来的 segRuns —— 后者不看结算，一定有值。
+     */
+    var segs = (t.segs && t.segs.length)
+      ? t.segs.map(function (s) {
+          return { k: s.k, qN: s.qN, rightN: s.rightN, peekN: s.peekN,
+                   sec: s.sec, live: !s.leaveAt };
+        })
+      : (t.segRuns || []).map(function (r) {
+          return { k: r.k, qN: r.qN, rightN: r.rightN, peekN: r.peekN,
+                   sec: Math.round(r.ms / 1000), live: false };
+        });
+
+    $('segs').innerHTML = segs.length ? segs.map(function (s) {
+      var name = SEG_NAME[s.k] || KIND_NAME[s.k] || s.k || '—';
+      return '<div class="seg"><div><b>' + esc(name) + '</b> ' +
+        '<span class="muted" style="font-size:12px">' + s.qN + ' 题 · 对 ' + s.rightN +
+        (s.peekN ? ' · 看答案 ' + s.peekN : '') + '</span></div>' +
+        '<div class="r">' + (s.sec ? s.sec + ' 秒' : (s.live ? '进行中' : '')) + '</div></div>';
+    }).join('') : '<div class="empty">今天还没开始</div>';
+
+    /* 最近作答 */
+    var rs = d.recent || [];
+    $('recent').innerHTML = rs.length ? rs.map(function (r) {
+      var okCls = r.correct ? 'ok' : 'bad';
+      var okTxt = r.correct ? '对' : '错';
+      var inp = r.input ? ' ' + esc(r.input) : (r.peek ? ' 看答案' : '');
+      return '<div class="rowitem">' +
+        '<span class="muted" style="font-size:11px">' + hhmm(r.at) + '</span>' +
+        '<div><span class="w">' + esc(r.word) + '</span>' +
+        '<span class="tag' + (r.kind === 'spell' ? ' base' : '') + '" style="margin-left:6px">' +
+        esc(KIND_NAME[r.kind] || r.kind) + '</span>' +
+        '<div class="in">' + (inp || '&nbsp;') + '</div></div>' +
+        '<span class="' + okCls + '">' + okTxt + '</span>' +
+        '<span class="muted" style="font-size:11px">' + (r.ms ? Math.round(r.ms / 1000) + 's' : '') + '</span>' +
+        '</div>';
+    }).join('') : '<div class="empty">今天还没有作答</div>';
+
+    /* 日报 */
+    var ds = d.days || [];
+    $('days').innerHTML = ds.length ? ds.map(function (x) {
+      var acc = x.n ? x.rightN / x.n : 0;
+      var cls = acc >= 0.6 ? 'ok' : (acc > 0 ? 'bad' : 'muted');
+      return '<tr><td>' + mmdd(x.day) + '</td>' +
+        '<td class="num">' + x.n + '</td>' +
+        '<td class="num ' + cls + '">' + pct(x.rightN, x.n) + '</td>' +
+        '<td class="num">' + pct(x.spellRight, x.spellN) + '</td>' +
+        '<td class="num">' + (x.pickAvgSec || '—') + '</td>' +
+        '<td class="num">' + (x.effSec ? Math.round(x.effSec / 60) : '—') + '</td>' +
+        '<td>' + (x.done ? '<span class="ok">✓</span>' : '<span class="muted">·</span>') + '</td></tr>';
+    }).join('') : '<tr><td colspan="7" class="muted">暂无数据</td></tr>';
+
+    /* 队列 */
+    var q = d.queue || {};
+    $('qDue').textContent = q.due || 0;
+    $('qWeak').textContent = q.weak || 0;
+    $('qMaster').textContent = q.master || 0;
+    $('qAvg').textContent = q.avgS || 0;
+    var fc = d.forecast || [];
+    $('forecast').innerHTML = fc.length ? fc.map(function (f) {
+      return '<span class="chip">' + mmdd(f.day) + ' · ' + f.n + '</span>';
+    }).join('') : '<span class="chip muted">未来 7 天没有到期</span>';
+
+    /* 错词 */
+    var ws = d.wrong || [];
+    $('wrong').innerHTML = ws.length ? ws.map(function (w) {
+      return '<span class="chip"><b>' + esc(w.word) + '</b> ×' + w.wrongN +
+        (w.lastInput ? ' <span class="muted">' + esc(w.lastInput) + '</span>' : '') + '</span>';
+    }).join('') : '<span class="empty">近 7 天没有错词</span>';
+
+    $('updated').textContent = '数据时间 ' + hhmmss(now) + ' · 今日 ' + d.todayKey;
+  }
+
+  function load() {
+    if (inflight) return;
+    var pin = sessionStorage.getItem(PIN_KEY);
+    if (!pin) return;
+    inflight = true;
+    fetch(API + '?k=' + encodeURIComponent(pin) + '&days=14', { cache: 'no-store' })
+      .then(function (r) {
+        if (r.status === 401) { sessionStorage.removeItem(PIN_KEY); throw new Error('401'); }
+        return r.json();
+      })
+      .then(function (d) {
+        if (!d || !d.ok) throw new Error((d && d.error) || 'bad');
+        $('gate').hidden = true; $('app').hidden = false;
+        render(d);
+      })
+      .catch(function () {
+        /* 口令失效就回到门口；网络抖动保留上一屏 */
+        if (!sessionStorage.getItem(PIN_KEY)) { $('app').hidden = true; $('gate').hidden = false; }
+      })
+      .finally(function () { inflight = false; });
+  }
+
+  function tick() {
+    var d = new Date();
+    var z = function (x) { return String(x).padStart(2, '0'); };
+    $('clock').textContent = z(d.getHours()) + ':' + z(d.getMinutes());
+  }
+
+  $('enter').onclick = function () {
+    var v = $('pin').value.trim();
+    if (!v) return;
+    sessionStorage.setItem(PIN_KEY, v);
+    $('pinerr').hidden = true;
+    fetch(API + '?k=' + encodeURIComponent(v) + '&days=7', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d.ok) throw new Error('bad');
+        $('gate').hidden = true; $('app').hidden = false;
+        render(d); start();
+      })
+      .catch(function () {
+        sessionStorage.removeItem(PIN_KEY);
+        $('pinerr').hidden = false;
+      });
+  };
+  $('pin').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('enter').click(); });
+
+  function start() {
+    if (timer) clearInterval(timer);
+    tick(); load();
+    timer = setInterval(function () {
+      if (document.hidden) return;
+      tick(); load();
+    }, 20000);
+  }
+
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) load(); });
+
+  /* 进门 */
+  if (sessionStorage.getItem(PIN_KEY)) { start(); }
+  else { $('gate').hidden = false; }
+})();
+</script>
+</body>
+</html>

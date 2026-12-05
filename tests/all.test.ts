@@ -14,7 +14,7 @@ import { MID_WORDS, PAST_VERBS, EXAM_DAYS, spellTip } from '../src/data/midterm'
 import { FLAT_BLANKS, judgeWord, judgePast, judgeBlank } from '../src/lib/examJudge'
 import { buildSteps, retryStepsOf, RETRY_DAY_MAX } from '../src/lib/examPlan'
 import { copySeconds, addWrongOnce, markSecond, copiesOf, gateLeft, type Wrong } from '../src/lib/examGate'
-import { needKeys, enoughKeys, stillNeed, lettersOf, isMash, RECALL_SHOW_MS, RECALL_TRIES } from '../src/lib/keyGate'
+import { needKeys, enoughKeys, stillNeed, lettersOf, isMash, mashAct, MASH_PEN_MAX, RECALL_SHOW_MS, RECALL_TRIES } from '../src/lib/keyGate'
 import { readHintOf } from '../src/lib/readHint'
 import {
   buildPlan, tierOf, gateCheck, mustTotalOf, mergeCfg, newAllowOf,
@@ -1871,6 +1871,23 @@ t('乱敲拦截：三条判据各抓一类', (x: T) => {
   x.ck(!isMash('big'), '三个字母的真实答案不拦')
   x.ck(!isMash('myth'), 'y 算元音，别把真词拦掉')
   x.ck(!isMash(''), '空输入交给长度门槛管，不在这里判')
+})
+
+t('乱敲三下之后：这一条不算必做，同一题重排补做，补满才认输', (x: T) => {
+  /*
+   * 12-05 的账：23 道错里 17 道是乱码，10 道题 3 分钟刷完，必做照样 35/35 完成。
+   * 12-03 的「第三次乱敲就记错跳过」只是把「换答案」换成了「换下一题」。
+   * 现在：第三次记错但**不算必做**（A），并且这题以「补做」身份重排（B），
+   * 一题补满 MASH_PEN_MAX 遍还在乱敲才放弃。
+   */
+  x.eq(mashAct(0, 0), 'block', '第一下：挡回去，只说一句')
+  x.eq(mashAct(1, 0), 'block-cn', '第二下：再挡，并把中文打开（不然他还是写不出来）')
+  x.eq(mashAct(2, 0), 'again', '第三下：记错（不计必做）+ 这一题重排补做')
+  x.eq(mashAct(2, 1), 'again', '补做那一屏再乱敲：直接重排，不再白送两次机会')
+  x.eq(mashAct(2, MASH_PEN_MAX - 1), 'again', '最后一遍补做还有机会')
+  x.eq(mashAct(2, MASH_PEN_MAX), 'skip', '补满 3 遍还在乱敲 → 记错跳过，认输好过卡死')
+  x.eq(mashAct(9, 99), 'skip', '挡的次数再多、补做的遍数再大都一样，不会无限加题')
+  x.ck(MASH_PEN_MAX === 3, '上限就是 3 遍——他是不会，不是不肯')
 })
 
 t('期中冲刺：答错后看 5 秒就遮住，凭记忆打一遍才算过', (x: T) => {

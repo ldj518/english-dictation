@@ -11,5 +11,5 @@
     "noUnusedLocals": false,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["functions", "src/lib/breaks.ts"]
+  "include": ["functions", "src/lib/breaks.ts", "src/lib/keyGate.ts"]
 }

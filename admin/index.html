@@ -251,6 +251,8 @@
       esc(segName(r.kind, r.segLabel)) + '</span>';
     if (r.aud === 0) tags += '<span class="tag bad" style="margin-left:4px">没播出来</span>';
     if (r.stuck) tags += '<span class="tag warn" style="margin-left:4px">卡住跳过</span>';
+    // 乱敲判错（2026-12-06）：这一条不算必做进度，单独标出来才看得见「哪几道是在应付」
+    if (r.mash) tags += '<span class="tag bad" style="margin-left:4px">乱敲</span>';
     if (r.re === 1) tags += '<span class="tag" style="margin-left:4px">接着上次做</span>';
     if (r.re === 3) tags += '<span class="tag bad" style="margin-left:4px">新开一场</span>';
     if (r.re === 5) tags += '<span class="tag warn" style="margin-left:4px">从头再来</span>';
@@ -334,6 +336,14 @@
     }
     if (t.audOk || t.audBad) {
       bits.push('音频 ' + t.audOk + ' 题播出来' + (t.audBad ? ' · <span class="bad">' + t.audBad + ' 题没播出来</span>' : ''));
+    }
+    /*
+     * 乱敲几次（2026-12-06）。这一条比正确率更能说明问题：
+     * 12-05 的 36 题 36% 正确看着还行，实际 23 道错里有 17 道是乱码，
+     * 那 30 分钟里有一半是在按键盘。「乱敲 N 次」直接给这个信号。
+     */
+    if (t.mashN) {
+      bits.push('<span class="bad">乱敲 ' + t.mashN + ' 次</span>' + (isToday ? '（不算必做）' : ''));
     }
     $('todaySub').innerHTML = bits.join(' &nbsp;·&nbsp; ') || '—';
 

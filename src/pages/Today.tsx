@@ -36,7 +36,7 @@ import { todayStr, loadResume, saveResume, clearResume, loadDayStash, saveDaySta
 import { nextGate, unitName } from '../lib/gate'
 import { schoolUnitOf } from '../lib/school'
 import { dayScopeOf } from '../lib/dayScope'
-import { needKeys, stillNeed, lettersOf, isMash } from '../lib/keyGate'
+import { needKeys, stillNeed, lettersOf, isMash, mashAct } from '../lib/keyGate'
 import { RecallGate } from '../components/RecallGate'
 import { reportDay, newSessionId } from '../lib/api'
 import { enqueueAnswer } from '../lib/answerQueue'
@@ -694,7 +694,12 @@ export default function Today() {
 
   useEffect(() => {
     if (!q) return
-    setSel(null); setInput(''); setTries(0); setVerdict(''); setPeeked(false); setMashN(0); setMashSkip(false)
+    setSel(null); setInput(''); setTries(0); setVerdict(''); setPeeked(false)
+    /*
+     * 补做的那几遍（q.pen）一进来就已经被挡过两次——再乱敲一次直接记错，
+     * 不重复白送那两次机会，否则「挡两次」这个门槛在补做上等于重新开了一遍。
+     */
+    setMashN(q.pen ? 2 : 0); setMashSkip(false)
     setShowCn(false); setTaught(false); setPicked([]); setRedoWrite(false); setRedoWrong(false); setStuckSkip(false)
     qStart.current = Date.now()
     if (q.kind === 'pick' && q.options) {
@@ -802,7 +807,7 @@ export default function Today() {
     segCur.current = idx
   }, [q])
 
-  const grade = useCallback((correct: boolean, opts: { peek?: boolean; hinted?: boolean; input?: string; choice?: string; stuck?: boolean } = {}) => {
+  const grade = useCallback((correct: boolean, opts: { peek?: boolean; hinted?: boolean; input?: string; choice?: string; stuck?: boolean; mash?: boolean } = {}) => {
     if (!q) return
     tapNow()
     // 一道题只记一次。答错重做时若再记一遍，必做会变成 57/43、总作答会虚高，
@@ -825,7 +830,19 @@ export default function Today() {
        */
       // 卡住跳过的选择题没有输入内容，记一句看得懂的话，后台不用靠耗时去猜
       input: opts.input || (opts.stuck ? '卡住跳过' : ''),
-      seg: q.seg, must: q.must,
+      seg: q.seg,
+      /*
+       * 乱敲判错的不算必做进度（2026-12-06，A 方案）。
+       *
+       * 12-05 的账：23 道错里 17 道是乱码，10 道题 3 分钟刷完，
+       * 必做照样 35/35「完成」。必做数只看「做了几道」，乱敲也是一道，
+       * 于是「乱敲换完成」比认真做快四倍。
+       *
+       * 这里把乱敲这一条的 must 压掉：他必须真写出点什么，那道题才算走到。
+       * 同一道题会以「补做」的身份重排一遍（B 方案），补做那条的 must 才算。
+       * 所以口径没变松也没变紧——只是把「这道题算不算做完」挪到了真写的那一遍。
+       */
+      must: q.must && !opts.mash,
     }
     setRecs(prev => [...prev, rec])
     const st = segStats.current[q.seg]
@@ -867,6 +884,8 @@ export default function Today() {
        * 只在自动播过的题型上记，别的题型不传。
        */
       aud: AUD_KINDS.has(q.kind) ? (audioFailRef.current ? 0 : 1) : undefined,
+      // 这一条是不是「乱敲判错」：后台按它数今天乱敲了几次
+      mash: opts.mash ? 1 : undefined,
       // 刚进学习场的头一下：1 接断点 / 3 开了新的一场 / 5 从头再来。只带在第一条上
       re: reRef.current || undefined,
     })
@@ -1989,27 +2008,58 @@ export default function Today() {
                    */
                   if (tries === 0 && isMash(input)) {
                     /*
-                     * 前两次挡回去，第三次不再挡——但**也不给答案**（2026-12-03）。
+                     * A+B 方案（2026-12-06，家长定的）。
                      *
-                     * 11-28 的账：9 道拼写 9 道首答乱敲，每题平均 3.6 条记录。
-                     * 也就是说他两下就摸清了「挡两下之后照常判错给答案」，
-                     * 于是一道题敲三遍废字母，两秒钟换一个答案。
-                     * 门槛只是把「乱敲换答案」变慢了三倍，没有让它失效。
+                     * 11-27 挡回两次、12-03 第三次记错跳题——都没治住：
+                     * 他只把「乱敲三次换一题」当成节奏，10 道题 3 分钟照样过完。
+                     * 断了「乱敲→看答案」，又长出了「乱敲→下一题→完成」。
                      *
-                     * 真正要掐的是「乱敲 → 看到答案」这个因果：
-                     * 第三下还乱敲，这一题直接记为错、跳到下一题，答案一个字都不给。
-                     * 想不出来可以老老实实写一个错答案（那会判错并给答案），
-                     * 也可以点「跳过」——但乱敲不再有任何收益。
+                     * 现在的规则：
+                     *  · 第 1 次：挡回去，直接说这是按键不是拼写；
+                     *  · 第 2 次：再挡，同时把中文打开——他得有线索才写得下去；
+                     *  · 第 3 次：记为错，但**这一条不算必做**（A），
+                     *    并且**不跳到下一题**（B）：这题以「补做」身份重排一遍，
+                     *    同一道题、同一个位置重来（见下面的 clone）。
+                     *    再乱敲一次立刻再记错再重排，直到补满 MASH_PEN_MAX 遍。
+                     *
+                     * 为什么是「重排」而不是「留在原题」：一道题只记一次分（gradedQRef），
+                     * 留在原题再写也记不进去了，必做会永远差一道——那是死锁。
+                     * 换一个 id 重排，屏幕上题面一模一样，但能重新判、也能补上必做。
+                     *
+                     * 出口：补满 3 遍还在乱敲 → 记错跳过（不给答案），认输比卡死好。
+                     * 想不出来随时可以点「不会，看答案」或等 30 秒出口。
                      */
-                    if (mashN < 2) {
+                    const act = mashAct(mashN, q.pen || 0)
+                    if (act === 'block' || act === 'block-cn') {
                       setMashN(n => n + 1)
                       setInput('')
+                      // 第二次挡住时把中文打开：只给首字母和长度他还是写不出来
+                      if (act === 'block-cn') setShowCn(true)
                       return
                     }
-                    grade(false, { input })
+                    // 后面两条路都先记这一条错，并且这一条不算必做（A）
+                    grade(false, { input, mash: true })
                     setInput('')
-                    setMashSkip(true)
-                    scheduleNext(1600)
+                    if (act === 'again' && bank) {
+                      const pen = (q.pen || 0) + 1
+                      const clone: Q = { ...q, id: `${q.id}p${pen}`, pen, must: q.must }
+                      /*
+                       * 插在当前题后面、并且直接跳过去：视觉上是「这一题重来一遍」，
+                       * 不是「跳过一题」。segStart 里排在后面的段整体后移一格，
+                       * 否则 drill 段取词会从错的位置开始。
+                       */
+                      setBank({
+                        ...bank,
+                        qs: [...bank.qs.slice(0, qi + 1), clone, ...bank.qs.slice(qi + 1)],
+                        segStart: bank.segStart.map(s => (s > qi ? s + 1 : s)),
+                      })
+                      qiRef.current = qi + 1
+                      setQi(qi + 1)
+                    } else {
+                      // 补满了还在乱敲：记错跳过，不给答案（认输好过卡死）
+                      setMashSkip(true)
+                      scheduleNext(2400)
+                    }
                     return
                   }
                   const ok = judgeSpell(input, q)
@@ -2033,7 +2083,19 @@ export default function Today() {
             */}
             {mashSkip && (
               <div className="v4note" style={{ marginTop: 8 }}>
-                <b>这一题先跳过。</b>乱敲换不到答案——想不起来就照着读音写一个，写错也不要紧。
+                <b>这一题先跳过。</b>补了三遍还在按键，再堆题也没用——明天单独考它。
+                想不起来就照着读音写一个，写错不要紧，别按键盘。
+              </div>
+            )}
+            {/*
+              补做的那几遍要说明白「为什么这题又出现了」。
+              不解释的话他只会以为程序出错、自己刚才那遍白做了，情绪比对错更影响继续做。
+            */}
+            {verdict === '' && !!q.pen && (
+              <div className="v4note" style={{ marginTop: 8 }}>
+                <b>这一题重来一遍（第 {q.pen} 遍）。</b>
+                刚才那几下是按键，不是拼写，不算做完。首字母已经给在上面了，
+                一共 {q.len} 个字母——先照读音把开头和结尾写出来，中间想不起来就空着。
               </div>
             )}
             {verdict === '' && mashN > 0 && (

@@ -61,6 +61,8 @@ interface RawRow {
   aud?: number
   /** 刚进学习场的标记：1 接断点 / 5 从头重做 / 3 开了新的一场 */
   re?: number
+  /** 这一条是不是乱敲判错：1 = 是（不计必做，后台单独数） */
+  mash?: number
 }
 
 /** 校验并归一一条；不合法返回 null（批量时跳过该条，不拖累整批） */
@@ -97,6 +99,8 @@ function norm(b: RawRow): (string | number | null)[] | null {
     b.choice ? String(b.choice).slice(0, 120) : null,
     aud,
     int(b.re, 0, 9),
+    // 乱敲标记：只认 1（别的值当没带），老客户端不传就是 NULL
+    b.mash ? 1 : null,
   ]
 }
 
@@ -111,8 +115,8 @@ function norm(b: RawRow): (string | number | null)[] | null {
  */
 const SQL = `INSERT OR IGNORE INTO answers
   (session_id, student_id, day_key, at, word, cn, input, correct, seq, ms, attempts, peek, fast, kind,
-   rid, seg, choice, aud, re)
-  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+   rid, seg, choice, aud, re, mash)
+  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   try {

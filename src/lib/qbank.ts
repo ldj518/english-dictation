@@ -69,6 +69,14 @@ export interface Q {
   cnOptions?: Option[]
   cnKey?: string
   tip?: string
+  /**
+   * 第几遍「补做」（2026-12-06）。0/缺省 = 原题；1..3 = 乱敲之后重排的那几遍。
+   *
+   * 乱敲不再换来「跳过下一题」，而是把同一道题重排一遍。补做的那几遍
+   * 一进来就已经被挡过两次（见 Today 的 mashN 初始化），
+   * 所以再乱敲一次就直接记错——不会又白送两次机会。
+   */
+  pen?: number
 }
 
 export interface QBank {

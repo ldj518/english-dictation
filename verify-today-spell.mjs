@@ -272,31 +272,53 @@ try {
     const stillThere = await hasRecallType()
     ok(!stillThere, `打对之后离开了回忆关（${ans2}）`)
   }
-  /* ── 7. 第三次还在乱敲：跳过，且不许给答案 ── */
+  /* ── 7. 连敲三次乱码：记错但不算必做，这一题重排补做，且不给答案 ── */
   console.log('== 7. 连敲三次乱码 ==')
   const got7 = await walkToSpell()
   if (!got7) {
     console.log('     （没有拼写题了，这一段跳过）')
   } else {
+    /*
+     * 2026-12-06 改的口径（家长定的 A+B）：
+     *   第 1 下 挡回去；第 2 下 再挡并打开中文；
+     *   第 3 下 记为错、**不算必做**（A），这题以「补做」身份重排一遍（B）——不跳题。
+     * 所以要验四件事：不给答案、题没换、必做总数 +1 而已做数没涨、补做屏再乱敲直接第 2 遍。
+     */
+    const readMust = () => page.evaluate(() => {
+      const el = document.querySelectorAll('.v4pv')[2]
+      const t = (el && el.textContent) || ''
+      const mm = t.match(/(\d+)\s*\/\s*(\d+)/)
+      return mm ? { done: Number(mm[1]), total: Number(mm[2]) } : null
+    })
     const h7 = await page.evaluate(() => (document.querySelector('.v4hint')?.innerText || '').trim())
     const n7 = Number((h7.match(/(\d+)\s*个字母/) || [])[1] || 5)
-    // 生产包里没有 window.__qb，只能读屏上的题面（hint 里是遮住的词 + 字母数）
-    const wordBefore = h7
-    for (let round = 0; round < 3; round++) {
+    const must0 = await readMust()
+    const mashOnce = async () => {
       await clearKeys()
       for (let i = 0; i < n7 + 1; i++) await tapKey('k')
       await pressGo()
-      await wait(round < 2 ? 500 : 2200)
     }
-    const txt7 = await bodyText()
-    ok(!/正确答案/.test(txt7), '三次乱敲之后也没有摆出答案')
-    const after7 = await page.evaluate(() => ({
-      hint: (document.querySelector('.v4hint')?.innerText || '').trim(),
-      spell: !!document.querySelector('.kb-key'),
-      note: /这一题先跳过/.test(document.body.innerText),
-    }))
-    const left = !after7.spell || after7.hint !== wordBefore
-    ok(left || after7.note, `这一题被跳过（${wordBefore || '?'} → ${after7.hint || '已离开拼写屏'}）`)
+
+    await mashOnce(); await wait(700)
+    ok((await isSpell()) && /这不是在拼/.test(await bodyText()), '第一下：挡回去，并说明「这不是在拼」')
+
+    await mashOnce(); await wait(700)
+    const t2 = await bodyText()
+    ok((await isSpell()) && /这不是在拼/.test(t2), '第二下：还在原题上挡回去')
+    ok(!/点这里看中文/.test(t2), '第二下之后中文已经打开（不然他写不出来）')
+
+    await mashOnce(); await wait(1600)
+    const t3 = await bodyText()
+    ok(!/正确答案/.test(t3), '三次乱敲也没有摆出答案')
+    ok(/这一题重来一遍/.test(t3), '第三次：记错之后这一题重排补做，没有跳过去')
+    const h3 = await page.evaluate(() => (document.querySelector('.v4hint')?.innerText || '').trim())
+    ok(h3 === h7, `题面没换，还是同一道（${h7}）`)
+    const must1 = await readMust()
+    ok(!!must0 && !!must1 && must1.done === must0.done && must1.total === must0.total + 1,
+      `乱敲那一条不算必做，补做那条补进来（${must0 ? must0.done + '/' + must0.total : '?'} → ${must1 ? must1.done + '/' + must1.total : '?'}）`)
+
+    await mashOnce(); await wait(1600)
+    ok(/这一题重来一遍（第 2 遍）/.test(await bodyText()), '补做那屏再乱敲：直接重排第 2 遍，不白送机会')
   }
 
 } catch (e) {

@@ -783,6 +783,11 @@ export interface AnswerPost {
    * 3 断点没接上、开了一场新的。后台用它回答「切回来以后接没接上」。
    */
   re?: number
+  /**
+   * 这一条是不是「乱敲判错」（2026-12-06）：1 = 是。
+   * 后台按它数今天乱敲了几次——不看这一列，家长只能从 input 里的乱码去猜。
+   */
+  mash?: number
 }
 
 export function postAnswer(a: AnswerPost): void {

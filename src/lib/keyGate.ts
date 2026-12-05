@@ -71,6 +71,40 @@ export function stillNeed(input: string, target: string, firstGiven: boolean): n
  * 真在拼的错答——aplee、famile、skool、now yourk——三条都不沾，照常判错。
  * 那是学习信号，必须留下。
  */
+/**
+ * 首答乱敲最多罚几遍（2026-12-06）。
+ *
+ * 第 3 次乱敲起不再「跳过」，而是把这道题以「补做」的身份重排一遍：
+ * 同题、同位置，只是要多写一次。写不出来可以走 30 秒出口，
+ * 但不能靠乱敲把题做过去。
+ *
+ * 上限 3 是为了留出口：一个词如果补了三遍还在乱敲，就不是「时间不够」，
+ * 是这题对他太难——再堆题只会让他更想乱敲。那一次记错、跳过，明天再来。
+ */
+export const MASH_PEN_MAX = 3
+
+/**
+ * 这一下乱敲该怎么处理（纯函数，2026-12-06）。
+ *
+ *   block    挡回去，只说一句
+ *   block-cn 再挡，同时把中文打开（得有线索才写得下去）
+ *   again    记错（不计必做）+ 同一题以「补做」重排一遍
+ *   skip     补满了还在乱敲：记错、跳过、一个字不给（认输好过卡死）
+ *
+ * mashN 是「这一屏已经被挡过几次」，pen 是「这一题已经补做过几遍」。
+ * 补做的那几屏一进来 mashN 就是 2（见 Today 的复位），所以再乱敲一次直接 again，
+ * 不会又白送两次机会——否则补做上又能刷两下，门槛等于没有。
+ */
+export type MashAct = 'block' | 'block-cn' | 'again' | 'skip'
+
+export function mashAct(mashN: number, pen: number): MashAct {
+  const n = Math.max(0, Math.floor(mashN || 0))
+  const p = Math.max(0, Math.floor(pen || 0))
+  if (n < 1) return 'block'
+  if (n < 2) return 'block-cn'
+  return p < MASH_PEN_MAX ? 'again' : 'skip'
+}
+
 export function isMash(input: string): boolean {
   const s = lettersOf(input).toLowerCase()
   if (s.length < 3) return false

@@ -21,6 +21,7 @@
  */
 import { type Env, json, fail, preflight, dayKey } from '../_utils'
 import { breaksOf, type BreakRow } from '../../../src/lib/breaks'
+import { isMash } from '../../../src/lib/keyGate'
 
 interface Row {
   [k: string]: unknown
@@ -67,13 +68,15 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
               SUM(CASE WHEN kind = 'spell' AND correct = 1 AND COALESCE(peek,0) = 0 THEN 1 ELSE 0 END) AS spell_right,
               SUM(CASE WHEN kind = 'pick' THEN 1 ELSE 0 END) AS pick_n,
               SUM(CASE WHEN kind = 'pick' THEN ms ELSE 0 END) AS pick_ms,
+              /* 乱敲判错了几次（2026-12-06）。不数这一列，只能去翻 input 里的乱码 */
+              SUM(CASE WHEN COALESCE(mash,0) = 1 THEN 1 ELSE 0 END) AS mash_n,
               SUM(ms) AS ms_sum,
               MIN(at) AS first_at, MAX(at) AS last_at
          FROM answers WHERE student_id = ? AND day_key = ?`
     ).bind(studentId, day).first<Row>()
 
     const recent = await env.DB.prepare(
-      `SELECT seq, kind, word, cn, input, correct, peek, ms, at, seg, choice, aud, re, session_id
+      `SELECT seq, kind, word, cn, input, correct, peek, ms, at, seg, choice, aud, re, mash, session_id
          FROM answers WHERE student_id = ? AND day_key = ?
         ORDER BY id DESC LIMIT 200`
     ).bind(studentId, day).all<Row>()
@@ -304,6 +307,8 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
         /* 音频：今天自动播过的题里，真人录音真播出来的有多少（aud 列 2026-12-03 才有，老数据为空） */
         audOk: n(t?.aud_ok),
         audBad: n(t?.aud_bad),
+        // 老流水没有 mash 列，按输入补判之后可能比 SQL 的 SUM 多——取大的那个
+        mashN: Math.max(n(t?.mash_n), (recent.results || []).filter((r: Row) => n(r.mash) === 1 || (r.mash == null && isMash(String(r.input || '')))).length),
         breaks: bk.breaks.map(b => ({
           at: b.at, awayMin: b.awayMin, ret: b.ret, before: b.before, after: b.after || null,
         })),
@@ -351,6 +356,13 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
         choice: r.choice == null ? '' : String(r.choice),
         aud: r.aud == null ? null : n(r.aud),
         re: r.re == null ? null : n(r.re),
+        /*
+         * 乱敲标记（2026-12-06）。mash 列是这一轮才加的，12-06 之前的流水都是 NULL，
+         * 但那些行的 input 里明明写着 jjsyvmj / qwertyuioasf——不能因为列是新的，
+         * 就说 12-05 那 17 道「都在认真拼」。老行按输入重判一遍（isMash 是纯函数），
+         * 新行用当时记下的标记：标记还额外代表「这一条没算必做」。
+         */
+        mash: n(r.mash) === 1 || (r.mash == null && isMash(String(r.input || ''))),
         stuck: String(r.input || '') === '卡住跳过',
       })),
       /*
@@ -372,6 +384,13 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
         choice: r.choice == null ? '' : String(r.choice),
         aud: r.aud == null ? null : n(r.aud),
         re: r.re == null ? null : n(r.re),
+        /*
+         * 乱敲标记（2026-12-06）。mash 列是这一轮才加的，12-06 之前的流水都是 NULL，
+         * 但那些行的 input 里明明写着 jjsyvmj / qwertyuioasf——不能因为列是新的，
+         * 就说 12-05 那 17 道「都在认真拼」。老行按输入重判一遍（isMash 是纯函数），
+         * 新行用当时记下的标记：标记还额外代表「这一条没算必做」。
+         */
+        mash: n(r.mash) === 1 || (r.mash == null && isMash(String(r.input || ''))),
         stuck: String(r.input || '') === '卡住跳过',
       })),
       /* 日报：以 answers 为准（逐题落库，天然按天累计）；

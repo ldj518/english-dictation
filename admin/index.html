@@ -73,6 +73,20 @@
   .tag.warn{background:var(--warnbg);color:var(--warn)}
   .tag.bad{background:var(--badbg);color:var(--bad)}
   details summary{cursor:pointer;font-size:12px;color:var(--sub);outline:none}
+
+  /* 日期选择（2026-12-06） */
+  .daybar{display:flex;align-items:center;gap:8px;padding:10px 12px}
+  .daybar input{flex:1;min-width:0;padding:8px;border:1px solid var(--line);border-radius:10px;
+                background:var(--bg);color:var(--ink);font-size:15px;font-family:inherit}
+  .daybar button{padding:8px 12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);
+                 border-radius:10px;font-size:15px;line-height:1;font-family:inherit}
+  .daybar button:disabled{opacity:.4}
+  .daybar .mini{font-size:12.5px;padding:8px 10px}
+  tr.pick{cursor:pointer}
+  tr.pick:hover td{background:var(--accentbg)}
+  tr.pick.sel td{background:var(--accentbg)}
+  tr.pick.sel td:first-child{font-weight:700;color:var(--accent)}
+  .scroll{max-height:560px;overflow:auto;-webkit-overflow-scrolling:touch}
 </style>
 </head>
 <body>
@@ -91,6 +105,14 @@
     <div class="meta" id="clock">—</div>
   </div>
 
+  <div class="card daybar">
+    <button id="prevDay" title="前一天">‹</button>
+    <input type="date" id="pick">
+    <button id="nextDay" title="后一天">›</button>
+    <button id="toToday" class="mini">今天</button>
+  </div>
+  <div class="sub" id="dayTag" style="margin:-6px 2px 10px">—</div>
+
   <div class="card">
     <div class="big">
       <span class="dot" id="dot"></span>
@@ -100,7 +122,7 @@
       </div>
     </div>
     <div class="grid">
-      <div class="kpi"><b id="kQ">—</b><span>今天题数</span></div>
+      <div class="kpi"><b id="kQ">—</b><span>题数</span></div>
       <div class="kpi"><b id="kAcc">—</b><span>首答正确</span></div>
       <div class="kpi"><b id="kMin">—</b><span>有效分钟</span></div>
       <div class="kpi"><b id="kSpell">—</b><span>拼写正确</span></div>
@@ -111,22 +133,23 @@
   </div>
 
   <div class="card">
-    <h2>今天的中断</h2>
+    <h2 id="hBreaks">今天的中断</h2>
     <div id="breaks"><div class="empty">今天还没开始</div></div>
   </div>
 
   <div class="card">
-    <h2>今天的分段</h2>
+    <h2 id="hSegs">今天的分段</h2>
     <div id="segs"><div class="empty">今天还没开始</div></div>
   </div>
 
   <div class="card">
-    <h2>最近作答（倒序）</h2>
-    <div id="recent" class="rowlist"><div class="empty">—</div></div>
+    <h2 id="hDetail">逐题明细</h2>
+    <div class="sub" id="detailSub" style="margin:-4px 0 8px">—</div>
+    <div id="detail" class="rowlist scroll"><div class="empty">—</div></div>
   </div>
 
   <div class="card">
-    <h2>每日日报</h2>
+    <h2>每日日报（点日期看那天）</h2>
     <table>
       <thead><tr>
         <th>日期</th><th class="num">题</th><th class="num">词</th><th class="num">正确</th>
@@ -157,7 +180,7 @@
   </div>
 
   <div class="foot">
-    只读页面 · 每 20 秒刷新一次 · 不会写入任何学习数据<br>
+    只读页面 · 看今天时每 20 秒刷新一次 · 不会写入任何学习数据<br>
     <span id="updated">—</span>
   </div>
 </div>
@@ -167,6 +190,9 @@
   var API = '/api/admin/live';
   var PIN_KEY = 'adm_pin_v1';
   var timer = null, inflight = false;
+  /* null = 跟着「今天」走（跨过零点自动变）；具体日期 = 钉在这一天，不再自动刷新 */
+  var selDay = null;
+  var last = null;
 
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) {
@@ -174,19 +200,30 @@
       return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
     });
   };
+  var z2 = function (x) { return String(x).padStart(2, '0'); };
   var hhmm = function (ts) {
     if (!ts) return '--:--';
     var d = new Date(ts);
-    var z = function (x) { return String(x).padStart(2, '0'); };
-    return z(d.getHours()) + ':' + z(d.getMinutes());
+    return z2(d.getHours()) + ':' + z2(d.getMinutes());
   };
   var hhmmss = function (ts) {
     if (!ts) return '--:--:--';
     var d = new Date(ts);
-    var z = function (x) { return String(x).padStart(2, '0'); };
-    return z(d.getHours()) + ':' + z(d.getMinutes()) + ':' + z(d.getSeconds());
+    return z2(d.getHours()) + ':' + z2(d.getMinutes()) + ':' + z2(d.getSeconds());
   };
   var mmdd = function (day) { return day ? day.slice(5) : ''; };
+  var WD = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  var weekday = function (day) {
+    if (!day) return '';
+    var p = day.split('-');
+    return WD[new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])).getDay()] || '';
+  };
+  var shiftDay = function (day, k) {
+    var p = day.split('-');
+    var d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    d.setDate(d.getDate() + k);
+    return d.getFullYear() + '-' + z2(d.getMonth() + 1) + '-' + z2(d.getDate());
+  };
   var since = function (ms) {
     if (!ms) return '';
     var m = Math.floor(ms / 60000);
@@ -206,23 +243,67 @@
   var KIND_NAME = { spell: '拼写', pick: '选义', sent: '拼句', mean: '选义', flash: '看图', teach: '跟读', paper: '纸笔' };
 
   function pct(a, b) { return b > 0 ? Math.round(a / b * 100) + '%' : '—'; }
+  function segName(k, label) { return label || SEG_NAME[k] || KIND_NAME[k] || k || '—'; }
+
+  /* 一行逐题（明细 / 中断 / 共用） */
+  function rowHtml(r) {
+    var tags = '<span class="tag' + (r.kind === 'spell' ? ' base' : '') + '" style="margin-left:6px">' +
+      esc(segName(r.kind, r.segLabel)) + '</span>';
+    if (r.aud === 0) tags += '<span class="tag bad" style="margin-left:4px">没播出来</span>';
+    if (r.stuck) tags += '<span class="tag warn" style="margin-left:4px">卡住跳过</span>';
+    if (r.re === 1) tags += '<span class="tag" style="margin-left:4px">接着上次做</span>';
+    if (r.re === 3) tags += '<span class="tag bad" style="margin-left:4px">新开一场</span>';
+    if (r.re === 5) tags += '<span class="tag warn" style="margin-left:4px">从头再来</span>';
+    var sub = [];
+    if (r.choice) sub.push('选：' + r.choice);
+    if (r.peek) sub.push('看过答案');
+    if (r.input && r.input !== '卡住跳过') sub.push('写：' + r.input);
+    return '<div class="rowitem">' +
+      '<span class="muted" style="font-size:11px">' + hhmm(r.at) + '</span>' +
+      '<div><span class="w">' + esc(r.word) + '</span>' + tags +
+      (r.cn ? '<span class="in" style="margin-left:6px">' + esc(r.cn) + '</span>' : '') +
+      '<div class="in">' + (sub.length ? esc(sub.join(' · ')) : '&nbsp;') + '</div></div>' +
+      '<span class="' + (r.correct ? 'ok' : 'bad') + '">' + (r.correct ? '对' : '错') + '</span>' +
+      '<span class="muted" style="font-size:11px">' + (r.ms ? Math.round(r.ms / 1000) + 's' : '') + '</span>' +
+      '</div>';
+  }
 
   function render(d) {
+    last = d;
     var t = d.today;
     var now = d.now;
-    var idle = t.lastAt ? now - t.lastAt : 0;
-    var live = t.lastAt && idle < 3 * 60000;
+    var isToday = !!d.isToday;
+    var dayName = isToday ? '今天' : (mmdd(d.day) + ' ' + weekday(d.day));
 
+    /* 日期条 */
+    $('pick').value = d.day;
+    $('pick').max = d.todayKey;
+    if (d.bounds && d.bounds.first) $('pick').min = d.bounds.first;
+    $('prevDay').disabled = !!(d.bounds && d.bounds.first && d.bounds.first >= d.day);
+    $('nextDay').disabled = d.day >= d.todayKey;
+    $('toToday').style.display = isToday ? 'none' : '';
+    var tagBits = [];
+    tagBits.push(dayName);
+    if (!isToday) tagBits.push('看的是过去这一天，不自动刷新');
+    if (d.bounds && d.bounds.first) tagBits.push('有记录：' + d.bounds.first + ' 起');
+    $('dayTag').textContent = tagBits.join(' · ');
+
+    var idle = t.lastAt ? now - t.lastAt : 0;
+    var live = isToday && t.lastAt && idle < 3 * 60000;
     $('dot').className = 'dot' + (live ? ' live' : '');
+
     if (!t.n) {
-      $('nowText').textContent = '今天还没开始';
-      $('nowSub').textContent = d.todayKey + ' · 计划 ' + (t.plan ? t.plan.minMin + ' 分钟' : '—');
+      $('nowText').textContent = isToday ? '今天还没开始' : dayName + ' 没有记录';
+      $('nowSub').textContent = d.day + ' · ' + (isToday ? '计划 ' + (t.plan ? t.plan.minMin + ' 分钟' : '—') : '那天一道题都没入库');
     } else if (live) {
-      var segName = t.segs.length ? (SEG_NAME[t.segs[t.segs.length - 1].k] || t.segs[t.segs.length - 1].k) : '';
-      $('nowText').innerHTML = '正在学' + (segName ? ' <small>' + esc(segName) + '</small>' : '');
+      var lastName = t.segs.length ? segName(t.segs[t.segs.length - 1].k) : '';
+      $('nowText').innerHTML = '正在学' + (lastName ? ' <small>' + esc(lastName) + '</small>' : '');
       $('nowSub').textContent = '最后一道题 ' + hhmmss(t.lastAt) + ' · ' + since(idle);
-    } else {
+    } else if (isToday) {
       $('nowText').innerHTML = '今天学过 <small>' + since(idle) + '停的</small>';
+      $('nowSub').textContent = '开始 ' + hhmm(t.firstAt) + ' · 最后 ' + hhmmss(t.lastAt);
+    } else {
+      $('nowText').innerHTML = esc(dayName) + ' <small>· ' + Math.round((t.effSec || 0) / 60) + ' 分钟 · ' + (t.words || 0) + ' 个词</small>';
       $('nowSub').textContent = '开始 ' + hhmm(t.firstAt) + ' · 最后 ' + hhmmss(t.lastAt);
     }
 
@@ -236,12 +317,13 @@
     $('barFill').style.width = p + '%';
     $('barLeft').textContent = planQ
       ? ('计划 ' + planQ + ' 题 · ' + (t.plan.tier || ''))
-      : ('今天已做 ' + t.n + ' 题');
+      : ('已做 ' + t.n + ' 题');
     $('barRight').textContent = t.mustTotal
       ? ('必做 ' + t.mustDone + '/' + t.mustTotal)
       : (planQ ? p + '%' : (t.done ? '已完成' : ''));
+
     /*
-     * 题数旁的三个小字（2026-12-03）：去重词数、进场方式、音频。
+     * 题数旁的小字：去重词数、进场方式、音频。
      * 题数会把同一个词的二三遍都算上；「163 题」其实只碰到 60 个词。
      */
     var bits = [];
@@ -256,32 +338,30 @@
     $('todaySub').innerHTML = bits.join(' &nbsp;·&nbsp; ') || '—';
 
     /*
-     * 分段。优先用 seg_log（他自己结算过才有），否则用接口按
-     * 「连续同题型」切出来的 segRuns —— 后者不看结算，一定有值。
+     * 分段：以逐题流水切出来的 segRuns 为准（2026-12-06）。
+     * seg_log 是「离开一段时写一行」，他不按段退出就缺行、q_n 也偏——
+     * 8 段只写进来 2 段（base 0 题、spell 9 题），跟实际 5+10+10+10 对不上。
+     * 流水的 seg 号 + 计划里的段名才是真相，seg_log 只当没有流水时兜底。
      */
-    var segs = (t.segs && t.segs.length)
-      ? t.segs.map(function (s) {
+    var segs = (t.segRuns && t.segRuns.length)
+      ? t.segRuns.map(function (r) {
+          return { k: r.k, label: r.label || '', qN: r.qN, rightN: r.rightN, peekN: r.peekN,
+                   sec: Math.round(r.ms / 1000), live: !!(r.live && isToday) };
+        })
+      : (t.segs || []).map(function (s) {
           return { k: s.k, qN: s.qN, rightN: s.rightN, peekN: s.peekN,
                    sec: s.sec, live: !s.leaveAt };
-        })
-      : (t.segRuns || []).map(function (r) {
-          // 新流水带段号和段名（「到期复习：写出来」）；老流水只有题型
-          return { k: r.k, label: r.label || '', qN: r.qN, rightN: r.rightN, peekN: r.peekN,
-                   sec: Math.round(r.ms / 1000), live: !!r.live };
         });
 
+    $('hSegs').textContent = isToday ? '今天的分段' : ('分段（' + dayName + '）');
     $('segs').innerHTML = segs.length ? segs.map(function (s) {
-      var name = s.label || SEG_NAME[s.k] || KIND_NAME[s.k] || s.k || '—';
-      return '<div class="seg"><div><b>' + esc(name) + '</b> ' +
+      return '<div class="seg"><div><b>' + esc(segName(s.k, s.label)) + '</b> ' +
         '<span class="muted" style="font-size:12px">' + s.qN + ' 题 · 对 ' + s.rightN +
         (s.peekN ? ' · 看答案 ' + s.peekN : '') + '</span></div>' +
         '<div class="r">' + (s.sec ? s.sec + ' 秒' : (s.live ? '进行中' : '')) + '</div></div>';
-    }).join('') : '<div class="empty">今天还没开始</div>';
+    }).join('') : '<div class="empty">' + dayName + '还没开始</div>';
 
-    /*
-     * 中断（2026-12-03）。一条 = 他走开了一次（两题之间空了 60 秒以上）。
-     * 每条回答三件事：几点走的、走之前那道题对不对、回来以后接没接上。
-     */
+    /* 中断：一条 = 走开了一次（两题之间空了 60 秒以上） */
     var bs = (t.breaks || []);
     var bst = t.breaksStat || { n: 0, afterWrong: 0, kept: 0, reopened: 0, gone: 0, awayMin: 0 };
     var RET = {
@@ -292,17 +372,16 @@
       gone: ['到现在还没回来', 'muted']
     };
     var head = bs.length
-      ? '今天走开 ' + bst.n + ' 次：走之前那题答错的 ' + bst.afterWrong + ' 次' +
+      ? (dayName + '走开 ' + bst.n + ' 次：走之前那题答错的 ' + bst.afterWrong + ' 次' +
         '，回来接上的 ' + bst.kept + ' 次，从头来 / 新开一场的 ' + bst.reopened + ' 次' +
-        '，走开一共 ' + bst.awayMin + ' 分钟。'
-      : (t.n ? '今天一次都没走开。' : '');
+        '，走开一共 ' + bst.awayMin + ' 分钟。')
+      : (t.n ? dayName + '一次都没走开。' : '');
+    $('hBreaks').textContent = isToday ? '今天的中断' : ('中断（' + dayName + '）');
     $('breaks').innerHTML = bs.length ? (
       '<div class="sub" style="margin:0 0 4px">' + head + '</div>' +
       bs.slice().reverse().map(function (b) {
         var r = RET[b.ret] || RET.stay;
-        var after = b.after
-          ? '回来第一题 ' + esc(b.after.word) + ' ' + (b.after.ok ? '对' : '错')
-          : '';
+        var after = b.after ? '回来第一题 ' + esc(b.after.word) + ' ' + (b.after.ok ? '对' : '错') : '';
         return '<div class="bk">' +
           '<span class="muted">' + hhmm(b.at) + '</span>' +
           '<div><span class="w">' + esc(b.before.word) + '</span> ' +
@@ -313,39 +392,28 @@
           '<span class="r ' + r[1] + '">' + r[0] + '</span>' +
           '</div>';
       }).join('')
-    ) : '<div class="empty">' + (head || '今天还没开始') + '</div>';
+    ) : '<div class="empty">' + (head || dayName + '还没开始') + '</div>';
 
-    /* 最近作答 */
-    var rs = d.recent || [];
-    $('recent').innerHTML = rs.length ? rs.map(function (r) {
-      var okCls = r.correct ? 'ok' : 'bad';
-      var okTxt = r.correct ? '对' : '错';
-      var inp = r.input ? ' ' + esc(r.input) : (r.peek ? ' 看答案' : '');
-      // 2026-12-03 起新流水带：段名、选了哪个选项、音频有没有播出来、是不是刚进场
-      var extra = [];
-      if (r.choice) extra.push('选：' + r.choice);
-      if (r.stuck) extra.push('卡住 30 秒后跳过的');
-      var tags = '<span class="tag' + (r.kind === 'spell' ? ' base' : '') + '" style="margin-left:6px">' +
-        esc(r.segLabel || KIND_NAME[r.kind] || r.kind) + '</span>';
-      if (r.aud === 0) tags += '<span class="tag bad" style="margin-left:4px">没播出来</span>';
-      if (r.re === 1) tags += '<span class="tag" style="margin-left:4px">接着上次做</span>';
-      if (r.re === 3) tags += '<span class="tag bad" style="margin-left:4px">新开一场</span>';
-      if (r.re === 5) tags += '<span class="tag warn" style="margin-left:4px">从头再来</span>';
-      return '<div class="rowitem">' +
-        '<span class="muted" style="font-size:11px">' + hhmm(r.at) + '</span>' +
-        '<div><span class="w">' + esc(r.word) + '</span>' + tags +
-        '<div class="in">' + (inp || '&nbsp;') + (extra.length ? ' · ' + esc(extra.join(' · ')) : '') + '</div></div>' +
-        '<span class="' + okCls + '">' + okTxt + '</span>' +
-        '<span class="muted" style="font-size:11px">' + (r.ms ? Math.round(r.ms / 1000) + 's' : '') + '</span>' +
-        '</div>';
-    }).join('') : '<div class="empty">今天还没有作答</div>';
+    /* 逐题明细：这一天的全部流水，按答题顺序 */
+    var dt = d.detail || [];
+    $('hDetail').textContent = isToday ? '今天的逐题明细' : ('逐题明细（' + dayName + '）');
+    var wrongs = dt.filter(function (r) { return !r.correct; });
+    var wrongWords = [];
+    wrongs.forEach(function (r) { if (wrongWords.indexOf(r.word) < 0) wrongWords.push(r.word); });
+    $('detailSub').innerHTML = dt.length
+      ? ('共 ' + dt.length + ' 题 · 错 ' + wrongs.length + ' 题' +
+         (wrongWords.length ? ' · <span class="bad">错的词：' + esc(wrongWords.slice(0, 24).join('、')) +
+           (wrongWords.length > 24 ? ' 等 ' + wrongWords.length + ' 个' : '') + '</span>' : ''))
+      : '—';
+    $('detail').innerHTML = dt.length ? dt.map(rowHtml).join('') : '<div class="empty">' + dayName + '没有作答记录</div>';
 
-    /* 日报 */
+    /* 日报：点一行就切到那天 */
     var ds = d.days || [];
     $('days').innerHTML = ds.length ? ds.map(function (x) {
       var acc = x.n ? x.rightN / x.n : 0;
       var cls = acc >= 0.6 ? 'ok' : (acc > 0 ? 'bad' : 'muted');
-      return '<tr><td>' + mmdd(x.day) + '</td>' +
+      var cur = x.day === d.day ? ' sel' : '';
+      return '<tr class="pick' + cur + '" data-day="' + x.day + '"><td>' + mmdd(x.day) + '</td>' +
         '<td class="num">' + x.n + '</td>' +
         '<td class="num muted">' + (x.words || '—') + '</td>' +
         '<td class="num ' + cls + '">' + pct(x.rightN, x.n) + '</td>' +
@@ -355,7 +423,7 @@
         '<td>' + (x.done ? '<span class="ok">✓</span>' : '<span class="muted">·</span>') + '</td></tr>';
     }).join('') : '<tr><td colspan="8" class="muted">暂无数据</td></tr>';
 
-    /* 队列 */
+    /* 队列（始终是此刻，跟选的日期无关） */
     var q = d.queue || {};
     $('qDue').textContent = q.due || 0;
     $('qWeak').textContent = q.weak || 0;
@@ -377,7 +445,7 @@
         (w.lastInput ? ' <span class="muted">' + esc(w.lastInput) + '</span>' : '') + '</span>';
     }).join('') : '<span class="empty">近 7 天没有错词</span>';
 
-    $('updated').textContent = '数据时间 ' + hhmmss(now) + ' · 今日 ' + d.todayKey;
+    $('updated').textContent = '数据时间 ' + hhmmss(now) + ' · 看的是 ' + d.day + (isToday ? '（今天）' : '');
   }
 
   function load() {
@@ -385,7 +453,9 @@
     var pin = sessionStorage.getItem(PIN_KEY);
     if (!pin) return;
     inflight = true;
-    fetch(API + '?k=' + encodeURIComponent(pin) + '&days=14', { cache: 'no-store' })
+    var url = API + '?k=' + encodeURIComponent(pin) + '&days=14' +
+      (selDay ? '&day=' + encodeURIComponent(selDay) : '');
+    fetch(url, { cache: 'no-store' })
       .then(function (r) {
         if (r.status === 401) { sessionStorage.removeItem(PIN_KEY); throw new Error('401'); }
         return r.json();
@@ -396,17 +466,43 @@
         render(d);
       })
       .catch(function () {
-        /* 口令失效就回到门口；网络抖动保留上一屏 */
         if (!sessionStorage.getItem(PIN_KEY)) { $('app').hidden = true; $('gate').hidden = false; }
       })
       .finally(function () { inflight = false; });
   }
 
+  function goto(day) {
+    selDay = day;
+    load();
+  }
+
   function tick() {
     var d = new Date();
-    var z = function (x) { return String(x).padStart(2, '0'); };
-    $('clock').textContent = z(d.getHours()) + ':' + z(d.getMinutes());
+    $('clock').textContent = z2(d.getHours()) + ':' + z2(d.getMinutes());
   }
+
+  $('pick').addEventListener('change', function () {
+    var v = $('pick').value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
+    if (last && v > last.todayKey) { $('pick').value = last.todayKey; v = last.todayKey; }
+    goto(v === (last && last.todayKey) ? null : v);
+  });
+  $('prevDay').onclick = function () {
+    if (!last) return;
+    goto(shiftDay(last.day, -1) === last.todayKey ? null : shiftDay(last.day, -1));
+  };
+  $('nextDay').onclick = function () {
+    if (!last || last.day >= last.todayKey) return;
+    var nx = shiftDay(last.day, 1);
+    goto(nx === last.todayKey ? null : nx);
+  };
+  $('toToday').onclick = function () { goto(null); };
+  $('days').addEventListener('click', function (e) {
+    var tr = e.target.closest ? e.target.closest('tr[data-day]') : null;
+    if (!tr || !last) return;
+    var v = tr.getAttribute('data-day');
+    goto(v === last.todayKey ? null : v);
+  });
 
   $('enter').onclick = function () {
     var v = $('pin').value.trim();
@@ -431,12 +527,17 @@
     if (timer) clearInterval(timer);
     tick(); load();
     timer = setInterval(function () {
+      tick();
       if (document.hidden) return;
-      tick(); load();
+      /* 只看今天才自动刷新；翻旧日期时不动，免得把他在看的表格刷掉 */
+      if (selDay && last && selDay !== last.todayKey) return;
+      load();
     }, 20000);
   }
 
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) load(); });
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && (!selDay || (last && selDay === last.todayKey))) load();
+  });
 
   /* 进门 */
   if (sessionStorage.getItem(PIN_KEY)) { start(); }

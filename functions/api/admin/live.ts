@@ -14,6 +14,7 @@
  * query:
  *   k=201309     口令（也可用 X-Admin-Key 头）
  *   days=14      日报回溯天数（7–60）
+ *   day=2026-12-05  看哪一天（默认今天；只影响「这一天」那几块，队列始终是此刻）
  *   studentId=p1 默认 p1
  *
  * 只读：本文件没有任何 INSERT / UPDATE / DELETE。
@@ -41,6 +42,17 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
   const from = dayKey(Date.now() - (days - 1) * 86400000)
   const week7 = dayKey(Date.now() - 6 * 86400000)
   const ydayKey = dayKey(Date.now() - 86400000)
+  /*
+   * 看哪一天（2026-12-06）。
+   *
+   * 原来是写死 today：家长只能看到「现在」，想看上周六做了什么，
+   * 只能翻日报表里那一行数字，题、对错、写了什么全看不到。
+   * 这里多接一个 day，把「这一天」的几块（汇总 / 中断 / 分段 / 逐题）都按它查；
+   * 队列、未来 7 天、近 7 天错词是「此刻」的东西，仍然按今天算。
+   */
+  const wantDay = (u.searchParams.get('day') || '').trim()
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(wantDay) && wantDay <= today ? wantDay : today
+  const isToday = day === today
 
   try {
     /* ── 今日实时 ── */
@@ -58,23 +70,23 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
               SUM(ms) AS ms_sum,
               MIN(at) AS first_at, MAX(at) AS last_at
          FROM answers WHERE student_id = ? AND day_key = ?`
-    ).bind(studentId, today).first<Row>()
+    ).bind(studentId, day).first<Row>()
 
     const recent = await env.DB.prepare(
       `SELECT seq, kind, word, cn, input, correct, peek, ms, at, seg, choice, aud, re, session_id
          FROM answers WHERE student_id = ? AND day_key = ?
-        ORDER BY id DESC LIMIT 14`
-    ).bind(studentId, today).all<Row>()
+        ORDER BY id DESC LIMIT 200`
+    ).bind(studentId, day).all<Row>()
 
     const segs = await env.DB.prepare(
       `SELECT seg_index, seg_kind, enter_at, leave_at, q_n, right_n, peek_n
          FROM seg_log WHERE student_id = ? AND day_key = ? ORDER BY seg_index`
-    ).bind(studentId, today).all<Row>()
+    ).bind(studentId, day).all<Row>()
 
     const plan = await env.DB.prepare(
       `SELECT tier, min_min, target_q, due_n, new_n, per_item_sec, segs
          FROM day_plan WHERE student_id = ? AND day_key = ?`
-    ).bind(studentId, today).first<Row>()
+    ).bind(studentId, day).first<Row>()
 
     /*
      * 今天的「阶段」。
@@ -91,7 +103,7 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
     const stamp = await env.DB.prepare(
       `SELECT seq, kind, correct, peek, ms, at, word, seg, re, session_id FROM answers
         WHERE student_id = ? AND day_key = ? ORDER BY id`
-    ).bind(studentId, today).all<Row>()
+    ).bind(studentId, day).all<Row>()
 
     /*
      * 今天的中断（2026-12-03）：几点走、走前卡在哪题、回来接没接上。
@@ -103,7 +115,13 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
       word: String(r.word || ''), correct: n(r.correct) === 1, ms: n(r.ms),
       seg: r.seg == null ? null : n(r.seg), re: r.re == null ? null : n(r.re),
     }))
-    const bk = breaksOf(flow, Date.now())
+    /*
+     * 中断要一个「现在」来判断最后一批是不是走了还没回来。
+     * 看过去某天时不能用 Date.now()——那会把当天最后一题算成「走开 N 天还没回来」。
+     * 传当天最后一题的时刻，最后一批就不产生中断。
+     */
+    const bkNow = isToday ? Date.now() : (flow.length ? flow[flow.length - 1].at : Date.now())
+    const bk = breaksOf(flow, bkNow)
 
     /*
      * 段怎么切：优先用逐题流水上的 seg（2026-12-03 起客户端带）——同一场里同一段的题归在一起，
@@ -144,9 +162,10 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
     const log = await env.DB.prepare(
       `SELECT eff_sec, idle_sec, q_n, right_n, must_done, must_total, done
          FROM day_log WHERE student_id = ? AND day_key = ?`
-    ).bind(studentId, today).first<Row>()
+    ).bind(studentId, day).first<Row>()
 
     /* ── 近 N 天日报 ── */
+    const fromQ = day < from ? day : from
     const dayRows = await env.DB.prepare(
       `SELECT day_key,
               COUNT(*) AS n,
@@ -161,12 +180,12 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
               MIN(at) AS first_at, MAX(at) AS last_at
          FROM answers WHERE student_id = ? AND day_key BETWEEN ? AND ?
         GROUP BY day_key ORDER BY day_key DESC`
-    ).bind(studentId, from, today).all<Row>()
+    ).bind(studentId, fromQ, today).all<Row>()
 
     const logs = await env.DB.prepare(
       `SELECT day_key, eff_sec, q_n, right_n, done FROM day_log
         WHERE student_id = ? AND day_key BETWEEN ? AND ?`
-    ).bind(studentId, from, today).all<Row>()
+    ).bind(studentId, fromQ, today).all<Row>()
 
     /* ── 队列健康 + 未来 7 天 ── */
     /*
@@ -221,11 +240,17 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
       ).bind(today, studentId).first<Row>()
     }
 
+    /*
+     * 未来 7 天「新到期」：只要今天之后的（2026-12-06）。
+     * 原来没下限，把 2026-01-01 这种早就过期的 due_day 也当未来节点挂在卡上，
+     * 「未来 7 天」里全是历史欠账。逾期多少已经由队列的「到期」给了。
+     */
     const forecast = await env.DB.prepare(
       `SELECT due_day AS day, COUNT(*) AS n FROM word_state
-        WHERE student_id = ? AND master < 2 AND due_day IS NOT NULL AND due_day <= ?
+        WHERE student_id = ? AND COALESCE(master,0) < 2 AND due_day IS NOT NULL
+          AND due_day > ? AND due_day <= ?
         GROUP BY due_day ORDER BY due_day LIMIT 8`
-    ).bind(studentId, dayKey(Date.now() + 6 * 86400000)).all<Row>()
+    ).bind(studentId, today, dayKey(Date.now() + 6 * 86400000)).all<Row>()
 
     /* ── 近 7 天错得最多的词 ── */
     const wrong = await env.DB.prepare(
@@ -239,6 +264,10 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
         GROUP BY word HAVING wrong_n > 0
         ORDER BY wrong_n DESC, last_day DESC LIMIT 12`
     ).bind(studentId, week7).all<Row>()
+
+    const bounds = await env.DB.prepare(
+      `SELECT MIN(day_key) AS first_day, MAX(day_key) AS last_day FROM answers WHERE student_id = ?`
+    ).bind(studentId).first<Row>()
 
     const K = (r: Row | null | undefined) => {
       const pickN = n(r?.pick_n)
@@ -266,6 +295,9 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
       ok: true,
       now: Date.now(),
       todayKey: today,
+      day,
+      isToday,
+      bounds: { first: String(bounds?.first_day || ''), last: String(bounds?.last_day || '') },
       studentId,
       today: {
         ...K(t),
@@ -305,6 +337,27 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
         })),
       },
       recent: (recent.results || []).map((r: Row) => ({
+        seq: n(r.seq),
+        kind: String(r.kind || ''),
+        word: String(r.word || ''),
+        cn: String(r.cn || ''),
+        input: String(r.input || ''),
+        correct: n(r.correct) === 1,
+        peek: n(r.peek) === 1,
+        ms: n(r.ms),
+        at: n(r.at),
+        seg: r.seg == null ? null : n(r.seg),
+        segLabel: r.seg != null && planRows[n(r.seg)] ? String(planRows[n(r.seg)].label || '') : '',
+        choice: r.choice == null ? '' : String(r.choice),
+        aud: r.aud == null ? null : n(r.aud),
+        re: r.re == null ? null : n(r.re),
+        stuck: String(r.input || '') === '卡住跳过',
+      })),
+      /*
+       * 这一天的全部逐题流水（2026-12-06）。recent 只给最后几条，
+       * 家长要的是「那天到底做了什么」——一道都不少，按答题顺序。
+       */
+      detail: (recent.results || []).slice().reverse().map((r: Row) => ({
         seq: n(r.seq),
         kind: String(r.kind || ''),
         word: String(r.word || ''),

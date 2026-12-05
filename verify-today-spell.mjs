@@ -33,16 +33,47 @@ const fails = []
 const ok = (cond, msg) => { if (!cond) fails.push(msg); else console.log('  ok   ' + msg) }
 
 /*
- * 「错答」必须是**像在拼**的错答（2026-11-27）。
+ * 「错答」必须是**像在拼**的错答（2026-11-27 / 12-06 两轮）。
  *
- * 原来一律硬敲 `zzz`，而新加的乱敲拦截（isMash）把「同一个字母连打三次」
- * 判成「没在拼」，不给判、不给看答案——于是整段流程卡在原地，
- * 脚本报出来的两条失败（读到第二道题的答案 / 遮住了）其实是门槛生效的证据。
+ * 第一轮：原来一律硬敲 `zzz`，被「同一个字母连打三次」拦下。
+ * 换成 `qwertyuiop…` 之后能过 11-27 的判据，可 12-06 加的「键盘连排」＋
+ * 「跟答案重合度 <0.5」又把 `qwer` 和没头没脑的假词判成乱敲了。
  *
- * 换成有元音、不重复的假词：qwert / qwer / qwerty…… 一定不对，但看着像在拼。
+ * 现在只能按真题造错答：从刚播过的 mp3 文件名反查这个词（manifest 里 words 是
+ * 「词 → words/xxx.mp3」），再改掉一个字母——一定不对，但看着就是在拼。
+ * 这样脚本的输入和孩子的真实错答是同一类，判据才验得准。
  */
-const WRONGSEQ = 'qwertyuiopasdfghjkl'
-const wrongOf = n => WRONGSEQ.slice(0, Math.max(1, n))
+const MANIFEST = JSON.parse(fs.readFileSync('dist/audio/manifest.json', 'utf8'))
+const FILE2WORD = new Map(Object.entries(MANIFEST.words || {}).map(([w, f]) => [f, w]))
+const audioReqs = []
+const KEY_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm']
+/** 跟 lib/keyGate 的 keyRun 同一套判法：键盘上顺着按了 4 个以上 */
+const keyRun = (s) => {
+  const t = String(s || '').toLowerCase()
+  for (const row of KEY_ROWS) {
+    for (let i = 0; i + 3 < row.length; i++) {
+      const a = row.slice(i, i + 4)
+      if (t.includes(a) || t.includes(a.split('').reverse().join(''))) return true
+    }
+  }
+  return false
+}
+/** 造一个「像在拼的错答」：改掉一个字母，重合度自然 ≥0.5，也不会有三连/连排 */
+const wrongForm = (word, minLen = 1) => {
+  const L = String(word || '').replace(/[^a-zA-Z]/g, '')
+  const cands = []
+  for (let i = L.length - 1; i >= 0; i--) {
+    for (const ch of 'aeiostrn') {
+      if (ch === L[i]) continue
+      const s = L.slice(0, i) + ch + L.slice(i + 1)
+      if (s.length >= Math.max(1, minLen)) cands.push(s)
+    }
+  }
+  for (const s of cands) {
+    if (!/(.)\1\1/.test(s) && /[aeiouy]/.test(s) && !keyRun(s)) return s
+  }
+  return L
+}
 
 const browser = await puppeteer.launch({
   executablePath: CHROME,
@@ -57,7 +88,9 @@ try {
 
   await page.setRequestInterception(true)
   page.on('request', r => {
-    if (r.url().includes('/api/')) {
+    const u = r.url()
+    if (u.includes('/audio/words/') && /\.mp3(\?|$)/.test(u)) audioReqs.push(u)
+    if (u.includes('/api/')) {
       return r.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, shotId: 'x' }) })
     }
     r.continue()
@@ -94,6 +127,28 @@ try {
     !!document.querySelector('input.v4input[placeholder="在这里拼出来"]'))
 
   const bodyText = () => page.evaluate(() => document.body.innerText)
+
+  /**
+   * 当前这道拼写题是哪个词。
+   *
+   * 屏上只有首字母和字母数，拿不到整词；但这一题进来时会自动播真人录音，
+   * 请求的路径就是 manifest 里的 words/xxx.mp3。反查出来再按「首字母 + 字母数」
+   * 核对一遍，避免把预取里同长度的词认成当前题。
+   */
+  const wordNow = async (total, given) => {
+    const hintTxt = await page.evaluate(() => (document.querySelector('.v4hint')?.innerText || '').trim())
+    const first = given ? (hintTxt.match(/^[A-Za-z]/) || [''])[0].toLowerCase() : ''
+    for (let i = audioReqs.length - 1; i >= 0; i--) {
+      const k = (audioReqs[i].match(/words\/[^/?#]+\.mp3/) || [])[0]
+      const w = k ? FILE2WORD.get(k) : ''
+      if (!w) continue
+      const L = w.replace(/[^a-zA-Z]/g, '')
+      if (L.length !== total) continue
+      if (first && L[0].toLowerCase() !== first) continue
+      return w
+    }
+    return ''
+  }
 
   /** 回忆关处于「看答案」阶段时，屏幕上能读到 .v4ans（绿色答案高亮） */
   const readAnswer = () => page.evaluate(() => {
@@ -170,6 +225,16 @@ try {
   console.log(`     首字母${given ? '已给' : '未给（短词）'}`)
   console.log(`     这题：${hint} → 至少要敲 ${need} 键`)
 
+  /* 反查当前题是哪个词：改一个字母就是「像在拼的错答」 */
+  let word1 = ''
+  for (let i = 0; i < 12 && !word1; i++) {
+    word1 = await wordNow(total, given)
+    if (!word1) await wait(250)
+  }
+  ok(!!word1, `从播放的音频反查到这一题是「${word1 || '?'}」`)
+  const wrong1 = wrongForm(word1 || 'apple', need)
+  console.log(`     错答用：${wrong1}`)
+
   /*
    * ── 1. 差一个字母，✓ 必须灰 ──
    *
@@ -196,11 +261,14 @@ try {
   ok(await isSpell(), '还停在这一屏（没有判错）')
   ok(!/正确答案/.test(await bodyText()), '没有把答案摆出来')
   ok(/这不是在拼/.test(await bodyText()), '屏幕上说明了为什么不算')
+  ok(/先想 \d+ 秒再交/.test(await bodyText()), '③ 挡回之后写明「先 N 秒再交」，不是按了没反应')
 
   /* ── 2. 敲够就放行，放行后正常判错 ── */
   console.log('== 2. 敲够长度 ==')
+  // 2b 刚被挡回来 → ③ 要隔 3 秒才准再交，这里必须等够，否则 pressGo 等于没按
+  await wait(3200)
   await clearKeys()
-  for (let i = 0; i < need; i++) await tapKey(wrongOf(need)[i])
+  for (const ch of wrong1) await tapKey(ch)
   const lenN = await inputLen()
   ok(lenN >= need, `敲到 ${lenN} 个字母（门槛 ${need}）`)
   const goState2 = await pressGo()
@@ -229,7 +297,7 @@ try {
   console.log('== 5. 连错 3 次 ==')
   for (let i = 1; i <= 3; i++) {
     await clearKeys()
-    for (let k = 0; k < need; k++) await tapKey(wrongOf(need)[k])
+    for (let k = 0; k < need; k++) await tapKey(wrong1[k] || 'a')
     await pressGo()
     await wait(400)
     const has = /跳过这个词/.test(await bodyText())
@@ -254,9 +322,16 @@ try {
     const hint2 = await page.evaluate(() => (document.querySelector('.v4hint')?.innerText || '').trim())
     const n2 = Number((hint2.match(/(\d+)\s*个字母/) || [])[1] || 5)
     // 同上：短词不给首字母，门槛是全长；给了首字母才是 len-1
-    const need2 = Math.max(1, n2 - (/^[A-Za-z]/.test(hint2) ? 1 : 0))
+    const given2 = /^[A-Za-z]/.test(hint2)
+    const need2 = Math.max(1, n2 - (given2 ? 1 : 0))
+    let word2 = ''
+    for (let i = 0; i < 12 && !word2; i++) {
+      word2 = await wordNow(n2, given2)
+      if (!word2) await wait(250)
+    }
+    const wrong2 = wrongForm(word2 || 'apple', need2)
     await clearKeys()
-    for (let i = 0; i < need2; i++) await tapKey(wrongOf(need2)[i])
+    for (const ch of wrong2) await tapKey(ch)
     await pressGo()
     await wait(600)
     const ans2 = await readAnswer()
@@ -293,14 +368,20 @@ try {
     const h7 = await page.evaluate(() => (document.querySelector('.v4hint')?.innerText || '').trim())
     const n7 = Number((h7.match(/(\d+)\s*个字母/) || [])[1] || 5)
     const must0 = await readMust()
-    const mashOnce = async () => {
+    /*
+     * ③ 每次提交之间要隔 3 秒（block / again 都会上锁），所以这里先等够。
+     * 不等的话第二下、第三下会被门槛直接吃掉——脚本会读到「还在原位」然后误报。
+     */
+    const mashOnce = async (waitGap = true) => {
+      if (waitGap) await wait(3300)
       await clearKeys()
       for (let i = 0; i < n7 + 1; i++) await tapKey('k')
       await pressGo()
     }
 
-    await mashOnce(); await wait(700)
+    await mashOnce(false); await wait(700)
     ok((await isSpell()) && /这不是在拼/.test(await bodyText()), '第一下：挡回去，并说明「这不是在拼」')
+    ok(/先想 \d+ 秒再交/.test(await bodyText()), '③ 挡住之后上 3 秒锁，屏上写着还剩几秒')
 
     await mashOnce(); await wait(700)
     const t2 = await bodyText()
@@ -319,6 +400,19 @@ try {
 
     await mashOnce(); await wait(1600)
     ok(/这一题重来一遍（第 2 遍）/.test(await bodyText()), '补做那屏再乱敲：直接重排第 2 遍，不白送机会')
+
+    /* 一直补到 MASH_PEN_MAX：第 3 遍写完还在乱敲 → 记错跳过，并且要坐 15 秒 */
+    await mashOnce(); await wait(1600)
+    ok(/这一题重来一遍（第 3 遍）/.test(await bodyText()), '补到第 3 遍还有一次机会')
+    await mashOnce(); await wait(1200)
+    const tSkip = await bodyText()
+    ok(!/正确答案/.test(tSkip), '跳过也不给答案（认输可以，换答案不行）')
+    ok(/先坐一会儿/.test(tSkip), '② 补满 3 遍还在乱敲：跳过之后整屏冷却')
+    const secShown = Number((tSkip.match(/(\d{1,2})\s+先坐一会儿/) || [])[1] || 0)
+    ok(secShown > 0 && secShown <= 15, `冷却读数是 ${secShown} 秒（1–15）`)
+    // 冷却中敲键盘不推进：换下一题要等到点
+    await wait(16000)
+    ok(!/先坐一会儿/.test(await bodyText()), '② 15 秒到点自动放行，不用刷新（出口在，不会死锁）')
   }
 
 } catch (e) {

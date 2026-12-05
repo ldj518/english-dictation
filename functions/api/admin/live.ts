@@ -308,7 +308,7 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
         audOk: n(t?.aud_ok),
         audBad: n(t?.aud_bad),
         // 老流水没有 mash 列，按输入补判之后可能比 SQL 的 SUM 多——取大的那个
-        mashN: Math.max(n(t?.mash_n), (recent.results || []).filter((r: Row) => n(r.mash) === 1 || (r.mash == null && isMash(String(r.input || '')))).length),
+        mashN: Math.max(n(t?.mash_n), (recent.results || []).filter((r: Row) => n(r.mash) === 1 || (r.mash == null && isMash(String(r.input || ''), String(r.word || '')))).length),
         breaks: bk.breaks.map(b => ({
           at: b.at, awayMin: b.awayMin, ret: b.ret, before: b.before, after: b.after || null,
         })),
@@ -362,7 +362,7 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
          * 就说 12-05 那 17 道「都在认真拼」。老行按输入重判一遍（isMash 是纯函数），
          * 新行用当时记下的标记：标记还额外代表「这一条没算必做」。
          */
-        mash: n(r.mash) === 1 || (r.mash == null && isMash(String(r.input || ''))),
+        mash: n(r.mash) === 1 || (r.mash == null && isMash(String(r.input || ''), String(r.word || ''))),
         stuck: String(r.input || '') === '卡住跳过',
       })),
       /*
@@ -390,7 +390,7 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
          * 就说 12-05 那 17 道「都在认真拼」。老行按输入重判一遍（isMash 是纯函数），
          * 新行用当时记下的标记：标记还额外代表「这一条没算必做」。
          */
-        mash: n(r.mash) === 1 || (r.mash == null && isMash(String(r.input || ''))),
+        mash: n(r.mash) === 1 || (r.mash == null && isMash(String(r.input || ''), String(r.word || ''))),
         stuck: String(r.input || '') === '卡住跳过',
       })),
       /* 日报：以 answers 为准（逐题落库，天然按天累计）；

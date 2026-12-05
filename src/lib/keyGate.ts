@@ -64,12 +64,17 @@ export function stillNeed(input: string, target: string, firstGiven: boolean): n
  * 判错之后紧接着的第二次输入才是真在写：aplee / famile / now yourk / at frist。
  * 换句话说，**真正的首答被这串废字母顶掉了**，成绩单上的「首答 15%」也不是他的水平。
  *
- * 判据只抓明显的，宁可漏判不可错杀（三条任意一条）：
+ * 判据只抓明显的，宁可漏判不可错杀（前三条任意一条）：
  *   1. 同一个字母连打三次（aaapple）
  *   2. 单个字母占全长六成以上（uuuuu / jjjjjk / pppppp）
  *   3. 长度 ≥4 且一个元音都没有（hnnjn / jjjnn / hhhjhjjjjjjjj）
  * 真在拼的错答——aplee、famile、skool、now yourk——三条都不沾，照常判错。
  * 那是学习信号，必须留下。
+ *
+ * 2026-12-06 补两条（家长定的 ①）：上面三条只抓「纹理」，抓不到 `jjsyvmj`
+ * 这种有元音、不重复、也不连排的东西。现在加：
+ *   4. 键盘连排：qwer / asdf / zxcv 这种顺着键排按了 4 个以上（见 keyRun）
+ *   5. 跟答案几乎不沾：字母重合度 < 0.5（见 overlapRatio，要有 word 才判）
  */
 /**
  * 首答乱敲最多罚几遍（2026-12-06）。
@@ -105,7 +110,70 @@ export function mashAct(mashN: number, pen: number): MashAct {
   return p < MASH_PEN_MAX ? 'again' : 'skip'
 }
 
-export function isMash(input: string): boolean {
+/** 被挡回之后至少隔几秒才准再交（2026-12-06，③） */
+export const MASH_GAP_SEC = 3
+
+/** 乱敲跳过之后，下一题开局先坐几秒（2026-12-06，②） */
+export const MASH_COOL_SEC = 15
+
+/**
+ * 键盘连排（2026-12-06，①）。
+ *
+ * 12-05 那 16 道「乱敲」里有 `qwertyuioasf`、`qwerrtyu` 这种：
+ * 手顺着键盘从 q 一路划到 f，既没有重复字母、也有元音，原来三条判据一条都不沾。
+ * 这里按键盘三排找「连着按了 4 个以上」的段（`qwer` / `asdf` / `zxcv`）。
+ *
+ * 为什么是 4 不是 3：`power` / `answer` / `were` 里都有 `wer`，
+ * 三个字母的窗会把真在拼的词判死——错杀比漏判贵得多。
+ */
+const KEY_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm']
+export function keyRun(s: string): boolean {
+  const t = (s || '').toLowerCase()
+  if (t.length < 4) return false
+  for (const row of KEY_ROWS) {
+    for (let i = 0; i + 3 < row.length; i++) {
+      const a = row.slice(i, i + 4)
+      const b = a.split('').reverse().join('')
+      if (t.includes(a) || t.includes(b)) return true
+    }
+  }
+  return false
+}
+
+/**
+ * 跟答案的字母重合度（2026-12-06，①）。
+ *
+ * 多重集交集 ÷ 两边较长的长度。12-05 的实账把两类分得很开：
+ *   真在拼的错答：her/here .75、fok/fog .67、dackling/duckling .88、
+ *                 thoughtly/through .67、at the stoo/at the start .70
+ *   乱敲：jjsyvmj 0、msvei .20、qwertyuioasf .42、hbhniwnm .13、jwoa 0
+ * 阈值取 0.5：真拼最低 .67，乱敲最高 .42，中间留了 0.08 的空档。
+ *
+ * 只在拿到答案时判（后台老流水按 input 重判时能拿到 word 列；纯函数不依赖词表）。
+ * 代价是「写的完全是另一个真词」也会被挡一下——但这个场景要先错听一整个词，
+ * 而且被挡只发生在首答，最多挡两次就走补做，不是死路。
+ */
+export function overlapRatio(input: string, word: string): number {
+  const a = lettersOf(input).toLowerCase()
+  const b = lettersOf(word).toLowerCase()
+  if (!a || !b) return 1
+  const cnt: Record<string, number> = {}
+  for (const ch of b) cnt[ch] = (cnt[ch] || 0) + 1
+  let hit = 0
+  for (const ch of a) {
+    const n = cnt[ch] || 0
+    if (n > 0) { hit++; cnt[ch] = n - 1 }
+  }
+  return hit / Math.max(a.length, b.length)
+}
+
+/**
+ * 这一串是不是「没在拼」。
+ *
+ * word 给了就多一条「跟答案几乎不沾」的判据（①），不给就还是原来那三条。
+ * 后台重判老流水、单测里只关心纹理的调用都还能用单参形式。
+ */
+export function isMash(input: string, word?: string): boolean {
   const s = lettersOf(input).toLowerCase()
   if (s.length < 3) return false
   if (/(.)\1\1/.test(s)) return true
@@ -114,5 +182,8 @@ export function isMash(input: string): boolean {
   const top = Math.max(...Object.values(freq))
   if (top / s.length >= 0.6) return true
   if (s.length >= 4 && !/[aeiouy]/.test(s)) return true
+  if (keyRun(s)) return true
+  const w = lettersOf(word || '').toLowerCase()
+  if (w.length >= 3 && overlapRatio(s, w) < 0.5) return true
   return false
 }

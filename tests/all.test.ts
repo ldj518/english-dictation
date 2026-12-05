@@ -14,7 +14,7 @@ import { MID_WORDS, PAST_VERBS, EXAM_DAYS, spellTip } from '../src/data/midterm'
 import { FLAT_BLANKS, judgeWord, judgePast, judgeBlank } from '../src/lib/examJudge'
 import { buildSteps, retryStepsOf, RETRY_DAY_MAX } from '../src/lib/examPlan'
 import { copySeconds, addWrongOnce, markSecond, copiesOf, gateLeft, type Wrong } from '../src/lib/examGate'
-import { needKeys, enoughKeys, stillNeed, lettersOf, isMash, mashAct, MASH_PEN_MAX, RECALL_SHOW_MS, RECALL_TRIES } from '../src/lib/keyGate'
+import { needKeys, enoughKeys, stillNeed, lettersOf, isMash, mashAct, MASH_PEN_MAX, MASH_COOL_SEC, MASH_GAP_SEC, overlapRatio, RECALL_SHOW_MS, RECALL_TRIES } from '../src/lib/keyGate'
 import { readHintOf } from '../src/lib/readHint'
 import {
   buildPlan, tierOf, gateCheck, mustTotalOf, mergeCfg, newAllowOf,
@@ -1871,6 +1871,58 @@ t('乱敲拦截：三条判据各抓一类', (x: T) => {
   x.ck(!isMash('big'), '三个字母的真实答案不拦')
   x.ck(!isMash('myth'), 'y 算元音，别把真词拦掉')
   x.ck(!isMash(''), '空输入交给长度门槛管，不在这里判')
+})
+
+t('乱敲拦截 ①：键盘连排要抓，`wer` 这种三连不许错杀', (x: T) => {
+  /*
+   * 12-05 那 16 道乱码里，`qwertyuioasf`、`qwerrtyu` 三条老判据一条都不沾
+   * （有元音、无重复、单字母占比低）。手顺着键盘划过去，只能按键盘排来判。
+   */
+  x.ck(isMash('qwertyuioasf'), 'q 一路划到 f：键盘连排')
+  x.ck(isMash('qwerrtyu'), 'qwer 四连')
+  x.ck(isMash('asdfgh'), '左手一排四连')
+  x.ck(isMash('zxcvbn'), '下面一排四连')
+  x.ck(isMash('POIU'), '大小写不作数')
+  // 4 个才拦：power / answer / were 里都有 wer，3 连会把真在拼的词判死
+  x.ck(!isMash('power'), 'power 里有 wer，但不该拦')
+  x.ck(!isMash('answer'), 'answer 同理')
+  x.ck(!isMash('were'), 'were 同理')
+  x.ck(!isMash('sad'), '只有 3 个字母就不按连排判')
+})
+
+t('乱敲拦截 ①：跟答案几乎不沾的，就是不认识', (x: T) => {
+  /*
+   * 12-05 实测：真在拼的错答重合度 ≥0.67，乱敲的 ≤0.42。
+   * 阈值 0.5 落在中间的空档里。
+   */
+  const pairs: [string, string, boolean][] = [
+    ['her', 'here', false],
+    ['fok', 'fog', false],
+    ['dackling', 'duckling', false],
+    ['thoughtly', 'through', false],
+    ['at the stoo', 'at the start', false],
+    ['aplee', 'apple', false],
+    ['jjsyvmj', 'freezing', true],
+    ['msvei', 'such', true],
+    ["eej'ruz", 'affect', true],
+    ['qwertyuioasf', 'make progress', true],
+    ['hbhniwnm', 'emperor', true],
+    ['progdhbd', 'promise', true],
+    ['jwoa', 'truth', true],
+  ]
+  for (const [input, word, mash] of pairs) {
+    x.eq(isMash(input, word), mash, `${input} vs ${word} → ${mash ? '乱敲' : '在拼'}`)
+  }
+  x.eq(overlapRatio('dackling', 'duckling'), 7 / 8, '重合度按多重集交集 ÷ 较长长度算')
+  x.eq(overlapRatio('her', 'here'), 0.75, '少写一个字母不算乱敲')
+  x.ck(!isMash('jjsyvmj'), '不给答案时只按纹理判，结果和以前一样')
+  x.ck(!isMash('go', 'go'), '两个字母的短词不按重合度判')
+})
+
+t('乱敲 ②③：跳过坐 15 秒、同题隔 3 秒，都是绝对时刻', (x: T) => {
+  x.eq(MASH_COOL_SEC, 15, '② 跳过要坐 15 秒——跳过去必须比认真写更贵')
+  x.eq(MASH_GAP_SEC, 3, '③ 同题两次提交之间至少 3 秒，1 秒连敲三串就刷不过去了')
+  x.ck(MASH_COOL_SEC > MASH_GAP_SEC, '跳过那道是逃题，罚得比「再想一下」重')
 })
 
 t('乱敲三下之后：这一条不算必做，同一题重排补做，补满才认输', (x: T) => {

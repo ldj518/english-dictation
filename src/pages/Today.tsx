@@ -36,7 +36,7 @@ import { todayStr, loadResume, saveResume, clearResume, loadDayStash, saveDaySta
 import { nextGate, unitName } from '../lib/gate'
 import { schoolUnitOf } from '../lib/school'
 import { dayScopeOf } from '../lib/dayScope'
-import { needKeys, stillNeed, lettersOf, isMash, mashAct } from '../lib/keyGate'
+import { needKeys, stillNeed, lettersOf, isMash, mashAct, MASH_GAP_SEC, MASH_COOL_SEC } from '../lib/keyGate'
 import { RecallGate } from '../components/RecallGate'
 import { reportDay, newSessionId } from '../lib/api'
 import { enqueueAnswer } from '../lib/answerQueue'
@@ -65,6 +65,8 @@ interface Rec {
   /** 属于第几段（-1 = 补充练习） */
   seg: number
   must: boolean
+  /** 这一条是「乱敲判错」（2026-12-06）：不算必做，结算页/后台当污点看 */
+  mash?: boolean
 }
 
 type Phase = 'loading' | 'start' | 'run' | 'wrap'
@@ -203,6 +205,25 @@ export default function Today() {
    * 连续挡两次之后照常判错、给答案——不然他一辈子卡在这一题上（死锁）。
    */
   const [mashN, setMashN] = useState(0)
+  /*
+   * 乱敲的两把冷却（2026-12-06，家长定的 ②③）。
+   *
+   * ③ 同题隔 3 秒：挡回之后立刻又交，等于「1 秒敲三串换一次重排」，
+   *    两次门槛之间的距离也是门槛。用绝对时刻（gapUntil），不是「还剩几秒」。
+   * ② 跳过坐 15 秒：补满 3 遍还在乱敲、这一题被跳掉之后，下一题开局先坐着。
+   *    跳过去的代价必须比认真写大，否则「乱敲三下换下一题」还是最优解。
+   *    这个时刻写进 localStorage：刷新一下就把惩罚洗掉，等于没罚。
+   */
+  const [gapUntil, setGapUntil] = useState(0)
+  const [coolUntil, setCoolUntil] = useState(() => {
+    try {
+      const v = Number(localStorage.getItem('ed_cool_until') || 0)
+      if (v > Date.now()) return v
+      if (v) localStorage.removeItem('ed_cool_until')
+      return 0
+    } catch { return 0 }
+  })
+  const [nowMs, setNowMs] = useState(() => Date.now())
   /** 第三次还在乱敲：这一题跳过（不给答案，明天再考） */
   const [mashSkip, setMashSkip] = useState(false)
   const [verdict, setVerdict] = useState<'' | 'ok' | 'bad'>('')
@@ -537,6 +558,22 @@ export default function Today() {
   const snap = timer.current ? timer.current.snap() : { effSec: 0, idleSec: 0, wallSec: 0, taps: 0, sinceLastTap: 0 }
   void tick
 
+  /* 冷却剩余秒数（从绝对时刻算，刷新后不会「凭空少几秒」） */
+  const gapLeft = gapUntil ? Math.max(0, Math.ceil((gapUntil - nowMs) / 1000)) : 0
+  const coolLeft = coolUntil ? Math.max(0, Math.ceil((coolUntil - nowMs) / 1000)) : 0
+  useEffect(() => {
+    if (gapUntil && gapUntil <= nowMs) setGapUntil(0)
+    if (coolUntil && coolUntil <= nowMs) {
+      setCoolUntil(0)
+      try { localStorage.removeItem('ed_cool_until') } catch { /* 隐私模式没有 localStorage */ }
+    }
+  }, [gapUntil, coolUntil, nowMs])
+  useEffect(() => {
+    if (!gapUntil && !coolUntil) return
+    const iv = window.setInterval(() => setNowMs(Date.now()), 250)
+    return () => window.clearInterval(iv)
+  }, [gapUntil, coolUntil])
+
   /* ── 封顶：到点强制收尾。不设的话他会发现「慢慢做反而不用加」，最优策略变磨洋工 ── */
   const [capped, setCapped] = useState(false)
   const [poster, setPoster] = useState('')
@@ -700,6 +737,8 @@ export default function Today() {
      * 不重复白送那两次机会，否则「挡两次」这个门槛在补做上等于重新开了一遍。
      */
     setMashN(q.pen ? 2 : 0); setMashSkip(false)
+    // 冷却只在「同一题」里有效，但换题不能把它洗掉：3 秒是按键的间隔，不是题目的属性
+    setGapUntil(g => (g > Date.now() ? g : 0))
     setShowCn(false); setTaught(false); setPicked([]); setRedoWrite(false); setRedoWrong(false); setStuckSkip(false)
     qStart.current = Date.now()
     if (q.kind === 'pick' && q.options) {
@@ -843,6 +882,8 @@ export default function Today() {
        * 所以口径没变松也没变紧——只是把「这道题算不算做完」挪到了真写的那一遍。
        */
       must: q.must && !opts.mash,
+      // ⑤ 结算页的「有污点」按它数（乱敲那几条不进必做，但必须在账上）
+      mash: opts.mash || undefined,
     }
     setRecs(prev => [...prev, rec])
     const st = segStats.current[q.seg]
@@ -1255,6 +1296,8 @@ export default function Today() {
       mustTotal: mustAll,
       qN, rightN, peekN,
       done: gate0.done,
+      // ⑤ 污点落库：今天乱敲了几次（后台/首页据此标「不干净」）
+      mashN: Math.max(prevLog?.mashN || 0, perf.filter(r => r.mash).length),
       segs: plan.segs.map((s, i) => ({
         k: s.k, label: s.label, min: s.min, q: s.q,
         right: perf.filter(r => r.seg === i && r.correct).length,
@@ -1524,6 +1567,15 @@ export default function Today() {
       paperSkip,
     })
     const wrongList = Array.from(new Set(recs.filter(r => !r.correct || r.peek).map(r => r.word)))
+    /*
+     * ⑤ 完成带污点（2026-12-06）。
+     *
+     * 乱敲那几条「不算必做」，但必做可以靠补做补满——补满了照样算完成。
+     * 如果只算完成、不留痕，他得到的结论就是「乱敲三次 → 补一遍 → 完成」，
+     * 惩罚只在中间耗掉几分钟。这里把这个数字摆到结算页最上面，
+     * 同时写进 day_log.mashN，家长后台和首页都查得到。
+     */
+    const mashCnt = recs.filter(r => r.mash).length
     // 今天达标了、又正好有单元够格考 → 结算页直接给入口，不用回首页再点一次
     const gateNext = gate.done ? nextGate(progRef.current, day) : null
 
@@ -1571,7 +1623,9 @@ export default function Today() {
     return (
       <Shell title="今天" noNav>
         <div className={'card pad v4wrap' + (gate.done ? ' ok' : '')}>
-          <div className="v4verdict">{gate.done ? '✓ 今天完成' : '未完成'}</div>
+          <div className="v4verdict">
+            {gate.done ? (mashCnt > 0 ? '✓ 做完了（有污点）' : '✓ 今天完成') : '未完成'}
+          </div>
           <div className="v4score">{score}<span>分</span></div>
           <div className="sub small" style={{ textAlign: 'center', marginBottom: 14 }}>
             首答对 {rightN}/{noPeek.length} 题
@@ -1609,6 +1663,14 @@ export default function Today() {
           )}
           {peekRate > 0.4 && (
             <div className="v4note bad">看答案超过 40%，今天不算完成。看答案的题不计分，也不进掌握了。</div>
+          )}
+          {/* ⑤ 污点要写清楚是什么、代价在哪，不然「有污点」只是三个字 */}
+          {mashCnt > 0 && (
+            <div className="v4note bad">
+              <b>今天有 {mashCnt} 次是乱敲的。</b>
+              那几条不算必做，单词照样记成「没写出来」——明天开头先单独考它们。
+              完成是完成，但这次带着污点，家长那边看得到。
+            </div>
           )}
           {capped && (
             <div className="v4note">
@@ -1756,6 +1818,24 @@ export default function Today() {
           <div className="v4bar"><i style={{ width: mustPct + '%', background: mustPct >= 100 ? 'var(--ok)' : 'var(--gold)' }} /></div>
         </div>
       </div>
+
+      {/* ② 跳过之后的 15 秒：整屏挡住，键盘按了也没用（见 MASH_COOL_SEC） */}
+      {coolLeft > 0 && (
+        <div style={{
+          position: 'fixed', inset: 0, zIndex: 9999,
+          background: 'rgba(255,255,255,.96)',
+          display: 'flex', flexDirection: 'column',
+          alignItems: 'center', justifyContent: 'center',
+          gap: 10, padding: 28, textAlign: 'center',
+        }}>
+          <div style={{ fontSize: 64, fontWeight: 800, lineHeight: 1, color: 'var(--ink)' }}>{coolLeft}</div>
+          <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--ink)' }}>先坐一会儿</div>
+          <div className="sub small" style={{ maxWidth: 320, lineHeight: 1.8 }}>
+            刚才那道题是按键盘跳过去的，所以换下一题要等 {MASH_COOL_SEC} 秒。
+            乱敲换不来下一题——真想不起来就点「看答案」，慢慢写。
+          </div>
+        </div>
+      )}
 
       {/* 必做做完就给出口。剩下的是钉子词/加练，不做也算完成——
           不给这句话，孩子会以为「还有题没做完」而一直做到放弃。 */}
@@ -1996,6 +2076,8 @@ export default function Today() {
                 onSubmit={() => {
                   // 敲不够长度不给判——这是这一屏唯一的门槛，灰着的 ✓ 是它唯一的说明
                   if (spellShort > 0) return
+                  // ②③ 冷却中：键盘照敲，但交不上去。计时归零自己就通了，没有死锁
+                  if (gapLeft > 0 || coolLeft > 0) return
                   /*
                    * 首答乱敲不判、也不给看答案（2026-11-27）。
                    *
@@ -2006,7 +2088,7 @@ export default function Today() {
                    * 只在「还没看过答案」时拦（tries === 0）：看过答案之后的输入
                    * 是抄写和回忆，不是首答，拦它没有意义。
                    */
-                  if (tries === 0 && isMash(input)) {
+                  if (tries === 0 && isMash(input, q.word)) {
                     /*
                      * A+B 方案（2026-12-06，家长定的）。
                      *
@@ -2033,6 +2115,9 @@ export default function Today() {
                     if (act === 'block' || act === 'block-cn') {
                       setMashN(n => n + 1)
                       setInput('')
+                      // ③ 隔 3 秒才准再交：不然「1 秒连敲三串」就能把三次判定刷完
+                      setGapUntil(Date.now() + MASH_GAP_SEC * 1000)
+                      setNowMs(Date.now())
                       // 第二次挡住时把中文打开：只给首字母和长度他还是写不出来
                       if (act === 'block-cn') setShowCn(true)
                       return
@@ -2040,6 +2125,9 @@ export default function Today() {
                     // 后面两条路都先记这一条错，并且这一条不算必做（A）
                     grade(false, { input, mash: true })
                     setInput('')
+                    // ③ 重排出来的那道「补做」也一样要隔 3 秒，否则补做屏能被连敲刷过去
+                    setGapUntil(Date.now() + MASH_GAP_SEC * 1000)
+                    setNowMs(Date.now())
                     if (act === 'again' && bank) {
                       const pen = (q.pen || 0) + 1
                       const clone: Q = { ...q, id: `${q.id}p${pen}`, pen, must: q.must }
@@ -2058,6 +2146,17 @@ export default function Today() {
                     } else {
                       // 补满了还在乱敲：记错跳过，不给答案（认输好过卡死）
                       setMashSkip(true)
+                      /*
+                       * ② 跳过之后先坐 15 秒。
+                       *
+                       * 12-05 的那 10 道「乱敲换完成」，平均每道 18 秒；跳过去几乎没有代价。
+                       * 现在跳一道要等 15 秒，且这一把越过题目重算——他要么真写，要么干坐。
+                       * 时刻写进 localStorage：刷新、退出去再进来都洗不掉。
+                       */
+                      const until = Date.now() + MASH_COOL_SEC * 1000
+                      setCoolUntil(until)
+                      setNowMs(Date.now())
+                      try { localStorage.setItem('ed_cool_until', String(until)) } catch { /* 隐私模式 */ }
                       scheduleNext(2400)
                     }
                     return
@@ -2104,6 +2203,13 @@ export default function Today() {
                 {mashN === 1
                   ? '整词在心里念一遍，再一个字母一个字母写。'
                   : '照着读音把开头和结尾先写出来，中间想不起来就先空着。'}
+              </div>
+            )}
+            {/* ③ 隔 3 秒：✓ 按了没反应，必须说清是在等，不然他以为键盘坏了 */}
+            {verdict === '' && gapLeft > 0 && (
+              <div className="v4note bad" style={{ marginTop: 8 }}>
+                <b>先想 {gapLeft} 秒再交。</b>
+                刚被挡回来那一下不算数——连着敲不算在拼。
               </div>
             )}
             {verdict === 'ok' && okBar()}

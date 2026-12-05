@@ -56,6 +56,14 @@ export interface DayLog {
   qRaw?: number
   /** 今天是否完成（必做清空 + 看答案不超 40%；时长不参与判定） */
   done: boolean
+  /**
+   * 今天乱敲判错了几次（2026-12-06）。
+   *
+   * 乱敲那几条不算必做，靠补做把必做补满之后 done 仍然是 true——
+   * 所以「完成」这个结论必须带一个污点计数，否则「乱敲三次 → 补一遍 → 完成」
+   * 和认真做一遍在账上长得一模一样。
+   */
+  mashN?: number
   /** 分段流水账（战报按它画时间条） */
   segs: { k: string; label: string; min: number; q: number; right: number }[]
   /**

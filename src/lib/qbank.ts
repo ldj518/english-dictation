@@ -77,6 +77,13 @@ export interface Q {
    * 所以再乱敲一次就直接记错——不会又白送两次机会。
    */
   pen?: number
+  /**
+   * 这一题属于「重教」段（2026-12-07）。
+   *
+   * 拼写这一屏要换一套文案和判分：不计分、不进错词本、答错不记 lapses，
+   * 打对了明天才真考。渲染与判分见 Today.tsx 里 `q.reteach` 的分支。
+   */
+  reteach?: boolean
 }
 
 export interface QBank {
@@ -178,6 +185,14 @@ export interface WordItem {
    * 传了才做拼写分级，见 canSpell。
    */
   S?: number
+  /**
+   * 今天走「重教」而不是「听写」（2026-12-07）。
+   *
+   * 错够多、确实没学会的词，先给一张教学卡（完整词形 + 音节 + 中文），
+   * 再由他遮住打一遍——那一遍不计分、不进错词本，明天才真考。
+   * 见 memory.ts 的 needsReteach 与 RETEACH_MIN_LAPSES。
+   */
+  reteach?: boolean
 }
 
 export interface BuildOpts {
@@ -380,9 +395,24 @@ export function buildQBank(opts: BuildOpts): QBank {
     /** 拼写题：屏幕只给中文 + 首字母 + 空格数，绝不出现整词 */
     const pushSpell = (w: WordItem) => {
       const { hint, len } = spellHint(w.word)
+      /*
+       * 重教（2026-12-07）：先一张教学卡，再一道「遮住打」。
+       *
+       * 两张都不计分——教学卡本来就不计，拼写那道也不能计：
+       * 二十秒前刚把完整词形摆在眼前，这一遍是看着学的，不是回忆出来的。
+       * 但它仍然是必做：他必须真打完这一遍，这道题才算走过；
+       * 打完之后 noteReteach 把 due 压到明天，明天那一遍才记分。
+       */
+      if (w.reteach) {
+        push({
+          kind: 'teach', word: w.word, cn: cn(w.word), file: fileOf(w.word),
+          scored: false, must: false, reteach: true,
+        })
+      }
       push({
         kind: 'spell', word: w.word, cn: cn(w.word), file: fileOf(w.word),
-        scored: true, must: true, hint, len,
+        scored: !w.reteach, must: true, hint, len,
+        reteach: w.reteach || undefined,
       })
     }
     /** 听音选义（两步确认） */
@@ -529,7 +559,18 @@ export function buildQBank(opts: BuildOpts): QBank {
             pushSpell(w)
           }
         } else {
-          pushGraded(items, 'rv', s.q)
+          /*
+           * 重教词不参与洗牌，固定在这一段的最前面（2026-12-07）。
+           *
+           * 排课已经把重教词提到 due 池最前了，可 pushGraded 会整批 seededShuffle
+           * 重新打乱——顺序白排，教单词的那一屏跑到段中间去（第一版就是这样，
+           * 探针里 `teach stay in` 排在第 6 个词上）。
+           * 这几个词应该在他脑子最清醒的时候出现，而且「教完立刻遮住打」不能中间插别的题。
+           */
+          const ret = items.filter(w => w.reteach)
+          const rest = items.filter(w => !w.reteach)
+          for (const w of ret) pushSpell(w)
+          if (rest.length) pushGraded(rest, 'rv', Math.max(rest.length, Math.round((s.q || rest.length) - ret.length)))
         }
         break
       }

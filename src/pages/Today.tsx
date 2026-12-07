@@ -159,7 +159,7 @@ function midtermWordsOf(day: string): number {
 
 export default function Today() {
   const nav = useNavigate()
-  const { progress, profile, gradeOne, noteSpellMiss, saveDay, saveLive } = useStore()
+  const { progress, profile, gradeOne, noteSpellMiss, noteReteach, saveDay, saveLive } = useStore()
 
   const day = todayStr()
   const cfg = useMemo(() => mergeCfg(progress.studyCfg), [progress.studyCfg])
@@ -908,7 +908,9 @@ export default function Today() {
       // 题型（v7）：家长后台靠它算「拼写 X% / 选义 Y%」。
       // 用 rec.kind 而不是 q.kind 是同一个值，但 rec 是这条记录的载体，
       // 万一以后 rec 单题改了类型，也不会跟落库的口径错开。
-      kind: rec.kind,
+      // 重教那一道单独记 'reteach'：它不计分，混进拼写里会把正确率算歪
+      // （看着答案打的那一遍，本来就是「会」的假象）。
+      kind: q.reteach ? 'reteach' : rec.kind,
       seq: qiRef.current + 1,
       ms,
       attempts: 1,
@@ -1030,10 +1032,19 @@ export default function Today() {
   /** 下一题 */
   const next = useCallback(() => {
     if (!bank) return
+    /*
+     * 重教（2026-12-07）：离开这一屏就把 due 压到明天。
+     *
+     * 放在 next 里而不是各个出口里——这一屏有 4 个出口（打对、看过答案、
+     * RecallGate 打完、点跳过），漏一个就等于这个词明天不到期、教了白教。
+     * 幂等：反正只是写 due=明天 + rt=今天。
+     */
+    const cur = bank.qs[qiRef.current]
+    if (cur?.reteach) noteReteach(cur.word)
     if (qi + 1 >= bank.qs.length) { setPhase('wrap'); return }
     qiRef.current = qi + 1
     setQi(i => i + 1)
-  }, [bank, qi])
+  }, [bank, qi, noteReteach])
 
   /*
    * 答对之后为什么还要有个「下一个」按钮（2026-11-02 20:31 现场）。
@@ -1909,7 +1920,7 @@ export default function Today() {
           </div>
         )}
 
-        {q?.kind === 'teach' && (
+        {q?.kind === 'teach' && !q.reteach && (
           <div className="v4center">
             <div className="v4prompt">新词 · 先记住</div>
             <button className="v4play" onClick={() => void play(q)}>🔊 点我读一遍</button>
@@ -1932,6 +1943,37 @@ export default function Today() {
                 next()
               }}>
               {taught ? '记住了，下一个' : '先看意思'}
+            </button>
+          </div>
+        )}
+
+        {/*
+          ── 重教卡（2026-12-07）──
+          这个卡不判分、不算必做，作用是「先建立词形」——原来这一步是缺的。
+
+          为什么必须显示整词：这些词（stay in 错 21/37、such 20/37、die 5/5）
+          在「只给中文 + 首字母」的条件下已经失败过 8 次以上，再考一次只会再失败一次。
+          有效的顺序是先看清形（含音节），再遮住回忆，隔天才判。
+
+          防泄题没有让步：这一屏看完就收起来，下一屏是**遮住**打的。
+          摆着答案让他抄那种事，仍然一次都不做。
+        */}
+        {q?.kind === 'teach' && q.reteach && (
+          <div className="v4center">
+            <div className="v4prompt">这个词还没记住 · 先看清楚</div>
+            <button className="v4play" onClick={() => void play(q)}>🔊 点我读一遍</button>
+            <div className="v4word" onClick={() => void play(q)}>{q.word}</div>
+            {syllableText(q.word) !== q.word && (
+              <div className="v4syl">{syllableText(q.word)}</div>
+            )}
+            <div className="v4teachcn">{q.cn}</div>
+            <div className="v4note" style={{ marginTop: 12 }}>
+              这个词已经写错过很多次，今天先不考你：
+              看一眼词形、跟着读两遍，下一屏遮住凭记忆打。
+              打错不要紧——<b>明天才真考</b>。
+            </div>
+            <button className="btn" style={{ marginTop: 14 }} onClick={() => { tapNow(); next() }}>
+              看好了，遮住打一遍 →
             </button>
           </div>
         )}
@@ -2058,11 +2100,18 @@ export default function Today() {
         {q?.kind === 'spell' && (
           <div>
             <div className="v4prompt" style={{ textAlign: 'center' }}>
-              {showCn ? q.cn : (
-                <button className="btn ghost" onClick={() => { tapNow(); setShowCn(true) }}>
-                  点这里看中文
-                </button>
-              )}
+              {/*
+                重教那一屏：词形刚在上一条看过，这里不再给「看中文」按钮——
+                按钮本身会把注意力从「回忆词形」拉到「确认意思」上。
+                中文已经给过一次了（教学卡上），这一屏只做一件事：遮住打出来。
+              */}
+              {q.reteach
+                ? (showCn ? q.cn : '刚才看过这个词 · 遮住凭记忆打一遍')
+                : (showCn ? q.cn : (
+                  <button className="btn ghost" onClick={() => { tapNow(); setShowCn(true) }}>
+                    点这里看中文
+                  </button>
+                ))}
             </div>
             <button className="v4play" onClick={() => void play(q)}>🔊 再听一遍</button>
             <div className="v4hint">{q.hint}<span className="sub small"> · {q.len} 个字母</span></div>
@@ -2088,7 +2137,7 @@ export default function Today() {
                    * 只在「还没看过答案」时拦（tries === 0）：看过答案之后的输入
                    * 是抄写和回忆，不是首答，拦它没有意义。
                    */
-                  if (tries === 0 && isMash(input, q.word)) {
+                  if (tries === 0 && isMash(input, q.word, EffTimer.lapMs(qStart.current))) {
                     /*
                      * A+B 方案（2026-12-06，家长定的）。
                      *

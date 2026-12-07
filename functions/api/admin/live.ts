@@ -70,6 +70,8 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
               SUM(CASE WHEN kind = 'pick' THEN ms ELSE 0 END) AS pick_ms,
               /* 乱敲判错了几次（2026-12-06）。不数这一列，只能去翻 input 里的乱码 */
               SUM(CASE WHEN COALESCE(mash,0) = 1 THEN 1 ELSE 0 END) AS mash_n,
+              /* 重教了几道（2026-12-07）。这一类不计分，混进 spell_n 会把正确率算歪 */
+              SUM(CASE WHEN kind = 'reteach' THEN 1 ELSE 0 END) AS reteach_n,
               SUM(ms) AS ms_sum,
               MIN(at) AS first_at, MAX(at) AS last_at
          FROM answers WHERE student_id = ? AND day_key = ?`
@@ -179,6 +181,7 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
               SUM(CASE WHEN kind = 'spell' AND correct = 1 AND COALESCE(peek,0) = 0 THEN 1 ELSE 0 END) AS spell_right,
               SUM(CASE WHEN kind = 'pick' THEN 1 ELSE 0 END) AS pick_n,
               SUM(CASE WHEN kind = 'pick' THEN ms ELSE 0 END) AS pick_ms,
+              SUM(CASE WHEN kind = 'reteach' THEN 1 ELSE 0 END) AS reteach_n,
               SUM(ms) AS ms_sum,
               MIN(at) AS first_at, MAX(at) AS last_at
          FROM answers WHERE student_id = ? AND day_key BETWEEN ? AND ?
@@ -308,7 +311,9 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
         audOk: n(t?.aud_ok),
         audBad: n(t?.aud_bad),
         // 老流水没有 mash 列，按输入补判之后可能比 SQL 的 SUM 多——取大的那个
-        mashN: Math.max(n(t?.mash_n), (recent.results || []).filter((r: Row) => n(r.mash) === 1 || (r.mash == null && isMash(String(r.input || ''), String(r.word || '')))).length),
+        mashN: Math.max(n(t?.mash_n), (recent.results || []).filter((r: Row) => n(r.mash) === 1 || (r.mash == null && isMash(String(r.input || ''), String(r.word || ''), n(r.ms)))).length),
+        // 重教了几道（2026-12-07）：这些不计分，数量本身说明「今天有几个词是真不会」
+        reteachN: n(t?.reteach_n),
         breaks: bk.breaks.map(b => ({
           at: b.at, awayMin: b.awayMin, ret: b.ret, before: b.before, after: b.after || null,
         })),
@@ -362,7 +367,9 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
          * 就说 12-05 那 17 道「都在认真拼」。老行按输入重判一遍（isMash 是纯函数），
          * 新行用当时记下的标记：标记还额外代表「这一条没算必做」。
          */
-        mash: n(r.mash) === 1 || (r.mash == null && isMash(String(r.input || ''), String(r.word || ''))),
+        mash: n(r.mash) === 1 || (r.mash == null && isMash(String(r.input || ''), String(r.word || ''), n(r.ms))),
+        // 这一条是「重教通道」那一遍：看过词形之后遮住打的，不计分
+        reteach: String(r.kind || '') === 'reteach',
         stuck: String(r.input || '') === '卡住跳过',
       })),
       /*
@@ -390,7 +397,9 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
          * 就说 12-05 那 17 道「都在认真拼」。老行按输入重判一遍（isMash 是纯函数），
          * 新行用当时记下的标记：标记还额外代表「这一条没算必做」。
          */
-        mash: n(r.mash) === 1 || (r.mash == null && isMash(String(r.input || ''), String(r.word || ''))),
+        mash: n(r.mash) === 1 || (r.mash == null && isMash(String(r.input || ''), String(r.word || ''), n(r.ms))),
+        // 这一条是「重教通道」那一遍：看过词形之后遮住打的，不计分
+        reteach: String(r.kind || '') === 'reteach',
         stuck: String(r.input || '') === '卡住跳过',
       })),
       /* 日报：以 answers 为准（逐题落库，天然按天累计）；

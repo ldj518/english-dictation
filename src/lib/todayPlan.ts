@@ -21,7 +21,7 @@ import {
   buildPlan, gapDaysOf, mergeCfg, perItemSecOf, rampWeekOf, recentSentsOf,
   rotateByUnit, rotateUnitOf, type DayPlan,
 } from './plan'
-import { dueBatchOf, queueHealth } from './memory'
+import { dueBatchOf, queueHealth, needsReteach, RETEACH_PER_DAY } from './memory'
 import { buildQBank, cnOf, unitOf, type QBank, type WordItem } from './qbank'
 import {
   dayScopeOf, duePoolOf, dueTargetOf, hasNewOf, minMinOf, freshPoolOf, basePickOf,
@@ -169,8 +169,32 @@ export function composeToday(pg: Progress, day: string, inp: ComposeIn): Compose
   const dueUnits = Array.from(new Set(dueBase.map(x => unitOf(x.word))))
   const rotated = rotateByUnit(dueBase, rotateUnitOf(dueUnits, day), unitOf)
   const missWords = new Set(paperMiss.map(m => m.word))
-  const batch = dueBatchOf(rotated, day, { miss: missWords, cap: plan.dueN, nailCap: NAIL_CAP })
-  const due: WordItem[] = batch.map(x => ({ word: x.word, cn: x.cn, S: x.state.S }))
+
+  /*
+   * 重教通道（2026-12-07）：错到没救的几个词，今天先教一遍再考。
+   *
+   * 不放进 dueBatchOf 一起排——那个函数会按「连击 / 昨天碰过 / 其余」重新分层，
+   * 教完的词会散到中段去，孩子做一半才碰到它。这里直接拼在 batch 最前面：
+   * 每场开头先处理这 2–3 个最硬的词，脑子清醒的时候学，比排在疲劳段强。
+   *
+   * 它们占 dueN 的名额（一个词多一张教学卡，题量只多 3 道），
+   * 但不占用钉子词的额度——本来 dueBatchOf 里钉子词要限流，这批不能挤掉它。
+   */
+  const retPool = dueBase
+    .filter(x => needsReteach(x.state, day))
+    .sort((a, b) => (b.state.lapses || 0) - (a.state.lapses || 0))
+    .slice(0, RETEACH_PER_DAY)
+  const retSet = new Set(retPool.map(x => x.word))
+  const batchRest = dueBatchOf(
+    rotated.filter(x => !retSet.has(x.word)),
+    day,
+    { miss: missWords, cap: Math.max(0, plan.dueN - retPool.length), nailCap: NAIL_CAP },
+  )
+  const batch = [...retPool, ...batchRest]
+  const due: WordItem[] = batch.map(x => ({
+    word: x.word, cn: x.cn, S: x.state.S,
+    reteach: retSet.has(x.word) || undefined,
+  }))
   const nails: WordItem[] = dueBase
     .filter(x => (x.state.lapses || 0) >= 4)
     .slice(0, 10)

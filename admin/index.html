@@ -240,7 +240,7 @@
     mean: '读懂两句', sent: '拼句', test: '周测', paper: '纸笔',
     dict: '默写', wrap: '收尾', exam: '考试'
   };
-  var KIND_NAME = { spell: '拼写', pick: '选义', sent: '拼句', mean: '选义', flash: '看图', teach: '跟读', paper: '纸笔' };
+  var KIND_NAME = { spell: '拼写', pick: '选义', sent: '拼句', mean: '选义', flash: '看图', teach: '跟读', paper: '纸笔', reteach: '重教' };
 
   function pct(a, b) { return b > 0 ? Math.round(a / b * 100) + '%' : '—'; }
   function segName(k, label) { return label || SEG_NAME[k] || KIND_NAME[k] || k || '—'; }
@@ -253,6 +253,8 @@
     if (r.stuck) tags += '<span class="tag warn" style="margin-left:4px">卡住跳过</span>';
     // 乱敲判错（2026-12-06）：这一条不算必做进度，单独标出来才看得见「哪几道是在应付」
     if (r.mash) tags += '<span class="tag bad" style="margin-left:4px">乱敲</span>';
+    // 重教通道（2026-12-07）：错够多的词先给教学卡、再遮住打一遍，这一遍不计分
+    if (r.reteach) tags += '<span class="tag base" style="margin-left:4px">重教</span>';
     if (r.re === 1) tags += '<span class="tag" style="margin-left:4px">接着上次做</span>';
     if (r.re === 3) tags += '<span class="tag bad" style="margin-left:4px">新开一场</span>';
     if (r.re === 5) tags += '<span class="tag warn" style="margin-left:4px">从头再来</span>';
@@ -344,6 +346,14 @@
      */
     if (t.mashN) {
       bits.push('<span class="bad">乱敲 ' + t.mashN + ' 次</span>' + (isToday ? '（不算必做）' : ''));
+    }
+    /*
+     * 重教几道（2026-12-07）。这个数说明「今天有几个词是真不会」——
+     * 错 8 次以上、正确率不到一半的词不再裸考，改成先教一遍再遮住打。
+     * 它们不计分，所以拼写正确率里看不到，必须单独给一行。
+     */
+    if (t.reteachN) {
+      bits.push('重教 ' + t.reteachN + ' 个词');
     }
     $('todaySub').innerHTML = bits.join(' &nbsp;·&nbsp; ') || '—';
 

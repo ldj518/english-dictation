@@ -7,6 +7,7 @@
 import {
   gradeWord, newState, isNail, dueWordList, queueHealth, dueBatchOf,
   migrateFromLegacy, assertMigration, S_MAX, S_MASTER, LAPSES_NAIL, RETRY_CAP,
+  needsReteach, RETEACH_MIN_LAPSES, RETEACH_GAP_DAYS,
   type WordState,
 } from '../src/lib/memory'
 import { BATCH, QUEUE_MAX, capQueue, shouldFlush, nextSeq } from '../src/lib/answerQueue'
@@ -14,7 +15,7 @@ import { MID_WORDS, PAST_VERBS, EXAM_DAYS, spellTip } from '../src/data/midterm'
 import { FLAT_BLANKS, judgeWord, judgePast, judgeBlank } from '../src/lib/examJudge'
 import { buildSteps, retryStepsOf, RETRY_DAY_MAX } from '../src/lib/examPlan'
 import { copySeconds, addWrongOnce, markSecond, copiesOf, gateLeft, type Wrong } from '../src/lib/examGate'
-import { needKeys, enoughKeys, stillNeed, lettersOf, isMash, mashAct, MASH_PEN_MAX, MASH_COOL_SEC, MASH_GAP_SEC, overlapRatio, RECALL_SHOW_MS, RECALL_TRIES } from '../src/lib/keyGate'
+import { needKeys, enoughKeys, stillNeed, lettersOf, isMash, mashAct, MASH_PEN_MAX, MASH_COOL_SEC, MASH_GAP_SEC, overlapRatio, MASH_SLOW_MS, RECALL_SHOW_MS, RECALL_TRIES } from '../src/lib/keyGate'
 import { readHintOf } from '../src/lib/readHint'
 import {
   buildPlan, tierOf, gateCheck, mustTotalOf, mergeCfg, newAllowOf,
@@ -2340,6 +2341,93 @@ t('四选一只留给刚教的新词；重启档冻结新词，就不该把「�
   x.eq(c2.schoolUnit, '', '没排新词，就不指定「学校单元」（句子关按到期词所在的单元挑）')
   x.eq(kindsOf(c2).filter(k => k === 'pick').length, 0, '重启档没有四选一')
   x.ck(kindsOf(c2).filter(k => k === 'teach').every(() => true) && kindsOf(c2).some(k => k === 'teach'), '重学旧词用的还是教学卡')
+})
+
+t('乱敲判据加耗时维度：长考之后写歪的是「不会」，不是「不写」', (x: T) => {
+  /*
+   * 12-06 按「跟答案重合度 <0.5」上线，12-07 就发现它误杀了一大片。
+   * 下面六组全是线上真发生的（12-06 / 12-07 的 answers 表）：
+   * 左边三条是「想了 60 秒以上、词形从他近期写过的词里捞错了」，
+   * 右边三条是真空敲，全在 3–6 秒。阈值 8 秒正好落在中间。
+   */
+  x.ck(!isMash('strea', 'such', 74353), '74 秒写 strea：真在拼，不算乱敲')
+  x.ck(!isMash('seel ive', 'stay in', 102474), '102 秒写 see live：真在拼')
+  x.ck(!isMash('progress', 'painting', 65902), '66 秒写 progress：真在拼')
+  x.ck(!isMash('dar', 'die', 18540), '18.5 秒写 dar：3 个字母，真在拼')
+  x.ck(isMash('fhb', 'such', 5173), '5 秒写 fhb：真空敲')
+  x.ck(isMash('hhhhhghh', 'stay in', 3290), '3 秒写一串 h：真空敲')
+  // 纹理类判据不受时长影响：停 20 秒再打 ggggggg 也还是乱敲
+  x.ck(isMash('gggggggh', 'freezing', 39230), '同字母连三，多久都算乱敲')
+  x.ck(isMash('qwertyuiop', 'such', 60000), '键盘连排，多久都算乱敲')
+  // 不给 ms 时保持老行为（后台老数据、只关心纹理的调用）
+  x.ck(isMash('strea', 'such'), '不给耗时 → 还是按重合度判（老行为）')
+  x.eq(MASH_SLOW_MS, 8000, '阈值就是 8 秒')
+})
+
+t('重教通道：错够多 + 真没学会 + 不在冷却期的词，今天先教', (x: T) => {
+  const day = '2026-12-07'
+  const hard: WordState = { S: 1, due: day, lapses: 21, streak: 0, master: 0, at: 1, ok: 14, n: 35 }
+  x.ck(needsReteach(hard, day), '错 21/35（40%）→ 重教')
+  x.ck(!needsReteach({ ...hard, lapses: RETEACH_MIN_LAPSES - 1 }, day), '错 7 次还不到门槛')
+  x.ck(!needsReteach({ ...hard, ok: 20, n: 35 }, day), '正确率 57% → 再考考看，别急着当不会')
+  x.ck(!needsReteach(undefined, day), '没有状态的新词不归它管')
+  x.ck(!needsReteach({ ...hard, n: 3 }, day), '只做过 3 次的不算，样本太小')
+  // 冷却期：教过之后三天内不再教，中间那几天才是真考试
+  x.ck(!needsReteach({ ...hard, rt: bjAddDays(day, -1) }, day), '昨天刚教过 → 今天照常考')
+  x.ck(!needsReteach({ ...hard, rt: bjAddDays(day, -(RETEACH_GAP_DAYS - 1)) }, day), '冷却期最后一天还不教')
+  x.ck(needsReteach({ ...hard, rt: bjAddDays(day, -RETEACH_GAP_DAYS) }, day), '满三天 → 可以再教一次')
+})
+
+t('重教通道：那一批排在最前，教学卡 + 遮住打一张一对，都不计分', (x: T) => {
+  const wj = wordsJson as { word: string; cn: string; unit: string }[]
+  const scope = wj.filter(w => inTeachScope(w.word))
+  const day = bjDayKey(Date.UTC(2026, 11, 7, 12, 0, 0))
+  const ws: Record<string, WordState> = {}
+  /*
+   * 全部「已掌握、几天后到期」，只让三个硬骨头今天到期。
+   * 这样断言不会被别的到期词搅乱——重教那一批必须出现在题库最前面。
+   */
+  for (const w of scope) {
+    ws[w.word] = { S: 4, due: bjAddDays(day, 5), lapses: 0, streak: 0, master: 1, at: 1, ok: 8, n: 10 }
+  }
+  const hard = scope.slice(0, 3)
+  for (const w of hard) {
+    ws[w.word] = { S: 1, due: day, lapses: 20, streak: 0, master: 0, at: 1, ok: 3, n: 12 }
+  }
+  const fm = new Map<string, string>()
+  const c = composeToday(
+    { wordState: ws, studyCfg: {}, lastActiveDay: bjAddDays(day, -1) } as unknown as Progress,
+    day, { fm, profileId: 't1' },
+  )
+  const qs = c.bank.qs
+  /*
+   * 不看全局第一题（基础词段永远在最前），看**到期复习段的第一张**：
+   * 重教那批要占这一段的头，让他脑子清醒时先处理最硬的词。
+   */
+  const rvAt = qs.findIndex(q => q.segKind === 'review')
+  x.ck(rvAt >= 0, '有到期复习段')
+  x.eq(qs[rvAt]?.kind, 'teach', '复习段第一张是教学卡')
+  x.ck(!!qs[rvAt]?.reteach, '而且是重教卡，不是新词卡')
+  x.eq(qs[rvAt + 1]?.kind, 'spell', '紧接着就是遮住打')
+  x.ck(!!qs[rvAt + 1]?.reteach, '这一道也带重教标记')
+  x.eq(qs[rvAt]?.word, qs[rvAt + 1]?.word, '两张是同一个词')
+  x.eq(qs[rvAt]?.must, false, '教学卡不算必做')
+  x.eq(qs[rvAt + 1]?.must, true, '打的那一遍算必做')
+  x.eq(qs[rvAt]?.scored, false, '教学卡不计分')
+  x.eq(qs[rvAt + 1]?.scored, false, '遮住打的那一遍也不计分（看着答案学的）')
+  const retWords = new Set(qs.filter(q => q.reteach).map(q => q.word))
+  x.eq(retWords.size, 3, '三个硬骨头都进来了')
+  x.ck(hard.every(w => retWords.has(w.word)), '进来的正是那三个')
+  // 冷却中的那个不再重教，但词还在（照常出拼写题）
+  ws[hard[0].word] = { ...ws[hard[0].word], rt: bjAddDays(day, -1) }
+  const c2 = composeToday(
+    { wordState: ws, studyCfg: {}, lastActiveDay: bjAddDays(day, -1) } as unknown as Progress,
+    day, { fm, profileId: 't1' },
+  )
+  const re0 = c2.bank.qs.filter(q => q.reteach && q.word === hard[0].word)
+  x.eq(re0.length, 0, '昨天刚教过的，今天不再教')
+  x.ck(c2.bank.qs.some(q => q.word === hard[0].word && q.kind === 'spell' && !q.reteach),
+    '但它照样出现在听写里——冷却期不是放假')
 })
 
 t('连击中的词：同一天第二次判对，到期日也不许超过明天', (x: T) => {

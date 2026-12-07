@@ -168,12 +168,33 @@ export function overlapRatio(input: string, word: string): number {
 }
 
 /**
+ * 想了这么久还写成这样，就不是乱敲了（2026-12-07，① 的收紧）。
+ *
+ * 12-06 按「跟答案重合度 <0.5」上线，第二天就发现它误杀了一大片：
+ *   painting 66 秒写 progress×4、stay in 102 秒写 seel ive、
+ *   such 74 秒写 strea、die 18.5 秒写 dar
+ * —— 全是「听了、想了、但词形从他近期写过的词里捞错了」，是真在拼。
+ * 12-06 + 12-07 两天 17 条 mash 记录里 11 条属于这一类。
+ *
+ * 真空敲那几条全在 3.2–6 秒（fhb 5.2s、hhhhhghh 3.3s、gggggggh 3.9s、
+ * nnnnuuuu 6.0s、hhcguuj 3.2s）；硬拼的全在 18 秒以上。
+ * 8 秒卡在中间——比任何一次真空敲都长，比任何一次硬拼都短。
+ *
+ * 纹理类判据（同字母连三 / 单字母六成 / 无元音 / 键盘连排）不受这条限制：
+ * 停 20 秒再打 ggggggg 也还是乱敲。
+ */
+export const MASH_SLOW_MS = 8000
+
+/**
  * 这一串是不是「没在拼」。
  *
  * word 给了就多一条「跟答案几乎不沾」的判据（①），不给就还是原来那三条。
- * 后台重判老流水、单测里只关心纹理的调用都还能用单参形式。
+ * ms 给了且这一题耗时超过 MASH_SLOW_MS，重合度这条不生效——
+ * 长考之后写的错词是「不会」，不是「不写」（见 MASH_SLOW_MS）。
+ *
+ * 后台重判老流水：answers 表有 ms 列，一并传进来才判得准。
  */
-export function isMash(input: string, word?: string): boolean {
+export function isMash(input: string, word?: string, ms?: number): boolean {
   const s = lettersOf(input).toLowerCase()
   if (s.length < 3) return false
   if (/(.)\1\1/.test(s)) return true
@@ -183,6 +204,7 @@ export function isMash(input: string, word?: string): boolean {
   if (top / s.length >= 0.6) return true
   if (s.length >= 4 && !/[aeiouy]/.test(s)) return true
   if (keyRun(s)) return true
+  if (ms != null && ms > MASH_SLOW_MS) return false
   const w = lettersOf(word || '').toLowerCase()
   if (w.length >= 3 && overlapRatio(s, w) < 0.5) return true
   return false

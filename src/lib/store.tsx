@@ -5,7 +5,7 @@ import {
   loadProfiles, saveProfiles, activeProfileId, setActiveProfileId, reset as resetProgress,
   setDeviceOwner, hasLearningData, purgeTestData, logWrong, migrateV4,
 } from './storage'
-import { gradeWord, type WordState, type Channel } from './memory'
+import { gradeWord, newState, type WordState, type Channel } from './memory'
 import type { DayLog, LiveSession, TestRun } from '../types'
 import type { TestItem } from './gate'
 import { migrateStudyCfg, DEFAULT_CFG, type StudyConfig } from './plan'
@@ -81,6 +81,15 @@ interface Ctx {
    * 错了写进 spellMiss（明天纸笔段优先抓它），对了把它删掉——记的是「现在还写不出来」。
    */
   noteSpellMiss: (word: string, correct: boolean) => void
+  /**
+   * 记一次「重教」（2026-12-07）。
+   *
+   * 教学卡看完、遮住打了一遍，这一遍**不计分**：S / lapses / ok / n 全不动，
+   * 也不进错词本——它是看着学的，不是回忆出来的，不能算「会了」。
+   * 唯一要动的是 due：推到明天，让真正的测验发生在睡一觉之后。
+   * rt 记今天，这是「三天内不再重教」冷却期的依据。
+   */
+  noteReteach: (word: string) => void
   /** 保存当日会话账本（战报/后台/续做都读它） */
   saveDay: (log: DayLog) => void
   /** 记一次测验（v5）：本地 append + 上报 test_runs */
@@ -533,6 +542,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     })
   }, [])
 
+  /**
+   * 重教（2026-12-07）：只把 due 推到明天，记忆强度一个数都不碰。
+   *
+   * 看着答案打出来的那一遍不能算「会了」——所以不进 gradeWord。
+   * 但如果什么都不写，这个词明天就不在到期池里（今天已经判过分、due 是更晚的日子），
+   * 教完等于白教。这里唯一的动作就是把下次考试定在明天。
+   */
+  const noteReteach = useCallback((word: string) => {
+    const today = bjDayKey()
+    setProgress(p => {
+      const cur = p.wordState?.[word] || newState()
+      const next: WordState = { ...cur, due: bjAddDays(today, 1), rt: today }
+      return { ...p, wordState: { ...(p.wordState || {}), [word]: next } }
+    })
+  }, [])
+
   const saveDay = useCallback((log: DayLog) => {    setProgress(p => {
       const np: Progress = { ...p, dayLog: { ...(p.dayLog || {}), [log.dayKey]: log } }
       // 完成了才算「学过一天」。
@@ -619,12 +644,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     recordAnswer, submitSession, recordReview, updateSettings, clearWrong, doReset, addPoints, markPlanDone,
     markLearned, awardDailyBonus, passUnit, advanceFlow, recordFlowStep,
     removeWrong, graduateWrong, addWrongManual,
-    gradeOne, noteSpellMiss, saveDay, saveTest, setStudyCfg, saveLive, runMigrateV4,
+    gradeOne, noteSpellMiss, noteReteach, saveDay, saveTest, setStudyCfg, saveLive, runMigrateV4,
   }), [progress, profiles, profile, switchProfile, updateProfile,
        recordAnswer, submitSession, recordReview, updateSettings, clearWrong, doReset, addPoints, markPlanDone,
        markLearned, awardDailyBonus, passUnit, advanceFlow, recordFlowStep,
        removeWrong, graduateWrong, addWrongManual,
-       gradeOne, noteSpellMiss, saveDay, saveTest, setStudyCfg, saveLive, runMigrateV4])
+       gradeOne, noteSpellMiss, noteReteach, saveDay, saveTest, setStudyCfg, saveLive, runMigrateV4])
 
   return (
     <C.Provider value={value}>

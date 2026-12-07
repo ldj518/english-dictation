@@ -66,12 +66,63 @@ export interface WordState {
    */
   d?: string
   dn?: number
+  /**
+   * 最后一次进「重教通道」的北京日（2026-12-07）。
+   *
+   * 为什么需要：`lapses ≥ 8` 的词教过一次之后 lapses 不会变小，
+   * 不加冷却它每天都会被选中重教，等于永远在教、永远不考。
+   * 有它就变成「教 → 考三天 → 再教」，中间那几天是真正的测验。
+   */
+  rt?: string
 }
 
 export const S_MAX = 60
 export const S_MASTER = 32
 export const MASTER_STREAK = 3
 export const LAPSES_NAIL = 4
+
+/**
+ * 重教通道（2026-12-07）。
+ *
+ * 家长问「他不会的词，不乱敲了咋办」——查出来的账是：
+ *   stay in 错 21/35、such 20/37、freezing 15/25、painting 12/21、
+ *   emperor 5/6、die 5/5（一次都没写对过）。
+ * 这 6 个词吃掉 78 次失误，几乎是每天半小时里一大半的时间。
+ *
+ * 现在的循环是「到期 → 考 → 错 → 照着答案补做 → S 归 1 → 明天再考」。
+ * 同一个词在同一个条件下提取失败 20 次，这条路就被练废了——越考越不会。
+ * 有效的顺序是「先重新编码（看形、拆音节）→ 低负荷提取 → 逐步加难」，
+ * 而系统原来只有后两步，缺第一步。
+ *
+ * 所以：错到一定程度的词今天**不出听写题**，出「先看再遮住打」的教学卡，
+ * 这一遍不计分、不进错词本，明天才真考。
+ *
+ * 阈值 8 次是这个班子的实账：钉子词门槛是 4，4–7 次的词再考几次还有救；
+ * 8 次以上、正确率不到一半的，继续裸考等于每天重演一次失败。
+ */
+export const RETEACH_MIN_LAPSES = 8
+/** 正确率（ok/n）低于这个值才算「没学会」。蒙对率 25%，加上认得档，0.5 是分界 */
+export const RETEACH_MAX_RATE = 0.5
+/** 教过之后隔几天才允许再教。中间那几天的考试才是验证 */
+export const RETEACH_GAP_DAYS = 3
+/** 一天最多几个。多了这一段就把整场撑爆，他反而做不到该做的部分 */
+export const RETEACH_PER_DAY = 3
+
+/**
+ * 这个词今天该不该走重教通道（纯函数）。
+ *
+ * 三个条件：错够多（lapses）、确实没学会（ok/n）、不在冷却期（rt）。
+ * 四选一蒙对会把这个词的正确率抬高，所以正确率用全通道的 ok/n，
+ * 不用只看拼写——宁可漏掉一个，也不要把他真会的词当成不会来教。
+ */
+export function needsReteach(s: WordState | undefined, day: string): boolean {
+  if (!s) return false
+  if ((s.lapses || 0) < RETEACH_MIN_LAPSES) return false
+  if ((s.n || 0) < 5) return false
+  if ((s.ok || 0) / s.n > RETEACH_MAX_RATE) return false
+  if (s.rt && bjDiffDays(day, s.rt) < RETEACH_GAP_DAYS) return false
+  return true
+}
 
 /**
  * 同一天同一个词最多记几次分（v10）。

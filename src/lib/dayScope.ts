@@ -113,7 +113,18 @@ export function hasNewOf(_day: string, freshCount: number): boolean {
  * 22 分钟排出 15 个到期词 + 5 个基础词 + 5 个新词，45 题上下。
  * 13 分钟只排 9 个词，164 个要跑两个半月，赶不上期末。
  */
-const MIN_MIN_WORK = 22
+/*
+ * 22 → 15（2026-12-09，家长定）。
+ *
+ * 22 是按「164 个到期词、33 个有效学习日、每天 5 个新词」倒推的：一轮 15 个到期词正好。
+ * 但那个账漏了一件事——**他做得慢**。加了 3 秒锁和挡回之后单题从 3.4 秒涨到 26 秒，
+ * 22 分钟排出 35 个词，做完要 21 分钟，错 21 个。清得快不等于清得掉。
+ *
+ * 15 分钟对应 17 个到期词 + 5 个基础词（见 plan.ts 的 settlePerDay），
+ * 一场 22 个词、13 分钟上下，他做得完，错的数量也压得下来。
+ * 清一轮从 6 天变 11 天——这个代价家长认了：清完真会，比清完还不会强。
+ */
+const MIN_MIN_WORK = 15
 
 export function minMinOf(_day: string, base: number): number {
   return Math.max(base, MIN_MIN_WORK)

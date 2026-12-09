@@ -106,18 +106,21 @@ export const onRequestPost: PagesFunction<Env> = async (ctx) => {
       const stmts = words.slice(i, i + 90).map(w =>
         env.DB.prepare(
           `INSERT INTO word_state
-             (student_id, word, s, due_day, lapses, streak, master, ok_n, all_n, updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?)
+             (student_id, word, s, due_day, lapses, streak, master, ok_n, all_n, rt, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(student_id, word) DO UPDATE SET
              s = excluded.s, due_day = excluded.due_day, lapses = excluded.lapses,
              streak = excluded.streak, master = excluded.master,
-             ok_n = excluded.ok_n, all_n = excluded.all_n, updated_at = excluded.updated_at`
+             ok_n = excluded.ok_n, all_n = excluded.all_n,
+             rt = COALESCE(excluded.rt, word_state.rt),
+             updated_at = excluded.updated_at`
         ).bind(
           studentId, w.word,
           Number.isFinite(w.s) ? w.s : 1, w.due,
           Math.max(0, w.lapses || 0), Math.max(0, w.streak || 0),
           Math.max(0, Math.min(2, w.master || 0)),
-          Math.max(0, w.ok || 0), Math.max(0, w.n || 0), now
+          Math.max(0, w.ok || 0), Math.max(0, w.n || 0),
+          (w as { rt?: string }).rt || null, now
         )
       )
       await env.DB.batch(stmts)

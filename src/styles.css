@@ -521,6 +521,19 @@ button.fg:active{transform:scale(.96)}
 /* 抄写屏的即时反馈：不清空输入，只说差在哪 */
 .v4copyerr{margin-top:8px;font-size:12.5px;line-height:1.5;color:var(--bad);text-align:center}
 
+/*
+ * 答错后的「岔口」（2026-12-09）。
+ *
+ * 一行字母：前面是他自己写对的部分（原色）、岔开那一位（红底，答案字母）、
+ * 后面全遮成点。刻意不给整词——给了就是让他描，描完只记得词长。
+ * 字距拉开一点，一个字母一个格子，他才数得出「第 3 个」是哪个。
+ */
+.v4drow{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px;font-family:ui-monospace,Menlo,monospace}
+.v4dch{min-width:24px;height:30px;display:flex;align-items:center;justify-content:center;
+  font-size:16px;letter-spacing:0;border-radius:6px;background:var(--card);border:1px solid var(--line)}
+.v4dch.want{background:var(--bad-soft);border-color:var(--bad);color:var(--bad);font-weight:700}
+.v4dch.dot{color:var(--sub);background:transparent;border-style:dashed}
+
 /* ── 「不会，看答案」── */
 .v4peek{margin:12px auto 0;display:block;font-size:12.5px;color:var(--sub);
   text-decoration:underline;text-underline-offset:3px;padding:6px 10px}

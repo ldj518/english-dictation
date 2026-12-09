@@ -38,6 +38,7 @@ import { schoolUnitOf } from '../lib/school'
 import { dayScopeOf } from '../lib/dayScope'
 import { needKeys, stillNeed, lettersOf, isMash, mashAct, MASH_GAP_SEC, MASH_COOL_SEC } from '../lib/keyGate'
 import { RecallGate } from '../components/RecallGate'
+import { letterDiff, diffText, type LetterDiff } from '../lib/letterDiff'
 import { reportDay, newSessionId } from '../lib/api'
 import { enqueueAnswer } from '../lib/answerQueue'
 import { warmAudio } from '../lib/warmAudio'
@@ -228,6 +229,16 @@ export default function Today() {
   const [mashSkip, setMashSkip] = useState(false)
   const [verdict, setVerdict] = useState<'' | 'ok' | 'bad'>('')
   const [peeked, setPeeked] = useState(false)
+  /**
+   * 答错后的第一个岔口（2026-12-09）。
+   *
+   * 判错不再直接把整词摆出来：先给「从第几个字母开始岔开、那里该是什么」，
+   * 他自己对一眼，再进闭卷回忆。`diffSeen` 是那一下点击——
+   * 没有它就等于又多了一屏要点，他只会连点两下不看内容；有了它，
+   * 至少那一眼是在「改我写的东西」，而不是「看它的样子」。
+   */
+  const [diff, setDiff] = useState<LetterDiff | null>(null)
+  const [diffSeen, setDiffSeen] = useState(false)
   const [showCn, setShowCn] = useState(false)              // 拼写题中文提示是否已点开
   /**
    * 选择题答错后的「重做态」（2026-11-21）。
@@ -732,6 +743,8 @@ export default function Today() {
   useEffect(() => {
     if (!q) return
     setSel(null); setInput(''); setTries(0); setVerdict(''); setPeeked(false)
+    // 差异卡只属于刚才那一遍：换题必须清掉，否则下一题一进来就摆着上一题的岔口
+    setDiff(null); setDiffSeen(false)
     /*
      * 补做的那几遍（q.pen）一进来就已经被挡过两次——再乱敲一次直接记错，
      * 不重复白送那两次机会，否则「挡两次」这个门槛在补做上等于重新开了一遍。
@@ -2213,6 +2226,16 @@ export default function Today() {
                   const ok = judgeSpell(input, q)
                   setVerdict(ok ? 'ok' : 'bad')
                   grade(ok, { hinted: showCn || tries > 0, input })
+                  /*
+                   * 答错先把「第一个岔口」算出来——必须在 setInput('') 之前，
+                   * 清空之后他写的东西就没了，算不出差异。
+                   * 一个字都没写（直接点交卷/看答案）就不用这一屏，直接走回忆关。
+                   */
+                  if (!ok) {
+                    const d = letterDiff(input, q.word)
+                    setDiff(d)
+                    setDiffSeen(!d)
+                  }
                   setInput('')
                   if (ok) scheduleNext(420)
                   else setTries(t => t + 1)
@@ -2274,8 +2297,38 @@ export default function Today() {
               11-11 的 brightly 一晚上考了三遍，中间抄过，第三遍还是错——
               眼睛盯着答案描，描完只记得词长什么样。
               改成看 5 秒 → 遮住 → 凭记忆打，打得出来才放行（和冲刺页同一套）。
+
+              2026-12-09 再往前一步：闭卷之前先给「岔口」。
+              `here` 连续两天写成 `hend`，同一个错字被记了两遍——
+              直接摆整词，他处理的是「这词长这样」，不是「我哪里不一样」。
+              现在只说到第一个岔开的位置，后面的字母遮住，够他改又不送整词。
             */}
-            {verdict === 'bad' && !peeked && (
+            {verdict === 'bad' && !peeked && !diffSeen && diff && (() => {
+              const total = lettersOf(q.word).length
+              const tail = Math.max(0, total - diff.okPrefix.length - (diff.want ? 1 : 0))
+              return (
+                <div className="v4note bad" style={{ marginTop: 10 }}>
+                  <div>你写成了 <b className="v4ans">{diff.typed}</b></div>
+                  <div className="v4drow">
+                    {Array.from(diff.okPrefix).map((c, i) => (
+                      <span key={'p' + i} className="v4dch">{c}</span>
+                    ))}
+                    {diff.want && <span className="v4dch want">{diff.want}</span>}
+                    {Array.from({ length: tail }).map((_, i) => (
+                      <span key={'t' + i} className="v4dch dot">·</span>
+                    ))}
+                  </div>
+                  <div style={{ marginTop: 6 }}>{diffText(diff)}</div>
+                  <div className="sub small" style={{ marginTop: 4 }}>
+                    前面那些字母是你自己写对的，后面照样自己写——这一遍打对了才放行。
+                  </div>
+                  <button className="btn" style={{ marginTop: 10 }} onClick={() => setDiffSeen(true)}>
+                    差在这，再打一遍 ›
+                  </button>
+                </div>
+              )
+            })()}
+            {verdict === 'bad' && !peeked && (diffSeen || !diff) && (
               <RecallGate
                 answer={q.word}
                 len={q.len ?? lettersOf(q.word).length}

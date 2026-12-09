@@ -23,6 +23,8 @@ interface WordRow {
   ok?: number
   n?: number
   at?: number
+  /** 上次重教是哪天（2026-12-09）。重教通道的 3 天冷却靠它，不带就会反复教同一批词 */
+  rt?: string
 }
 
 /** 北京日 yyyy-mm-dd（UTC+8，不用考虑夏令时） */
@@ -131,12 +133,15 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
         const stmts = rows.slice(i, i + 90).map(([word, v]) =>
           env.DB.prepare(
             `INSERT INTO word_state
-               (student_id, word, s, due_day, lapses, streak, master, ok_n, all_n, updated_at)
-             VALUES (?,?,?,?,?,?,?,?,?,?)
+               (student_id, word, s, due_day, lapses, streak, master, ok_n, all_n, rt, updated_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?)
              ON CONFLICT(student_id, word) DO UPDATE SET
                s = excluded.s, due_day = excluded.due_day, lapses = excluded.lapses,
                streak = excluded.streak, master = excluded.master,
                ok_n = excluded.ok_n, all_n = excluded.all_n,
+               -- rt 是「上次重教是哪天」，不是这一条的值。设备没带就保留表里原来的，
+               -- 否则一次普通复习就能把 3 天冷却洗掉，同一批词会被反复当新的教。
+               rt = COALESCE(excluded.rt, word_state.rt),
                updated_at = excluded.updated_at
              WHERE excluded.updated_at >= word_state.updated_at`
           ).bind(
@@ -144,7 +149,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
             Number.isFinite(v.S) ? Number(v.S) : 1, v.due,
             Math.max(0, v.lapses || 0), Math.max(0, v.streak || 0),
             Math.max(0, Math.min(2, v.master || 0)),
-            Math.max(0, v.ok || 0), Math.max(0, v.n || 0), Number(v.at) || Date.now()
+            Math.max(0, v.ok || 0), Math.max(0, v.n || 0),
+            v.rt || null, Number(v.at) || Date.now()
           )
         )
         if (stmts.length) await env.DB.batch(stmts)

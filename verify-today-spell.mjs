@@ -151,9 +151,20 @@ try {
   }
 
   /** 回忆关处于「看答案」阶段时，屏幕上能读到 .v4ans（绿色答案高亮） */
+  /*
+   * 读「屏上的正确答案」。
+   *
+   * 2026-12-09 起答错先出一张岔口卡，上面写着「你写成了 ga」——那也是 .v4ans。
+   * 直接取第一个的话，读到的是**他自己写的错答**，后面「答案已从屏上撤掉」之类
+   * 全会假过（读到的永远非空）。所以按上下文认：只有跟在「正确答案 / 看过了 / 这句是」
+   * 后面的那个才算答案。
+   */
   const readAnswer = () => page.evaluate(() => {
-    const b = document.querySelector('.v4ans')
-    return b ? b.textContent.trim() : ''
+    for (const b of document.querySelectorAll('.v4ans')) {
+      const p = (b.parentElement && b.parentElement.textContent) || ''
+      if (/正确答案|看过了|这句是/.test(p)) return b.textContent.trim()
+    }
+    return ''
   })
 
   const hasRecallType = () => page.evaluate(() =>
@@ -188,10 +199,27 @@ try {
   const walkToSpell = async () => {
     for (let i = 0; i < 70; i++) {
       await wait(280)
+      /*
+       * 2026-12-09 加的三条「清场」：判错之后页面不再直接进回忆关，是先出一张岔口卡。
+       * 不清掉就往下走，会停在一道**已经答错过**的题上——第 7 段拿它测乱敲，
+       * tries 已经不是 0，isMash 那个分支根本不进，脚本会报「第一下没挡回去」
+       * （其实是这一题已经被答错过了）。所以遇到岔口卡 / 回忆关 / 跳过按钮，
+       * 一律先走完再继续找下一道干净题。
+       */
+      if (/差在这，再打一遍/.test(await bodyText())) {
+        await tapText('差在这，再打一遍'); await wait(5600); continue
+      }
+      if (/跳过这个词/.test(await bodyText())) { await tapText('跳过'); await wait(900); continue }
       if (await isSpell()) return true
-      if (await hasRecallType()) return false
+      if (await hasRecallType()) { await wait(5600); continue }
       const btns = await btnTexts()
       if (btns.some(t => t.includes('记住了'))) { await tapText('记住了'); continue }
+      /*
+       * 重教卡（2026-12-09）：错够多的词先摆一遍完整词形，按钮是「看好了，遮住打一遍」。
+       * 不认这个按钮，脚本会停在教学卡上，后面每一步都读不到 .v4hint——
+       * 第 7 段「第一下挡回去」就是这么挂的（页面上根本没有输入框）。
+       */
+      if (btns.some(t => t.includes('遮住打一遍'))) { await tapText('遮住打一遍'); await wait(400); continue }
       if (btns.some(t => t.includes('先看意思'))) { await tapText('先看意思'); continue }
       if (btns.some(t => t.includes('下一个'))) { await tapText('下一个'); continue }
       const picked = await page.evaluate(() => {
@@ -274,8 +302,19 @@ try {
   const goState2 = await pressGo()
   ok(goState2 === 'clicked', `✓ 可以按了（按钮状态：${goState2}）`)
   await wait(700)
-  /* ── 3. 答错先看 5 秒答案 ── */
-  console.log('== 3. 答错：先看 5 秒答案 ==')
+  /* ── 3a. 答错先给岔口（2026-12-09），点掉它才进闭卷回忆 ── */
+  console.log('== 3a. 答错：先给岔口 ==')
+  const tDiff = await bodyText()
+  ok(/差在这，再打一遍/.test(tDiff), '答错先出岔口卡，不是直接摆答案')
+  ok(/你写成了/.test(tDiff), '屏上写明他写成了什么')
+  ok(/第 \d+ 个字母/.test(tDiff), '指出从第几个字母开始岔开')
+  ok(!/正确答案/.test(tDiff), '岔口卡上不摆整词（摆了他就只剩「看」，没有「比」）')
+  ok(!(await hasRecallType()), '这一屏还没有输入框（先看完再打）')
+  await tapText('差在这，再打一遍')
+  await wait(500)
+
+  /* ── 3b. 然后才是 5 秒答案 ── */
+  console.log('== 3b. 点掉岔口：先看 5 秒答案 ==')
   const t3 = await bodyText()
   ok(/正确答案/.test(t3), '屏幕上给出正确答案')
   ok(/看 \d+ 秒/.test(t3), '写着「看 N 秒，到点会遮住」')
@@ -324,8 +363,9 @@ try {
     // 同上：短词不给首字母，门槛是全长；给了首字母才是 len-1
     const given2 = /^[A-Za-z]/.test(hint2)
     const need2 = Math.max(1, n2 - (given2 ? 1 : 0))
+    // 音频是懒加载的：3 秒（12 × 250ms）等不到就兜底成 apple，后面全歪。给到 10 秒
     let word2 = ''
-    for (let i = 0; i < 12 && !word2; i++) {
+    for (let i = 0; i < 40 && !word2; i++) {
       word2 = await wordNow(n2, given2)
       if (!word2) await wait(250)
     }
@@ -334,6 +374,11 @@ try {
     for (const ch of wrong2) await tapKey(ch)
     await pressGo()
     await wait(600)
+    // 答错先出岔口卡，点掉它才看得到答案
+    if (/差在这，再打一遍/.test(await bodyText())) {
+      await tapText('差在这，再打一遍')
+      await wait(500)
+    }
     const ans2 = await readAnswer()
     ok(!!ans2, `读到第二道题的答案：${ans2}`)
     await wait(5800)

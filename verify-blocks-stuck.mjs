@@ -305,7 +305,11 @@ try {
   const dueN2 = Number(((kpi2[3] || '').match(/^(\d+)/) || [])[0])
   console.log(`     另开一场：${kpi2.join(' ｜ ')}`)
   ok(await tapText('开始'), '没有断点了，是「开始」不是「继续」')
-  ok(dueN2 < 30 && dueN2 >= 20, `到期词从 30 扣到 ${dueN2}（今天碰过 4 个教材词，不另给一份 30）`)
+  /*
+   * 2026-12-09：清账档的每日配额从 30 降到 17，所以「扣掉今天做过的」是在 17 上扣。
+   * 这里只验「扣了、没另给一份满额」，不锁绝对值——配额本身是家长会调的参数。
+   */
+  ok(dueN2 < 17 && dueN2 >= 8, `到期词从 17 扣到 ${dueN2}（今天碰过 4 个教材词，不另给一份满额）`)
   const rows2 = await page.evaluate(() => [...document.querySelectorAll('.v4segrow')].map(r => r.textContent.trim()))
   ok(rows2.every(r => !/基础词/.test(r)), '基础词今天那 5 个做完了，这一场不补新的')
   await wait(1500)

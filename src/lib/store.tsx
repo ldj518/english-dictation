@@ -553,7 +553,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const today = bjDayKey()
     setProgress(p => {
       const cur = p.wordState?.[word] || newState()
-      const next: WordState = { ...cur, due: bjAddDays(today, 1), rt: today }
+      /*
+       * `at` 必须一起动（2026-12-09）。
+       *
+       * 云端落 word_state 的逻辑只写「今天变动过的词」——筛选条件是 `at` 落在今天。
+       * 这里原来只改 due 和 rt，at 还是老值，于是教完这个词在云端等于没发生：
+       * 换手机/清缓存之后，due 回到教之前、rt 也不见了，3 天冷却白设，
+       * 同一批词会被反复当新的教。改 at 之后它才进得了那条同步。
+       */
+      const next: WordState = { ...cur, due: bjAddDays(today, 1), rt: today, at: Date.now() }
       return { ...p, wordState: { ...(p.wordState || {}), [word]: next } }
     })
   }, [])

@@ -16,6 +16,7 @@ import { FLAT_BLANKS, judgeWord, judgePast, judgeBlank } from '../src/lib/examJu
 import { buildSteps, retryStepsOf, RETRY_DAY_MAX } from '../src/lib/examPlan'
 import { copySeconds, addWrongOnce, markSecond, copiesOf, gateLeft, type Wrong } from '../src/lib/examGate'
 import { needKeys, enoughKeys, stillNeed, lettersOf, isMash, mashAct, MASH_PEN_MAX, MASH_COOL_SEC, MASH_GAP_SEC, overlapRatio, MASH_SLOW_MS, RECALL_SHOW_MS, RECALL_TRIES } from '../src/lib/keyGate'
+import { letterDiff, diffText } from '../src/lib/letterDiff'
 import { readHintOf } from '../src/lib/readHint'
 import {
   buildPlan, tierOf, gateCheck, mustTotalOf, mergeCfg, newAllowOf,
@@ -201,7 +202,7 @@ t('纸笔段可以整段停掉：不是压题数，是一条都不排', (x: T) =
   x.ck(mustTotalOf(off) < mustTotalOf(on), '停用后必做数变少（纸笔那几个词被剔掉）')
 })
 
-t('清账期零新词，每天清 30 题（折 15 个词）', (x: T) => {
+t('清账期零新词，每天清 17 个词', (x: T) => {
   const inp: PlanInput = {
     dayKey: '2026-10-28', gapDays: 3, dueN: 182, weakN: 150, nailN: 9,
     forgetRate: 0.1, perItemSec: 20, hasNew: true, cfg: {},
@@ -211,11 +212,11 @@ t('清账期零新词，每天清 30 题（折 15 个词）', (x: T) => {
   x.eq(p.newN, 0, '新词冻结')
   x.eq(p.schoolN, 0, '不知道学校讲哪课 → 不排学校词')
   /*
-   * 16 → 30（2026-11-21）。16 是「每词一天只碰一遍」时代的数，
-   * review 段折下来一天只碰 8 个到期词；U1–U4 有 164 个写不出来的词，
-   * 8 个/天要 20 天，期末前跑不完两轮。30 题按 reviewWordsOf 折成 15 个词、每词两遍。
+   * 30 → 17（2026-12-09，家长定）。30 是按「清得越快越好」定的，
+   * 但 12-09 实测 35 个词错 21 个——每个词见一次、错一次，清完还是不会。
+   * 17 个到期 + 5 个基础词 = 一场 22 个词。理由写在 DEFAULT_CFG.settlePerDay 上。
    */
-  x.eq(p.dueN, 30, '每天清 30 题 = 15 个词（每个词认一遍、写一遍）')
+  x.eq(p.dueN, 17, '每天清 17 个词（一词一遍，全考拼写）')
   x.ck(p.segs.every(s => s.k !== 'learn' && s.k !== 'recall'), '没学校词就不出教学段')
   x.ck(settleDaysLeft(p.dueN, cfg) <= 12, '182 词不超过 12 天')
 })
@@ -380,7 +381,8 @@ t('必做题量不含填充池', (x: T) => {
 })
 
 t('清账剩余天数', (x: T) => {
-  x.eq(settleDaysLeft(182, cfg), 7, '182 ÷ 30 → 7 天（每天 30 题）')
+  // 17 是 settlePerDay 现在的值（2026-12-09 从 30 降下来）。182 词按 17/天是 11 天。
+  x.eq(settleDaysLeft(182, cfg), 11, '182 ÷ 17 → 11 天（每天 17 个词）')
   x.eq(settleDaysLeft(16, cfg), 1, '一天清完')
 })
 
@@ -2167,11 +2169,17 @@ t('到期词分段：每段最多 12 个词、各段一样长', (x: T) => {
 t('排课一批 20–30 个词：不再往回加「继续清到期」，加练不超过 12 题', (x: T) => {
   const settle = buildPlan(planIn({ dayKey: '2026-12-04', gapDays: 0, dueN: 150, weakN: 100, nailN: 8, hasNew: false }))
   x.eq(settle.tier, 'settle', '池子 150 是清账档')
-  x.eq(settle.dueN, 30, '清账档一批 30 个词（上限）')
+  x.eq(settle.dueN, 17, '清账档一批 17 个词（2026-12-09 从 30 降下来）')
   x.ck(!settle.segs.some(s => s.label.includes('继续清到期')), '没有「继续清到期」——一批就是一批')
   const drill = settle.segs.filter(s => s.k === 'drill').reduce((a, s) => a + s.q, 0)
   x.ck(drill <= FILL_Q_MAX + 5, `加练最多 12 题（钉子词另算）：${drill}`)
-  x.ck(mustTotalOf(settle) <= 34, `必做不超过 30 个词 + 读懂 2 句：${mustTotalOf(settle)}`)
+  /*
+   * 17 个到期词 + 读懂 2 句，再带一两道钉子/纸笔必做 = 19～20。
+   * 不断言等值：钉子词有几道取决于 weakN，这不是这条用例要锁的东西。
+   * 要锁的是「一场别超过 22 个词」——30 那个版本是 34。
+   */
+  x.ck(mustTotalOf(settle) >= 19 && mustTotalOf(settle) <= 22,
+    `必做落在 19～22：${mustTotalOf(settle)}`)
 
   // 页面传进来的时长是 22 分钟（dayScope.minMinOf），这里照传，不然排出来的是 13 分钟的量
   const normal = buildPlan(planIn({ dayKey: '2026-12-04', gapDays: 0, dueN: 40, weakN: 30, nailN: 8, cfg: { minMinWork: 22 } }))
@@ -2243,7 +2251,13 @@ t('一批一批地学：昨天那批今天必考，重开只排剩下的，基�
   const ws: Record<string, WordState> = {}
   for (const w of scope) ws[w.word] = { S: 1, due: bjAddDays(day1, 3), lapses: 0, streak: 0, master: 0, at: d1, ok: 0, n: 1 }
   for (const w of targets) ws[w] = { ...ws[w], due: day1 }
-  let pg = { wordState: ws, studyCfg: {} } as unknown as Progress
+  /*
+   * 显式给 22 分钟：这条测的是「分批 / 下限 / 重开」这套机制，不是题量数值。
+   * 2026-12-09 把 MIN_MIN_WORK 从 22 降到 15 之后，不传的话排出来是 13 个词，
+   * 下面的 20/12/8 全要跟着改——而它们跟机制无关。
+   * **测试锁机制，参数变了不该让机制测试变红。**
+   */
+  let pg = { wordState: ws, studyCfg: { minMinWork: 22 } } as unknown as Progress
   const fm = new Map<string, string>()
   const dueWordsOf = (c: { bank: { qs: { word: string; segKind: string; must: boolean }[] } }) =>
     c.bank.qs.filter(q => (q.segKind === 'review' || q.segKind === 'spell') && q.must).map(q => q.word)
@@ -2341,6 +2355,56 @@ t('四选一只留给刚教的新词；重启档冻结新词，就不该把「�
   x.eq(c2.schoolUnit, '', '没排新词，就不指定「学校单元」（句子关按到期词所在的单元挑）')
   x.eq(kindsOf(c2).filter(k => k === 'pick').length, 0, '重启档没有四选一')
   x.ck(kindsOf(c2).filter(k => k === 'teach').every(() => true) && kindsOf(c2).some(k => k === 'teach'), '重学旧词用的还是教学卡')
+})
+
+t('错答的岔口：只说第一个对不上的位置，不把整词送出去', (x: T) => {
+  /*
+   * 12-09 的实账：here 连续两天写成 hend，同一个错字被记住两遍。
+   * 判错后直接摆整词，他处理的是「这词长这样」，不是「我哪里不一样」。
+   * 这组用例锁的就是「岔口算得准」——算歪了，提示会把他引到更错的地方。
+   */
+  const d1 = letterDiff('hend', 'here')!
+  x.eq(d1.pos, 2, 'here/hend：第 3 个字母开始岔开')
+  x.eq(d1.got, 'n', '他那里写的是 n')
+  x.eq(d1.want, 'r', '该是 r')
+  x.eq(d1.okPrefix, 'he', '前两个字母对上了（只显示这两个）')
+  x.eq(d1.typed, 'hend', '原样留着给他看「你写成了什么」')
+  x.ck(!d1.extra, '不是多写')
+  x.ck(diffText(d1).includes('第 3 个'), `文案说第 3 个（${diffText(d1)}）`)
+
+  // 这是 12-05/12-07 最贵的一个错：把 ch 写成了 sh
+  const d2 = letterDiff('sush', 'such')!
+  x.eq(d2.pos, 2, 'such/sush 也是第 3 个字母')
+  x.eq(d2.want, 'c', '那里该是 c（ch 是一个音，两个字母）')
+
+  // 长词：lightning 被写成 litningl，第 3 个字母就岔了
+  const d3 = letterDiff('litningl', 'lightning')!
+  x.eq(d3.pos, 2, 'lightning/litningl 从第 3 个岔开')
+  x.eq(d3.want, 'g', '该是 g')
+
+  // 多词短语按字母比（空格不算位次），go on a trip → go on a tirp
+  const d4 = letterDiff('go on a tirp', 'go on a trip')!
+  x.eq(d4.pos, 6, 'tirp：第 7 个字母开始岔开（空格不占位）')
+  x.eq(d4.want, 'r', '该是 r（tri 不是 tir）')
+
+  // 少写 / 多写
+  const d5 = letterDiff('her', 'here')!
+  x.eq(d5.pos, 3, '少写：第 4 个字母没写')
+  x.eq(d5.got, '', '他没写这一位')
+  x.eq(d5.want, 'e', '该是 e')
+  x.ck(diffText(d5).includes('少'), `文案要点出「少字母」（${diffText(d5)}）`)
+
+  const d6 = letterDiff('heree', 'here')!
+  x.ck(d6.extra, '多写：答案已经完了')
+  x.eq(d6.pos, 4, '从第 5 位开始多')
+
+  // 一模一样、或者根本没写，不该出这一屏
+  x.eq(letterDiff('here', 'here'), null, '全对不给岔口')
+  x.eq(letterDiff('', 'here'), null, '空输入不给岔口（直接走回忆关）')
+  x.eq(letterDiff('   ', 'here'), null, '只敲了空格也不算')
+  // 大小写和空格不比判分严，否则会出现「判对了却提示差在哪」
+  x.eq(letterDiff('HeRe', 'here'), null, '大小写不影响')
+  x.eq(letterDiff('stay  in', 'stay in'), null, '多余空格不影响')
 })
 
 t('乱敲判据加耗时维度：长考之后写歪的是「不会」，不是「不写」', (x: T) => {

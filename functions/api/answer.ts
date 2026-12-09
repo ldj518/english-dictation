@@ -40,8 +40,17 @@ const SID_RE = /^s_[a-zA-Z0-9_]{6,40}$/
  * 2026-11-05 加 exam / verb / blank：期中冲刺三种题（默写词、过去式、句子填空）。
  * 不复用 spell 是因为拼写关的正确率要跟这三块分开看——
  * 一个考「词」，一个考「变形」，一个考「在句子里用」。
+ *
+ * 2026-12-09 加 reteach —— 这一条漏了整整两天。
+ * 重教通道 12-07 晚上上线，客户端明明发的是 `kind: 'reteach'`，
+ * 可这个白名单里没有它，服务端把 kind 归一成空串落库。
+ * 后果：后台「重教 N 个词」恒为 0，detail 里那几条题型那一栏是空的；
+ * 12-08 教了 brightly/stay in/such、12-09 教了 shine/Mid-Autumn/freezing，
+ * 六条记录在库里全是空 kind，看起来像「重教根本没跑」。
+ * **凡是客户端会发的新题型，必须同时加进这个白名单**，
+ * 否则功能是好的、账是空的，最后会被当成没做。
  */
-const KINDS = new Set(['flash', 'teach', 'pick', 'spell', 'sent', 'mean', 'paper', 'exam', 'verb', 'blank'])
+const KINDS = new Set(['flash', 'teach', 'pick', 'spell', 'sent', 'mean', 'paper', 'exam', 'verb', 'blank', 'reteach'])
 
 /** 一次请求最多写多少条。50 条 × 14 参数远低于 D1 单语句上限，留足余量 */
 const BATCH_MAX = 50

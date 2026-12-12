@@ -273,8 +273,10 @@ t('三周爬坡 18→24→30', (x: T) => {
   x.eq(high.minMin, 18, '目标 30 时，爬坡第 1 周压到 18')
   // 目标本来就比首周档位低（13 < 18），爬坡不会反过来把目标抬高
   x.eq(buildPlan(inp).minMin, 13, '目标 13 低于首周 18 → 仍 13')
-  const weekend = buildPlan({ ...inp, dayKey: '2026-10-31', rampWeek: 0 })
-  x.eq(weekend.minMin, 30, '周末不爬坡，按周末目标 30')
+  // 周末目标本身会随家长口径变（2026-12-12 从 30 变成三场共 45），
+  // 这条测的是「爬坡不作用在周末」，所以显式给目标，别让参数漂移带红
+  const weekend = buildPlan({ ...inp, dayKey: '2026-10-31', rampWeek: 0, cfg: { rampOn: true, minMinWeekend: 30 } })
+  x.eq(weekend.minMin, 30, '周末不爬坡，按周末目标（显式给 30）')
   // 默认关闭爬坡：不显式打开就按 13 分钟排，不再「三周爬到 30」
   x.eq(buildPlan({ ...inp, cfg: {} }).minMin, 13, '默认不爬坡 → 13 分钟')
 })
@@ -345,7 +347,13 @@ t('封顶：到 30 分钟收尾', (x: T) => {
     dayKey: '2026-10-31', gapDays: 0, dueN: 20, weakN: 5, nailN: 0,
     forgetRate: 0.1, perItemSec: 20, hasNew: false, cfg: {}, rampWeek: 2,
   })
-  x.eq(w.maxMin, 50, '周末封顶 50，不按 60 排')
+  x.eq(w.maxMin, 75, '周末封顶 75（三场 × 25 分钟的天花板）')
+  // 参数类断言一律显式传，别把「改默认值」当成「机制坏了」
+  const w50 = buildPlan({
+    dayKey: '2026-10-31', gapDays: 0, dueN: 20, weakN: 5, nailN: 0,
+    forgetRate: 0.1, perItemSec: 20, hasNew: false, cfg: { maxMinWeekend: 50 }, rampWeek: 2,
+  })
+  x.eq(w50.maxMin, 50, '显式给 50 就是 50')
 })
 
 t('完成判定：必做做完就算完成，不再卡时长', (x: T) => {
@@ -1002,13 +1010,57 @@ t('每日计划：清账期只读不拼，重启期只拼老句', (x: T) => {
   x.eq(restart.newN, 0, '重启档不给新词')
 })
 
-t('周末档优先于清账档，但积压到两倍阈值就让位', (x: T) => {
+t('周末分三场：一场 15 分钟，三场不一样，工作日不受影响', (x: T) => {
+  /*
+   * 2026-12-12 家长定：「周末要答 40 分钟以上」。
+   *
+   * 一场 40 分钟他做不到（12-06 最好的一天 79 题 23 分钟，12-12 只做 23 题）。
+   * 所以 45 分钟拆成三场，一场 15 分钟——**每一场都必须按自己的 15 分钟排**，
+   * 用当天总量去排就是三场各做一整天，163 题那次就是这么来的。
+   */
+  const base = { gapDays: 1, dueN: 300, weakN: 200, nailN: 20, hasNew: true }
+  const s0 = buildPlan(planIn({ ...base, dayKey: '2026-12-13', sess: 0 }))
+  const s1 = buildPlan(planIn({ ...base, dayKey: '2026-12-13', sess: 1 }))
+  const s2 = buildPlan(planIn({ ...base, dayKey: '2026-12-13', sess: 2 }))
+  x.eq(s0.sessN, 3, '周日三场')
+  x.eq(s0.minMin, 45, '当天总量 45 分钟（比家长要的 40 还多一点）')
+  x.eq(s0.sessMin, 15, '一场 15 分钟')
+  x.ck([s0, s1, s2].every(p => p.estMin <= 22), `每场都只排一场的量：${[s0, s1, s2].map(p => p.estMin).join('/')} 分钟`)
+  // 场 1 是周测（明天要考的就是写词），后两场不能也来一遍周测
+  x.ck(s0.segs.some(g => g.label.startsWith('周测')), '第 1 场有周测')
+  x.ck(!s1.segs.some(g => g.label.startsWith('周测')), '第 2 场不重复周测')
+  x.ck(!s2.segs.some(g => g.label.startsWith('周测')), '第 3 场不重复周测')
+  // 每场都得有到期词（三场都在清账，不是三场聊天）
+  x.ck([s0, s1, s2].every(p => p.segs.some(g => g.k === 'review' || g.k === 'spell')), '三场都有写的题')
+  /*
+   * 每场都得有**判必做**的题。只有「变式重复」的场等于空转：
+   * drill 不算必做，他跳过就走，那一场只剩结算页。
+   */
+  x.ck([s0, s1, s2].every(p => mustTotalOf(p) >= 8), `每场必做至少 8 题：${[s0, s1, s2].map(p => mustTotalOf(p)).join('/')}`)
+  /*
+   * 周末的额度按场算：第 2、3 场不能被「今天已经写过 12 个词」扣成 0。
+   * 实测（probe-sess）就是这里出的问题——后两场一个到期词都没有。
+   */
+  const s1b = buildPlan(planIn({ ...base, dayKey: '2026-12-13', sess: 1, dueDone: 12 }))
+  x.ck(s1b.dueN > 0, `第 2 场接着排到期词（dueDone 12 时 dueN=${s1b.dueN}）`)
+  // 工作日：sess 传了也不算数，仍是一天一场
+  const wd = buildPlan(planIn({ ...base, dayKey: '2026-12-14', sess: 2 }))
+  x.eq(wd.sessN, 1, '工作日不分明')
+  x.eq(wd.sess, 0, '工作日 sess 恒 0')
+  x.eq(wd.minMin, 13, '工作日目标不变（13 分钟）')
+})
+
+t('周末档压过清账档（积压多少都是周末）', (x: T) => {
   // p1 的到期池常年在 100 以上，旧顺序（清账判定在周末之前）的结果是
   // 周六周日连着走清账模板，周测/拼句/纸笔整个周末排不上。
-  // 2026-10-31 周六、2026-11-01 周日、2026-10-29 周四。
+  //
+  // 2026-12-12 又发现「到期 > 160 压过周末」这条兜底是恒成立的：
+  // 他 word_state 412 个词、到期 385 个，池子从来没掉到 160 以下——
+  // 等于每个周末都在清账，周测一次都没排过。现在周末只让给「真断档」。
   x.eq(tierOf(1, 100, DEFAULT_CFG, '2026-10-31'), 'sat', '周六 + 到期 100 仍走周六档')
   x.eq(tierOf(1, 100, DEFAULT_CFG, '2026-11-01'), 'sun', '周日 + 到期 100 仍走周日档')
-  x.eq(tierOf(1, 200, DEFAULT_CFG, '2026-10-31'), 'settle', '到期 200 压过周末档')
+  x.eq(tierOf(1, 385, DEFAULT_CFG, '2026-12-13'), 'sun', '到期 385（真实池子）照样走周日档')
+  x.eq(tierOf(3, 100, DEFAULT_CFG, '2026-10-31'), 'recover', '断了 3 天先恢复，周末也不硬上')
   x.eq(tierOf(1, 100, DEFAULT_CFG, '2026-10-29'), 'settle', '工作日照常进清账档')
   x.eq(tierOf(11, 200, DEFAULT_CFG, '2026-10-31'), 'restart', '断档最优先')
 })
@@ -1022,7 +1074,7 @@ t('周末档：到期 108 时复习段一词一遍，每段不超过 12 个词�
   // 2026-12-03：一词一遍。以前「词数是题数的一半」，第二遍是二十秒前的短时记忆
   x.ck(rv.every(s => s.q === s.words), `题数就是词数：${rv.map(s => s.q + '/' + s.words).join(' ')}`)
   x.ck(rv.every(s => s.q <= DUE_SEG_MAX), `每段不超过 12 个词：${rv.map(s => s.q).join(' ')}`)
-  x.eq(p.segs.find(s => s.label.startsWith('周测'))?.q, 14, '周测写 14 个词')
+  x.eq(p.segs.find(s => s.label.startsWith('周测'))?.q, 12, '周测写 12 个词（一场 15 分钟的容量）')
 
   // 到期池空了也不能排出一个「6 词 0 题」的段（题库会按词数出满 6 道）
   const idle = buildPlan(planIn({ dayKey: '2026-11-01', gapDays: 0, dueN: 0, weakN: 0, nailN: 0, hasNew: true }))

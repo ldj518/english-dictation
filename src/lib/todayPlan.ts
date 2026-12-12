@@ -41,6 +41,13 @@ export interface ComposeIn {
   /** 身份 id（出题的随机种子） */
   profileId: string
   /**
+   * 周末第几场（0 起，2026-12-12）。
+   *
+   * 周末一天三场，一场十五分钟。不传 = 第 0 场。
+   * 分场只影响「排多少」和「排哪些段」，选词规则完全一样。
+   */
+  sess?: number
+  /**
    * 今天第几次进入（种子的一部分）。不传 = 现算一个（会往下数）。
    * 首页主卡只要数字不要题，传 peekEnterOf(day)，别把计数顶高。
    */
@@ -152,6 +159,8 @@ export function composeToday(pg: Progress, day: string, inp: ComposeIn): Compose
     cfg: { ...pg.studyCfg, minMinWork: minMinOf(day, cfg.minMinWork) },
     dueFloor: floor,
     dueDone,
+    sess: inp.sess || 0,
+    sessN: cfg.weekendSessions,
   })
 
   /*

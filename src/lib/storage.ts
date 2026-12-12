@@ -239,6 +239,40 @@ export function clearResume(profileId: string): void {
   try { localStorage.removeItem(resumeKey(profileId)) } catch { /* ignore */ }
 }
 
+/* ── 周末分场进度（2026-12-12）──────────────────────────── */
+
+/**
+ * 今天已经做完几场。
+ *
+ * 周末一天三场（见 plan.ts 的 weekendSessions）。第 0 场做完、点「下一场」时 +1，
+ * /today 进场时按这个数去排课——`composeToday(…, sess)` 才知道这一场该排周测、
+ * 清账、还是复写。
+ *
+ * 为什么不用「今天第几次进来」（sessionStorage 的 enter）：刷新一次也算一次，
+ * 他中途退出再回来就会被当成「下一场」，题量越过越少。
+ * 场次只认「结算页按了下一场」这一个动作。
+ *
+ * 只存本地：换手机/清缓存就从第 0 场重来，而 dueDone 会把今天已经写过的词扣掉，
+ * 最多是「多排一场、少几道题」，不会重复记分。
+ */
+const sessKey = (day: string) => `eng-dict-sessdone:${day}`
+
+export function loadSessDone(day: string): number {
+  try {
+    const n = Number(localStorage.getItem(sessKey(day)) || 0)
+    return Number.isFinite(n) && n > 0 ? Math.min(4, Math.floor(n)) : 0
+  } catch { return 0 }
+}
+
+export function saveSessDone(day: string, n: number): void {
+  try { localStorage.setItem(sessKey(day), String(Math.max(0, Math.min(4, Math.floor(n))))) } catch { /* ignore */ }
+}
+
+/** 换天时清掉昨天的场次（不然第二天一进来就是「第 3 场」） */
+export function clearSessDone(day: string): void {
+  try { localStorage.removeItem(sessKey(day)) } catch { /* ignore */ }
+}
+
 /* ── 当天排定的基础词（2026-12-03）：一天只定一次 ───────── */
 
 /**

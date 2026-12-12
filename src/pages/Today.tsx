@@ -23,7 +23,7 @@ import Shell from '../components/Shell'
 import LetterKeyboard from '../components/LetterKeyboard'
 import { useStore } from '../lib/store'
 import { wordFileMap, playWordText } from '../lib/data'
-import { bjDayKey, fmtSec } from '../lib/bj'
+import { bjDayKey, fmtSec, bjIsWeekend } from '../lib/bj'
 import { EXAM_DAYS } from '../data/midterm'
 import { gateCheck, mergeCfg, settleDaysLeft, capHit, dedupeRecs, blocksOf, type DayPlan } from '../lib/plan'
 import { dueWordList, type Channel } from '../lib/memory'
@@ -32,7 +32,7 @@ import { reportOut } from '../lib/api'
 import { cnOf, judgeSentence, spellHint, type Q, type QBank } from '../lib/qbank'
 import { EffTimer } from '../lib/timer'
 import { unlockAudio } from '../lib/player'
-import { todayStr, loadResume, saveResume, clearResume, loadDayStash, saveDayStash, type ResumeState } from '../lib/storage'
+import { todayStr, loadResume, saveResume, clearResume, loadDayStash, saveDayStash, loadSessDone, saveSessDone, type ResumeState } from '../lib/storage'
 import { nextGate, unitName } from '../lib/gate'
 import { schoolUnitOf } from '../lib/school'
 import { dayScopeOf } from '../lib/dayScope'
@@ -164,6 +164,16 @@ export default function Today() {
 
   const day = todayStr()
   const cfg = useMemo(() => mergeCfg(progress.studyCfg), [progress.studyCfg])
+  /*
+   * 周末第几场（2026-12-12，家长要「周末答 40 分钟以上」）。
+   *
+   * 40 分钟不排在一场里——他一场坐不住（12-12 周六 23 题就走）。
+   * 周末拆三场、一场 15 分钟，每场都有一张「✓ 完成」的结算页，
+   * 三场合计 45 分钟。这个数字只由「结算页按了下一场」推进，刷新不算。
+   */
+  const [sess, setSess] = useState(() => loadSessDone(todayStr()))
+  /** 周末三场都做完了：不再排新课，给一张收工卡 */
+  const [allSess, setAllSess] = useState(false)
 
   const [phase, setPhase] = useState<Phase>('loading')
   const [plan, setPlan] = useState<DayPlan | null>(null)
@@ -327,6 +337,19 @@ export default function Today() {
 
   const build = useCallback(async () => {
     const pg = progRef.current
+    /*
+     * 周末三场都做完了（2026-12-12）。
+     *
+     * 不做这个判断的话，第三场做完、回首页再点「今日」，sess 是 3、被 clamp 回第 3 场，
+     * 于是又排一份新的 12 个词——他做的是「第 3 场第二遍」，账上却看不出来。
+     */
+    const sessDone = loadSessDone(day)
+    if (bjIsWeekend(day) && sessDone >= cfg.weekendSessions) {
+      setAllSess(true)
+      setPhase('start')
+      return
+    }
+    setAllSess(false)
     // 音频映射要等（本地缓存查一遍），拼写错词是「选词优化」——
     // 两件事并行，别让后者给开局加一次往返延迟
     const [fm0, remoteMiss] = await Promise.all([
@@ -402,6 +425,7 @@ export default function Today() {
      */
     const c = composeToday(pg, day, {
       fm, remoteMiss, stash: loadDayStash(profile.id), profileId: profile.id,
+      sess,
     })
     saveDayStash(profile.id, c.stash)
     setPlan(c.plan)
@@ -432,7 +456,7 @@ export default function Today() {
     gradedQRef.current = new Set()
     setResume(null)
     setPhase('start')
-  }, [day, profile.id])
+  }, [day, profile.id, sess])
 
   useEffect(() => { void build() }, [build])
 
@@ -595,6 +619,23 @@ export default function Today() {
     setCapped(true)
     setPhase('wrap')
   }, [phase, plan, snap.effSec])
+
+  /**
+   * 周末下一场（2026-12-12）。结算页和开始页共用这一个入口。
+   *
+   * 场次 +1 会让 build() 重跑：清掉断点之后 composeToday 按 dueDone 扣掉今天
+   * 已经写过的词，排出来的是剩下那些 + 这一场该有的段。
+   */
+  const goNextSess = useCallback(() => {
+    if (!plan) return
+    const n = Math.min((plan.sessN || 1) - 1, plan.sess + 1)
+    saveSessDone(day, n)
+    clearResume(profile.id)
+    savedRef.current = ''
+    wrapLogRef.current = null
+    setSess(n)
+    setPhase('loading')
+  }, [plan, day, profile.id])
 
   /* ── 当前题 ── */
   const q: Q | null = bank ? bank.qs[qi] || null : null
@@ -1300,28 +1341,49 @@ export default function Today() {
     // 只有真做完才清断点。没做完就点「结束」看一眼的，存档必须留着——
     // 否则他每次中途退出，第二天又是从第 1 题重来，断点续做等于白做。
     if (gate0.done) clearResume(profile.id)
-    // 当天账本只进不退：一天分两三场做完是常态（实测 83+14+107 三段），
-    // 后一场若直接覆盖前一场，家长看到的题数会只有最后那一段。
-    // 取 max 而不是相加——断点续做时 recs 已经承接了前一场的记录，相加会翻倍。
+    /*
+     * 周末：这一场做完就记一笔「已完成场次」（2026-12-12）。
+     *
+     * 只写 localStorage，**不动 sess state**——动了会触发 build 重跑，
+     * 结算页当场被下一场的开始页顶掉，他连分数都看不到。
+     * 点「下一场」时 state 才跟着走；不点就直接关页面，下次进来也从下一场开始。
+     */
+    if (gate0.done && plan.sessN > 1) saveSessDone(day, Math.min(plan.sessN, plan.sess + 1))
+    /*
+     * 当天账本只进不退：一天分两三场做完是常态（实测 83+14+107 三段），
+     * 后一场若直接覆盖前一场，家长看到的题数会只有最后那一段。
+     *
+     * 两种「第二场」的算法不一样（2026-12-12）：
+     *  · 重开**同一场**（断点丢了 / 他自己点「从头再来」）：recs 承接了前面的记录，
+     *    这一份 perf 里已经含有前面那些题，取 max，不然翻倍。
+     *  · 周末的**下一场**（plan.sess > 0）：recs 是全新的、数组从 0 开始，
+     *    必须相加；取 max 的话第 2、3 场做了等于没记，家长看到的永远是第 1 场。
+     */
     const prevLog = progRef.current.dayLog?.[day]
     const snapNow = timer.current?.snap()
-    const qN = Math.max(prevLog?.qN || 0, perf.filter(r => !r.peek).length)
-    const rightN = Math.max(prevLog?.rightN || 0, perf.filter(r => !r.peek && r.correct).length)
-    const peekN = Math.max(prevLog?.peekN || 0, perf.filter(r => r.peek).length)
+    const carry = plan.sess > 0 && prevLog ? prevLog : null
+    const addQ = perf.filter(r => !r.peek).length
+    const addRight = perf.filter(r => !r.peek && r.correct).length
+    const addPeek = perf.filter(r => r.peek).length
+    const addMust = perf.filter(r => r.must).length
+    const addMash = perf.filter(r => r.mash).length
+    const qN = carry ? (carry.qN || 0) + addQ : Math.max(prevLog?.qN || 0, addQ)
+    const rightN = carry ? (carry.rightN || 0) + addRight : Math.max(prevLog?.rightN || 0, addRight)
+    const peekN = carry ? (carry.peekN || 0) + addPeek : Math.max(prevLog?.peekN || 0, addPeek)
+    const mustTotal = carry ? (carry.mustTotal || 0) + mustAll : mustAll
+    const mustDoneRaw = carry ? (carry.mustDone || 0) + addMust : Math.max(prevLog?.mustDone || 0, addMust)
     const log: DayLog = {
       dayKey: day,
       tier: plan.tier,
+      // 时间永远是 timer 的累计值（startTimerOnce 从昨天的账起算，分场不重置）
       effSec: Math.max(prevLog?.effSec || 0, snapNow?.effSec || 0),
       idleSec: Math.max(prevLog?.idleSec || 0, snapNow?.idleSec || 0),
-      mustDone: Math.min(
-        mustAll > 0 ? mustAll : Infinity,
-        Math.max(prevLog?.mustDone || 0, perf.filter(r => r.must).length),
-      ),
-      mustTotal: mustAll,
+      mustDone: Math.min(mustTotal > 0 ? mustTotal : Infinity, mustDoneRaw),
+      mustTotal,
       qN, rightN, peekN,
       done: gate0.done,
       // ⑤ 污点落库：今天乱敲了几次（后台/首页据此标「不干净」）
-      mashN: Math.max(prevLog?.mashN || 0, perf.filter(r => r.mash).length),
+      mashN: carry ? (carry.mashN || 0) + addMash : Math.max(prevLog?.mashN || 0, addMash),
       segs: plan.segs.map((s, i) => ({
         k: s.k, label: s.label, min: s.min, q: s.q,
         right: perf.filter(r => r.seg === i && r.correct).length,
@@ -1408,6 +1470,30 @@ export default function Today() {
     return <Shell title="今天"><div className="empty">正在准备今天的题…</div></Shell>
   }
 
+  /* 周末三场都做完：不再排题，只给收工卡 + 错词入口 */
+  if (allSess) {
+    const lg = progress.dayLog?.[day]
+    return (
+      <Shell title="今天" back>
+        <div className="card pad v4wrap ok">
+          <div className="v4verdict">✓ 今天三场都做完了</div>
+          <div className="sub small" style={{ textAlign: 'center', marginBottom: 14 }}>
+            周末分 {cfg.weekendSessions} 场 · 今天累计 {fmtSec(lg?.effSec || 0)} 有效时间
+            {lg?.qN ? ` · ${lg.qN} 题` : ''}
+          </div>
+          <div className="v4note">
+            再做题不加分了——同一个词当天答对两次，强度就不再涨。
+            <b>想再加练，就写今天没写出来的那几个。</b>
+          </div>
+          <button className="btn" style={{ marginTop: 12 }} onClick={() => nav('/redo')}>
+            写今天的错词 ›
+          </button>
+          <button className="btn ghost" style={{ marginTop: 8 }} onClick={() => nav('/')}>回首页</button>
+        </div>
+      </Shell>
+    )
+  }
+
   if (err) {
     return (
       <Shell title="今天" back>
@@ -1440,17 +1526,26 @@ export default function Today() {
       <Shell title="今天" back>
         <div className="card pad">
           <div className="between" style={{ marginBottom: 4 }}>
-            <div style={{ fontSize: 17, fontWeight: 800 }}>今天这一场</div>
+            <div style={{ fontSize: 17, fontWeight: 800 }}>
+              {plan.sessN > 1 ? `第 ${plan.sess + 1} 场（共 ${plan.sessN} 场）` : '今天这一场'}
+            </div>
             <div className="sub small">{plan.tierNote}</div>
           </div>
+          {/* 分场先讲清楚：他看见「三场」才知道这不是一场四十道，做一场就有一次完 */}
+          {plan.sessN > 1 && (
+            <div className="v4note" style={{ marginTop: 8 }}>
+              周末一天分 <b>{plan.sessN}</b> 场，一场约 <b>{plan.sessMin} 分钟</b>。
+              这一场做完结算页会给「下一场」的按钮——三场都做完，今天才算完。
+            </div>
+          )}
           <div className="v4kpis">
             <div className="v4kpi">
               <div className="v">{blocks.length}</div>
               <div className="l">块（每块约 5 分钟）</div>
             </div>
             <div className="v4kpi">
-              <div className="v">{plan.minMin}′</div>
-              <div className="l">预计用时</div>
+              <div className="v">{plan.sessN > 1 ? plan.sessMin : plan.minMin}′</div>
+              <div className="l">这一场 /{plan.sessN > 1 ? ` 共 ${plan.minMin}′` : ' 预计'}</div>
             </div>
             <div className="v4kpi">
               <div className="v">{mustAll}</div>
@@ -1498,7 +1593,7 @@ export default function Today() {
           )}
           <div className="v4note">
             <b>这场什么时候结束？</b>必做 {mustAll} 题做完就结束（做错也算做完），
-            不用凑时长——做得快就早点收工。看答案的题不超过 40%。最多 {plan.maxMin} 分钟封顶。
+            不用凑时长——做得快就早点收工。看答案的题不超过 40%。最多 {plan.sessN > 1 ? plan.sessMin : plan.maxMin} 分钟封顶。
           </div>
 
           {resume ? (
@@ -1565,13 +1660,33 @@ export default function Today() {
             */}
           {progress.dayLog?.[day]?.done && (
             <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--line)' }}>
-              <div className="sub small" style={{ lineHeight: 1.7 }}>
-                今天那一场已经做完了。想再加练，别从头再做一遍——同样的词当天已经算过分，
-                再做一遍强度不涨。<b>要练就练今天没写出来的那几个。</b>
-              </div>
-              <button className="btn ghost" style={{ marginTop: 10, width: '100%' }} onClick={() => nav('/redo')}>
-                写今天的错词 ›
-              </button>
+              {plan.sessN > 1 && plan.sess + 1 < plan.sessN ? (
+                <>
+                  <div className="sub small" style={{ lineHeight: 1.7 }}>
+                    {plan.sess > 0
+                      ? `前面 ${plan.sess} 场做完了，这一场是第 ${plan.sess + 1} 场（共 ${plan.sessN} 场）。`
+                      : `第 1 场做完了，今天还有 ${plan.sessN - 1} 场。`}
+                    这一场排的是新词（今天没碰过的那些），不是把上一场再做一遍。
+                  </div>
+                  {plan.sess === 0 && (
+                    <button className="btn" style={{ marginTop: 10, width: '100%' }} onClick={goNextSess}>
+                      ▶ 直接开始第 2 场（约 {plan.sessMin} 分钟）
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="sub small" style={{ lineHeight: 1.7 }}>
+                    {plan.sessN > 1
+                      ? `今天 ${plan.sessN} 场都做完了。想再加练，别从头再做一遍——同样的词当天已经算过分，再做一遍强度不涨。`
+                      : '今天那一场已经做完了。想再加练，别从头再做一遍——同样的词当天已经算过分，再做一遍强度不涨。'}
+                    <b>要练就练今天没写出来的那几个。</b>
+                  </div>
+                  <button className="btn ghost" style={{ marginTop: 10, width: '100%' }} onClick={() => nav('/redo')}>
+                    写今天的错词 ›
+                  </button>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -1644,12 +1759,36 @@ export default function Today() {
       if (idx >= 0) { jumpTo(idx); setPhase('run') }
     }
 
+    /*
+     * 周末分场：这一场做完了，去下一场（2026-12-12）。
+     *
+     * 不重走这一场——同一个词当天答对满 2 次 S 就不涨了。下一场是**新排的**：
+     * 场次 +1 之后 composeToday 会按 dueDone 扣掉今天已经写过的词，
+     * 排出来的就是剩下那些没碰过的，加上这一场该有的段（周测 / 清账 / 复写）。
+     *
+     * 必须 clearResume：不清的话 build() 一看有断点就原样接上，
+     * 点的「下一场」等于又回到这一场的第 21 题。
+     */
+    const sessN = plan.sessN || 1
+    const nextSessNo = plan.sess + 1
+    const hasNextSess = gate.done && nextSessNo < sessN
+    const startNextSess = goNextSess
+
     return (
       <Shell title="今天" noNav>
         <div className={'card pad v4wrap' + (gate.done ? ' ok' : '')}>
           <div className="v4verdict">
-            {gate.done ? (mashCnt > 0 ? '✓ 做完了（有污点）' : '✓ 今天完成') : '未完成'}
+            {gate.done
+              ? (sessN > 1 && nextSessNo < sessN ? `✓ 第 ${plan.sess + 1} 场完成` : (mashCnt > 0 ? '✓ 做完了（有污点）' : '✓ 今天完成'))
+              : '未完成'}
           </div>
+          {/* 分场进度：三场做完才叫「今天」完了，一场做完只叫这一场完了 */}
+          {sessN > 1 && (
+            <div className="sub small" style={{ textAlign: 'center', marginBottom: 10 }}>
+              周末分 {sessN} 场 · 今天第 {plan.sess + 1} 场
+              {gate.done && nextSessNo >= sessN ? ' · 三场都做完了' : ''}
+            </div>
+          )}
           <div className="v4score">{score}<span>分</span></div>
           <div className="sub small" style={{ textAlign: 'center', marginBottom: 14 }}>
             首答对 {rightN}/{noPeek.length} 题
@@ -1660,7 +1799,7 @@ export default function Today() {
             <div className="v4kpi">
               {/* 时间只报数，不再判红绿：做完了就是做完了，做得快不是错 */}
               <div className="v">{fmtSec(snap.effSec)}</div>
-              <div className="l">用时 / 目标 {fmtSec(minSec)}</div>
+              <div className="l">{plan.sessN > 1 ? '今天累计' : '用时'} / 目标 {fmtSec(minSec)}</div>
             </div>
             <div className="v4kpi">
               <div className="v" style={{ color: gate.mustOk ? 'var(--ok)' : 'var(--bad)' }}>
@@ -1751,6 +1890,11 @@ export default function Today() {
           <div className="row" style={{ gap: 8, marginTop: 16 }}>
             {gate.done ? (
               <>
+                {hasNextSess && (
+                  <button className="btn" style={{ flex: 1.6 }} onClick={startNextSess}>
+                    ▶ 第 {nextSessNo + 1} 场（还有 {sessN - nextSessNo} 场）
+                  </button>
+                )}
                 {/*
                   * 一天里的第二场（v12）。
                   * 再跑一遍今天这一场几乎没用——同一个词当天答对满 2 次后 S 就不涨了。

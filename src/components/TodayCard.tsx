@@ -17,6 +17,7 @@ import { bjDow } from '../lib/bj'
 import { mustTotalOf, blocksOf, mergeCfg, gapDaysOf } from '../lib/plan'
 import { queueHealth } from '../lib/memory'
 import { composeToday, peekEnterOf } from '../lib/todayPlan'
+import { loadSessDone } from '../lib/storage'
 import { schoolUnitOf } from '../lib/school'
 import { dayScopeOf } from '../lib/dayScope'
 
@@ -29,7 +30,11 @@ export default function TodayCard() {
     const h = queueHealth(progress, day)
     const gap = gapDaysOf(progress, day)
     // 排课只走这一处：昨天那批必考、今天做过的扣减，全在 composeToday 里
-    const c = composeToday(progress, day, { fm: new Map<string, string>(), profileId: 'card', enter: peekEnterOf(day) })
+    // 周末要带上「第几场」：不带的话首页永远显示第 1 场的量，点进去可能已经是第 2 场
+    const c = composeToday(progress, day, {
+      fm: new Map<string, string>(), profileId: 'card', enter: peekEnterOf(day),
+      sess: loadSessDone(day),
+    })
     const plan = c.plan
     const log = progress.dayLog?.[day]
     return {
@@ -43,11 +48,24 @@ export default function TodayCard() {
   // 到期词一词一遍，plan.dueN 就是词数（以前按「一词两遍」折半，首页数字要对半看）
   const kvDueN = plan.dueN
   const done = !!log?.done
+  /*
+   * 「完成」在周末是**这一场**完成，不是今天完成。
+   * 第 1 场做完首页就写「✓ 今天已完成」，等于告诉家长今天可以收工了——
+   * 那正是 12-12 那场 8.8 分钟就停机的最好理由。
+   */
+  const sessN = plan.sessN || 1
+  const curSess = plan.sess + 1
+  const allDone = done && curSess >= sessN
   const started = !!log && (log.effSec > 0 || log.mustDone > 0)
   const usedMin = Math.round((log?.effSec || 0) / 60)
   // 记账口径变了以后会出现「71/60」这种数：当天分几场做，前一场的必做数是按
   // 旧计划记的（70），重排后必做只有 60。显示上夹到上限，别让家长看成超了。
-  const doneN = Math.min(log?.mustDone || 0, mustAll > 0 ? mustAll : Number.MAX_SAFE_INTEGER)
+  /*
+   * 周末分场时，分母用「今天累计必做」而不是这一场的：
+   * 第 2 场开始后这一场只有 19 道，写 19/19 会让人以为今天已经做完了。
+   */
+  const denom = sessN > 1 ? Math.max(mustAll, log?.mustTotal || 0) : mustAll
+  const doneN = Math.min(log?.mustDone || 0, denom > 0 ? denom : Number.MAX_SAFE_INTEGER)
   const dow = bjDow(day)
   const wd = ['日', '一', '二', '三', '四', '五', '六'][dow]
 
@@ -56,7 +74,11 @@ export default function TodayCard() {
       <div className="between" style={{ marginBottom: 8 }}>
         <div>
           <div style={{ fontSize: 16, fontWeight: 800 }}>
-            {done ? '✓ 今天已完成' : started ? '继续今天这一场' : '今天这一场'}
+            {allDone
+              ? '✓ 今天已完成'
+              : sessN > 1
+                ? `今天第 ${curSess} / ${sessN} 场`
+                : (done ? '✓ 今天已完成' : started ? '继续今天这一场' : '今天这一场')}
           </div>
           <div className="sub small" style={{ marginTop: 2 }}>
             周{wd} · 只练第 1–4 单元（学校教过的）
@@ -71,11 +93,11 @@ export default function TodayCard() {
         <div>
           <div className="v4hbTop">
             <span>必做</span>
-            <b>{doneN}<i>/{mustAll}</i></b>
+            <b>{doneN}<i>/{denom}</i></b>
             <em>（今天用了 {usedMin} 分钟）</em>
           </div>
           <div className="v4bar">
-            <i style={{ width: Math.min(100, Math.round((doneN / Math.max(1, mustAll)) * 100)) + '%', background: doneN >= mustAll ? 'var(--ok)' : 'var(--gold)' }} />
+            <i style={{ width: Math.min(100, Math.round((doneN / Math.max(1, denom)) * 100)) + '%', background: doneN >= denom ? 'var(--ok)' : 'var(--gold)' }} />
           </div>
         </div>
       </div>

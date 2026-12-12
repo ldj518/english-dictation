@@ -62,6 +62,17 @@ export interface StudyConfig {
   /** 周末封顶 */
   maxMinWeekend: number
   /**
+   * 周末一天分几场（2026-12-12，家长定「周末要答 40 分钟以上」）。
+   *
+   * 一场 40 分钟他做不到：12-06 是他最好的一天（79 题 23 分钟答题时间），
+   * 12-12 那场只做了 23 题就退出。要求「坐满四十分钟」的写法一定会变成
+   * 「排 90 题、做 30 题、判未完成」——10-29 拆掉的那道时间闸门就是这么死锁的。
+   *
+   * 所以周末的目标拆成三场：一场 15 分钟、二十来道题，每场都有一次「✓ 完成」。
+   * 三场合计 45 分钟，比一场 40 分钟多做，也比一场 40 分钟做得到。
+   */
+  weekendSessions: number
+  /**
    * 配置版本号。云端快照里存着旧版 studyCfg，
    * 旧版本号一律丢弃、回落到当前默认值——否则改完默认值，
    * 孩子浏览器里那份老三十分钟的配置会把新值盖回来。
@@ -109,11 +120,18 @@ export interface StudyConfig {
 export const DEFAULT_CFG: StudyConfig = {
   // v4：settleThreshold 45→80。旧 cfgRev=3 的云端快照会被 migrateStudyCfg 丢掉，
   // 否则家长后台里存着的 45 会把新默认顶回来
-  cfgRev: 4,
+  cfgRev: 5,
   minMinWork: 13,
-  minMinWeekend: 30,
+  /*
+   * 周末 30 → 45（2026-12-12）。
+   * 30 分钟是「一场」的写法：12-12 周六排了 30 分钟 40 题，他做 23 题 8.8 分钟就走。
+   * 现在 45 不摊在一场里，而是 ÷ weekendSessions（3）——一场 15 分钟。
+   * 三场分开做，合计比 40 分钟还多一点，但他每场都做得完。
+   */
+  minMinWeekend: 45,
   maxMinWork: 30,
-  maxMinWeekend: 50,
+  maxMinWeekend: 75,
+  weekendSessions: 3,
   newWordCap: 6,
   /*
    * 清账期每天清多少词。30 → 17（2026-12-09，家长定）。
@@ -219,6 +237,13 @@ export interface PlanInput {
   dueDone?: number
   /** 学校正在讲的单元还剩几个没学过的词（没有则 0） */
   schoolLeft?: number
+  /**
+   * 周末分场：今天第几场（0 起）。
+   * 不传 = 0。工作日传了也没用（sessN 恒 1）。
+   */
+  sess?: number
+  /** 今天一共几场；不传 = cfg.weekendSessions */
+  sessN?: number
   /** 爬坡第几周（0/1/2）。不传 = 不爬坡，按下限原值 */
   rampWeek?: number
   cfg?: Partial<StudyConfig>
@@ -253,6 +278,15 @@ export interface DayPlan {
   /** 是否周末（决定段结构） */
   weekend: boolean
   dow: number
+  /**
+   * 周末分场（2026-12-12）：今天第几场（0 起）。
+   * 工作日恒 0；周末一天 3 场，一场的题只按「一场的分钟」排，不是按一整天的。
+   */
+  sess: number
+  /** 今天一共几场（工作日 1） */
+  sessN: number
+  /** 这一场排多少分钟（周末 = minMinWeekend / sessN） */
+  sessMin: number
 }
 
 /** 合并配置（家长后台可覆盖任意字段） */
@@ -301,9 +335,17 @@ export function newAllowOf(forgetRate: number, cfg: StudyConfig, hasNew: boolean
 export function tierOf(gapDays: number, dueN: number, cfg: StudyConfig, dayKey: string): Tier {
   if (gapDays >= 10) return 'restart'
   /*
-   * 积压到阈值两倍（默认 160）就压过一切，包括断档恢复和周末。
-   * 这个量级已经不是「有点多」，再不集中清就永远追不上。
+   * 周末档必须排在「双倍积压」之前（2026-12-12）。
+   *
+   * 原来这一条是 `dueN > 160 → settle`，看着像兜底，实际是**恒成立**：
+   * 这孩子 word_state 里 412 个词、到期 385 个，池子从来没掉到 160 以下。
+   * 于是周六周日连着走清账模板，周测、拼句、读懂三段整个周末一次都排不上——
+   * 12-12 周六的计划里连「周测」两个字都没有，就是这么来的。
+   *
+   * 周末不是不清账：周末三场里有两场就是清账，只是把「周测/拼句」放回它该在的位置。
+   * 真断档（≥3 天）仍然先恢复，那条排在周末前面。
    */
+  if (bjIsWeekend(dayKey) && gapDays < 3) return bjDow(dayKey) === 0 ? 'sun' : 'sat'
   if (dueN > cfg.settleThreshold * 2) return 'settle'
   // 断了 3 天先恢复：新词冻结、只复习。这一步排在清账之前，
   // 因为断档回来第一天塞满到期词只会让人第二天不打开（见「时间死锁」那条教训）。
@@ -392,6 +434,17 @@ export function buildPlan(inp: PlanInput): DayPlan {
   const paperN = inp.paperN || 0
 
   /*
+   * 分场（2026-12-12）。周末一天几场，一场排多少分钟。
+   *
+   * minMin 是**当天总量**（周末 45），sessMin 是**这一场**的目标（45/3 = 15）。
+   * 下面所有「按分钟倒推题数」的地方都必须用 sessMin——用 minMin 就会
+   * 每一场都排一整天的量，三场做完等于把一天做了三遍（163 题那次就是这么来的）。
+   */
+  const sessN = weekend ? Math.max(1, Math.min(4, Math.round(inp.sessN ?? cfg.weekendSessions))) : 1
+  const sess = sessN > 1 ? Math.max(0, Math.min(sessN - 1, Math.round(inp.sess ?? 0))) : 0
+  const sessMin = Math.max(8, Math.round(minMin / sessN))
+
+  /*
    * 目标交互次数：时间下限 ÷ 单题耗时。手快 → 题多，手慢 → 题少，时间一样。
    *
    * 下限从 6 秒提到 18 秒（2026-11-21）。
@@ -402,7 +455,7 @@ export function buildPlan(inp: PlanInput): DayPlan {
    * 低于它的实测值不采信——否则历史脏数据会一直把题量顶到做不完。
    */
   const perItem = Math.min(60, Math.max(18, inp.perItemSec || 20))
-  const targetQ = Math.round((minMin * 60) / perItem)
+  const targetQ = Math.round((sessMin * 60) / perItem)
 
   // 重启档不给新词：文案写的是「新词冻结」，代码也得真冻。
   // 之前把 restart 也算进 newAllowOf，结果「本单元重学 12 题」里塞的是 6 个
@@ -437,7 +490,15 @@ export function buildPlan(inp: PlanInput): DayPlan {
    * 一天 22 个上下、其中大半是昨天那批（见 memory.dueBatchOf），这就是「一批」：
    * 昨天写错的今天回来，写对连着的今天再考，写满三天进观察期才离开这一批。
    */
-  const reviewMin = Math.max(3, Math.round(minMin * 0.42))
+  /*
+   * 周末把复习的占比从 42% 提到 60%（2026-12-12）。
+   *
+   * 42% 是工作日的账：一场 13 分钟，5 分钟复习、剩下去读句子。
+   * 周末一场 15 分钟，如果还按 42%，一场只写 8 个词、剩下 9 分钟全给了
+   * 「变式重复」这种不判必做的填充料——他会跳过，那一场就只剩 8 分钟。
+   * 周末要凑 40 分钟，只能让**必做的写**多一点，不能靠填充料撑。
+   */
+  const reviewMin = Math.max(3, Math.round(sessMin * (weekend ? 0.6 : 0.42)))
   const capByTime = Math.floor((reviewMin * 60) / (perItem * 1.35))
   let room = Math.min(inp.dueN, Math.max(6, capByTime))
   if (tier === 'settle') room = Math.min(inp.dueN, cfg.settlePerDay)
@@ -449,6 +510,18 @@ export function buildPlan(inp: PlanInput): DayPlan {
    */
   const dueDone = Math.max(0, Math.round(inp.dueDone || 0))
   const dueFloor = Math.min(inp.dueN, Math.max(0, Math.round(inp.dueFloor || 0)))
+  /*
+   * 周末的额度按场算，不按天算（2026-12-12）。
+   *
+   * dueDone 原本是「一天里重开一场，把今天做过的扣掉」，对工作日是对的。
+   * 但周末的三场是**计划内的三场**：第 1 场判了 13 个词，第 2 场再扣掉这 13 个，
+   * 额度就只剩 0——实测第 2、3 场排出来一个到期词都没有，只剩「变式重复」，
+   * 那不是三场，是一场加两场空转。
+   *
+   * 所以周末把已经写过的数补回额度：每场都拿满「一场 15 分钟能写的词数」。
+   * 代价是断点丢了重开会产生几个没碰过的新词——比「后两场没词」小得多。
+   */
+  if (weekend) room = Math.min(inp.dueN, room + dueDone)
   const dueToday = Math.min(inp.dueN, Math.max(Math.max(0, room - dueDone), dueFloor))
 
   const segs: PlanSeg[] = []
@@ -522,29 +595,47 @@ export function buildPlan(inp: PlanInput): DayPlan {
     if (tier === 'settle') segs.push(seg('mean', '读懂两句', 2, 2))
   } else if (tier === 'sun') {
     /*
-     * 周日：周测 + 到期复习。
+     * 周日：三场，场场不一样（2026-12-12）。
      *
-     * 周测原来是 30 道四选一。四选一只留新课之后，周测改成「写 14 个词」——
-     * 卷面上要写的就是这些，认不认得在卷面上不算分。
-     * 纸笔原来排在第 7 段，11-01 实测他走到周测就用完了耐心（纸笔 0 词），
-     * 所以纸笔（开着的话）排在周测之前。
+     * 原来一天一段长计划：纸笔 4 + 周测 14 + 到期 8 + 钉子 5 + 读懂 4 + 拼句 4 + 复盘 8，
+     * 四十来道排成一串。实测他做二十来道就走（12-12 周六 23 题 8.8 分钟），
+     * 于是周测做完了、拼句和复盘永远见不到——**排在第 25 题之后的段等于没排**。
+     *
+     * 现在按场切：每场十五分钟、二十来道，做完一场就有一次「✓」。
+     * 场 1 是周测（明天要考的就是写词），场 2 清账，场 3 把今天错的再写一遍。
      */
-    if (!inp.paperOff) segs.push(seg('paper', '纸笔 4 词', 4, 4))
-    segs.push(seg('spell', '周测：写出来', 14, 14))
-    pushDue(segs, Math.max(8, Math.floor(dueToday * 0.5)))
-    if (inp.nailN > 0) segs.push(seg('drill', `钉子词 ${Math.min(5, inp.nailN)} 个`, Math.min(5, inp.nailN), Math.min(5, inp.nailN)))
-    segs.push(seg('mean', '读懂 4 句', 4, 4))
-    segs.push(seg('sent', '拼出 4 句', 4, 4))
-    segs.push(seg('drill', '错题归类复盘', 0, 8))
-    // （复盘 8 题是不判必做的加练：钉子词各写一遍）
+    if (sess === 0) {
+      // 纸笔（开着的话）必须排在周测前：11-01 实测他走到周测就用完耐心，纸笔 0 词
+      if (!inp.paperOff) segs.push(seg('paper', '纸笔 4 词', 4, 4))
+      // 周测：写 12 个词（周测从 30 道四选一改成写词，理由见 settle 段）
+      segs.push(seg('spell', '周测：写出来', 12, 12))
+      pushDue(segs, Math.max(6, dueToday))
+      segs.push(seg('mean', '读懂 3 句', 3, 3))
+    } else if (sess === 1) {
+      // 清账：这一场全是写，中间不夹别的题型（一封就断节奏）
+      pushDue(segs, dueToday)
+      segs.push(seg('sent', '拼出 3 句', 3, 3))
+    } else {
+      // 复写：今天没写出来的词，再写一遍（不判必做，但要在账上）
+      pushDue(segs, dueToday)
+      if (inp.nailN > 0) segs.push(seg('drill', `钉子词 ${Math.min(4, inp.nailN)} 个`, Math.min(4, inp.nailN), Math.min(4, inp.nailN)))
+      segs.push(seg('drill', '错题归类复盘', 0, 8))
+    }
   } else if (tier === 'sat') {
-    // 周六：清账 + 书写
-    pushDue(segs, Math.min(dueToday, 28))
-    if (inp.nailN > 0) segs.push(seg('drill', `钉子词 ${Math.min(5, inp.nailN)} 个`, Math.min(5, inp.nailN), Math.min(5, inp.nailN)))
-    if (!inp.paperOff) segs.push(seg('paper', '纸笔 8 词', 8, 8))
-    segs.push(seg('mean', '读懂 4 句', 4, 4))
-    segs.push(seg('sent', '拼出 4 句', 4, 4))
-    // 原「混合小测 20 题」全是到期词上的四选一，去掉（理由见上面 choice 那段）
+    // 周六：三场，清账 + 书写（切法同周日，周日那场周测换成拼句）
+    if (sess === 0) {
+      pushDue(segs, Math.max(6, dueToday))
+      if (!inp.paperOff) segs.push(seg('paper', '纸笔 6 词', 6, 6))
+      segs.push(seg('mean', '读懂 3 句', 3, 3))
+      segs.push(seg('sent', '拼出 3 句', 3, 3))
+    } else if (sess === 1) {
+      pushDue(segs, dueToday)
+      segs.push(seg('sent', '拼出 3 句', 3, 3))
+    } else {
+      pushDue(segs, dueToday)
+      if (inp.nailN > 0) segs.push(seg('drill', `钉子词 ${Math.min(4, inp.nailN)} 个`, Math.min(4, inp.nailN), Math.min(4, inp.nailN)))
+      segs.push(seg('drill', '错题归类复盘', 0, 8))
+    }
   } else {
     // 正常工作日：先认词，再读整句，最后拼句。
     // 顺序不能反：句意选择会显示整句英文，排在拼写前面就等于把答案给出去。
@@ -563,14 +654,17 @@ export function buildPlan(inp: PlanInput): DayPlan {
    * 到期词的数只由上面那一段决定。
    */
   let estMin = segs.reduce((s, x) => s + x.min, 0)
-  const gap = minMin - estMin - 1   // 留 1 分钟收尾
+  // 分场后按「这一场」的分钟填缺口：用 minMin 会每场都按一整天的量补加练
+  const gap = sessMin - estMin - 1   // 留 1 分钟收尾
   if (gap > 1) {
     /*
      * 加练最多 12 题（2026-12-03）。以前只受 fillMax=40 限制：恢复档排得短，
      * 一下补出「变式重复 40 题」——十来个钉子词各写四遍，题库从 28 题涨到 68 题，
      * 他看到的还是「还剩 40 道」。加练是不判必做的填充料，不该比正课还长。
      */
-    const fillQ = Math.min(FILL_Q_MAX, cfg.fillMax, Math.round((gap * 60) / SEG_SEC.drill))
+    // 周末填充料再收一半：一场 15 分钟，正课排不满的缺口不该用「不算必做」的加练撑
+    const fillCap = weekend ? Math.min(FILL_Q_MAX, 6) : Math.min(FILL_Q_MAX, cfg.fillMax)
+    const fillQ = Math.min(fillCap, Math.round((gap * 60) / SEG_SEC.drill))
     if (fillQ >= 4) {
       segs.push(seg('drill', `变式重复 ${fillQ} 题`, Math.ceil(fillQ / 2), fillQ))
       estMin += Math.round(((fillQ * SEG_SEC.drill) / 60) * 10) / 10
@@ -586,6 +680,7 @@ export function buildPlan(inp: PlanInput): DayPlan {
     tierNote: tierNoteOf(tier, schoolN),
     gapDays: inp.gapDays,
     minMin, maxMin, targetQ,
+    sess, sessN, sessMin,
     perItemSec: perItem,
     rampWeek: typeof inp.rampWeek === 'number' ? inp.rampWeek : 2,
     dueN: dueToday,

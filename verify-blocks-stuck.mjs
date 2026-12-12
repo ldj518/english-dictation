@@ -26,6 +26,20 @@ const snap = JSON.parse(fs.readFileSync(OUT + '/_webdata/p1_fresh_snapshot.json'
 const WORDS = JSON.parse(fs.readFileSync(ROOT + '/src/data/words.json', 'utf8'))
 const wait = ms => new Promise(r => setTimeout(r, ms))
 
+/*
+ * 把页面的「今天」钉在 2026-12-03（周四）。
+ *
+ * 这个脚本验的是**工作日那一套**：5 块、有新词段、四选一、从头再来 / 重开一场的进场标记。
+ * 2026-12-12 起周末改成「三场 × 15 分钟」，段结构完全不同（没有新词段就一道四选一都没有），
+ * 脚本要是跟着真实日期跑，周六周日一跑就红一片——红的不是机制坏了，是剧本对不上。
+ *
+ * 不冻结时钟、只整体平移整数天：30 秒卡住出口、计时器都还在正常走。
+ * 周末那套由 verify-sess.mjs 验。
+ */
+const TARGET_DAY = '2026-12-03'
+const bjKeyOf = ms => new Date(ms + 8 * 3600e3).toISOString().slice(0, 10)
+const shiftMs = Date.parse(TARGET_DAY + 'T00:00:00Z') - Date.parse(bjKeyOf(Date.now()) + 'T00:00:00Z')
+
 const fails = []
 const ok = (cond, msg) => { if (!cond) fails.push(msg); else console.log('  ok   ' + msg) }
 
@@ -60,7 +74,19 @@ try {
    * 只在第一次进页面时灌快照。老脚本每次新文档都覆盖一遍进度，
    * 这里要中途刷新页面验断点——刷新再把进度冲回起点，「今天做过的」就全没了。
    */
-  await page.evaluateOnNewDocument(snapStr => {
+  await page.evaluateOnNewDocument((snapStr, SHIFT) => {
+    /*
+     * 时钟平移（见文件头）：Date.now() 和 new Date() 都往前走 SHIFT 毫秒，
+     * 其余（parse / UTC / 实例方法）原样透传。
+     */
+    const _D = Date
+    const _now = _D.now
+    window.Date = new Proxy(_D, {
+      construct: (t, args) => (args.length ? new t(...args) : new t(_now() + SHIFT)),
+      apply: () => new _D(_now() + SHIFT).toString(),
+      get: (t, prop, rv) => (prop === 'now' ? () => _now() + SHIFT : Reflect.get(t, prop, rv)),
+    })
+
     if (sessionStorage.getItem('vp-seed')) return
     sessionStorage.setItem('vp-seed', '1')
     localStorage.setItem('eng-dict-device-owner', 'dev')
@@ -70,11 +96,11 @@ try {
     ]))
     localStorage.setItem('eng-dict-v1:dev', snapStr)
     for (const k of Object.keys(localStorage)) {
-      if (k.startsWith('eng-dict-resume:') || k.startsWith('eng-dict-daystash:') || k.startsWith('eng-dict-ansq:')) {
+      if (k.startsWith('eng-dict-resume:') || k.startsWith('eng-dict-daystash:') || k.startsWith('eng-dict-ansq:') || k.startsWith('eng-dict-sessdone:')) {
         localStorage.removeItem(k)
       }
     }
-  }, JSON.stringify(snap))
+  }, JSON.stringify(snap), shiftMs)
 
   const tapText = async (kw) => page.evaluate(k => {
     const b = [...document.querySelectorAll('button')].find(x => (x.textContent || '').includes(k) && !x.disabled)

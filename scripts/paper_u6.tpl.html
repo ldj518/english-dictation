@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Unit 6 周末听写练习</title>
+<link rel="icon" href="/icons/icon-192.png">
+<style>
+:root{--bg:#f2f5fa;--card:#fff;--ink:#151a24;--sub:#6b7280;--line:#e4e8f0;--blue:#2f5fd0;--blue-soft:#eaf0ff;--ok:#0f9d58;--bad:#d93025;--gold:#d99a00}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:820px;margin:0 auto;padding:0 12px 80px}
+header{position:sticky;top:0;z-index:30;background:rgba(255,255,255,.94);backdrop-filter:saturate(180%) blur(12px);border-bottom:1px solid var(--line)}
+.hd{max-width:820px;margin:0 auto;display:flex;align-items:center;gap:10px;padding:12px 14px}
+.hd h1{margin:0;font-size:16px;font-weight:700;flex:1}
+.hd a{font-size:13px;color:var(--blue);font-weight:600;text-decoration:none}
+nav{display:flex;gap:6px;overflow:auto;padding:10px 12px 0;max-width:820px;margin:0 auto}
+nav button{white-space:nowrap;padding:8px 12px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--sub);font-size:14px;font-weight:600}
+nav button.on{background:var(--blue);border-color:var(--blue);color:#fff}
+.tab{display:none;margin-top:12px}
+.tab.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.note{font-size:13.5px;color:var(--sub);line-height:1.75}
+.note b{color:var(--ink)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:12px 16px;border-radius:12px;background:var(--blue);color:#fff;font-size:16px;font-weight:700;border:0;min-height:46px}
+.btn.ghost{background:#fff;border:1px solid var(--line);color:var(--ink)}
+.btn.soft{background:var(--blue-soft);color:var(--blue);border:0}
+.btn:disabled{opacity:.45}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.big{font-size:64px;font-weight:800;line-height:1.1;text-align:center;letter-spacing:-1px}
+.mono{font-variant-numeric:tabular-nums}
+.zhbig{font-size:30px;font-weight:700;text-align:center;line-height:1.45;word-break:break-word;padding:0 4px}
+.sub{font-size:13px;color:var(--sub);text-align:center}
+.stage{min-height:190px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:10px;padding:10px 0}
+.dots{display:flex;gap:4px;flex-wrap:wrap;justify-content:center;margin-top:6px}
+.dot{width:9px;height:9px;border-radius:50%;background:#dfe4ee}
+.dot.ok{background:var(--ok)}
+.dot.cur{background:var(--gold);transform:scale(1.3)}
+/* ── 打印纸 ── */
+.sheet{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:14px}
+.shead{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1.5px solid #333;padding-bottom:6px;margin-bottom:8px}
+.stitle{font-size:15px;font-weight:800}
+.smeta{font-size:12.5px;color:#333}
+.snote{font-size:12px;color:#555;margin-bottom:10px;line-height:1.6}
+.cols{display:flex;gap:14px}
+.col{flex:1}
+.it{display:flex;align-items:flex-end;gap:6px;height:8.4mm}
+.no{font-size:11.5px;color:#555;min-width:17px;text-align:right;font-variant-numeric:tabular-nums}
+.ln{flex:1;border-bottom:1px solid #8f97a8;height:6mm}
+.fill{margin-bottom:5.4mm;break-inside:avoid}
+.fen{font-size:13.5px;line-height:1.9}
+.fill .no{display:inline-block;min-width:20px;text-align:left;color:#333;font-weight:700;font-size:12.5px}
+.bl{display:inline-block;min-width:88px;border-bottom:1.2px solid #333;margin:0 3px;height:1em;vertical-align:-2px}
+.fcn{font-size:11.5px;color:#6b7280;margin-left:22px;line-height:1.5}
+table.g{width:100%;border-collapse:collapse;font-size:12.5px;table-layout:fixed}
+table.g td{border-bottom:1px solid #dfe3ea;padding:4.6px 4px;vertical-align:middle;overflow:hidden}
+.gno{width:26px;color:#777;text-align:right;font-variant-numeric:tabular-nums}
+.gw{font-weight:700;width:28%}
+.gc{color:#333;width:46%}
+.gcp{border-bottom:1px solid #c8cedb}
+.kw{display:inline-block;margin:0 12px 6px 0;font-size:13.5px}
+.kw b{color:#777;font-weight:500;margin-right:3px}
+.ks{font-size:13px;margin-bottom:4px;line-height:1.6}
+.ksw{color:#6b7280}
+/* 词表点读 */
+.list{display:flex;flex-direction:column}
+.lrow{display:flex;align-items:center;gap:8px;padding:8px 2px;border-bottom:1px solid var(--line)}
+.lrow .n{width:26px;color:var(--sub);font-size:12.5px;text-align:right}
+.lrow .w{font-weight:700;font-size:16px;min-width:118px}
+.lrow .c{flex:1;font-size:13.5px;color:var(--sub)}
+.play{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font-size:13px;color:var(--blue);font-weight:700}
+.pbar{height:5px;background:#e7ebf3;border-radius:99px;overflow:hidden;margin-top:10px}
+.pbar i{display:block;height:100%;background:var(--blue);border-radius:99px;transition:width .25s}
+@media print{
+  @page{size:A4;margin:13mm 12mm}
+  body{background:#fff}
+  header,nav,.no-print{display:none!important}
+  .wrap{max-width:none;padding:0}
+  .tab{display:none!important;margin:0}
+  #paper{display:block!important}
+  body.print-key #paper{display:none!important}
+  body.print-key #key{display:block!important}
+  .sheet{border:0;border-radius:0;padding:0;margin:0;break-after:page;page-break-after:always}
+  .sheet:last-child{break-after:auto;page-break-after:auto}
+  #key .card{border:0;padding:0}
+  .keywrap{column-count:2;column-gap:14mm}
+}
+</style>
+</head>
+<body>
+<header><div class="hd">
+  <h1>Unit 6 周末听写练习</h1>
+  <a href="/today">去今天 ›</a>
+</div></header>
+
+<nav class="no-print">
+  <button data-t="paper" class="on">练习纸</button>
+  <button data-t="listen">听音写词</button>
+  <button data-t="zh">看中文写词</button>
+  <button data-t="wordlist">词表点读</button>
+  <button data-t="key">答案</button>
+</nav>
+
+<div class="wrap">
+
+  <!-- ── 练习纸 ── -->
+  <section id="paper" class="tab on">
+    <div class="card no-print">
+      <div class="note">
+        一共 <b>54 个词、23 个句子</b>（Unit 6 Home Sweet Home）。这周末这样用：
+        <b>①先认</b>：词表点读听一遍、跟读一遍、抄一遍（第 3 张纸）
+        → <b>②听音写词</b>：手机点「听音写词」，在听写纸上按题号写
+        → <b>③看中文写词</b>：换一张听写纸，手机点「看中文写词」
+        → <b>④句子填空</b>：第 2 张纸（课文原句挖空）。
+        <br>练习纸在电脑上打开这页点「打印」；手机上也能直接做，只是字小。
+      </div>
+      <div class="btnrow">
+        <button class="btn" onclick="window.print()">打印三张练习纸</button>
+        <button class="btn ghost" onclick="printKey()">只打印答案</button>
+      </div>
+    </div>
+
+    <div class="sheet">
+      <div class="shead"><span class="stitle">Unit 6 听写纸（54 词）</span><span class="smeta">日期 ______　第 ____ 遍　对 ____ / 54</span></div>
+      <div class="snote">第 1 遍用「听音写词」：手机只出题号、播两遍英文；第 2 遍另取一张，用「看中文写词」。</div>
+      <div class="cols">
+        <div class="col">
+__LISTEN_A__
+        </div>
+        <div class="col">
+__LISTEN_B__
+        </div>
+      </div>
+    </div>
+
+    <div class="sheet">
+      <div class="shead"><span class="stitle">Unit 6 句子填空（1–12）</span><span class="smeta">对 ____ / 12</span></div>
+      <div class="snote">把横线换成正确的单词（<b>词形要变的一起写对</b>）。句子就是课文里的原句。</div>
+__FILL_A__
+    </div>
+
+    <div class="sheet">
+      <div class="shead"><span class="stitle">Unit 6 句子填空（13–23）</span><span class="smeta">对 ____ / 11</span></div>
+__FILL_B__
+    </div>
+
+    <div class="sheet">
+      <div class="shead"><span class="stitle">Unit 6 词表 · 先认（1–27）</span><span class="smeta">读两遍 · 每个抄一遍</span></div>
+      <table class="g">
+        <tr><td class="gno">#</td><td class="gw">英文</td><td class="gc">中文</td><td class="gcp">抄写</td></tr>
+__WORD_A__
+      </table>
+    </div>
+
+    <div class="sheet">
+      <div class="shead"><span class="stitle">Unit 6 词表 · 先认（28–54）</span><span class="smeta">读两遍 · 每个抄一遍</span></div>
+      <table class="g">
+        <tr><td class="gno">#</td><td class="gw">英文</td><td class="gc">中文</td><td class="gcp">抄写</td></tr>
+__WORD_B__
+      </table>
+    </div>
+  </section>
+
+  <!-- ── 听音写词 ── -->
+  <section id="listen" class="tab">
+    <div class="card">
+      <div class="note">手机放音频，在听写纸上按题号写。<b>屏幕只出题号，不出英文。</b>每词播两遍，中间停 1 秒，播完停 6 秒给写。</div>
+      <div class="btnrow" id="rdBtns"></div>
+      <div class="stage">
+        <div class="sub" id="lsHead">选一轮开始</div>
+        <div class="big mono" id="lsNo">—</div>
+        <div class="sub" id="lsTip"></div>
+        <div class="dots no-print" id="lsDots"></div>
+      </div>
+      <div class="pbar"><i id="lsBar" style="width:0%"></i></div>
+      <div class="btnrow">
+        <button class="btn" id="lsStart">开始</button>
+        <button class="btn ghost" id="lsReplay">重播本题</button>
+        <button class="btn ghost" id="lsNext">下一题 ›</button>
+        <button class="btn soft" id="lsPause">暂停</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="note">写完一轮，用「看中文写词」再验一遍：两遍都对的词才算真会写。</div>
+    </div>
+  </section>
+
+  <!-- ── 看中文写词 ── -->
+  <section id="zh" class="tab">
+    <div class="card">
+      <div class="note">手机出<b>中文</b>，他在纸上写英文。自己掌握节奏：写完点「下一个」。</div>
+      <div class="btnrow" id="zhBtns"></div>
+      <div class="stage">
+        <div class="sub" id="zhHead">选一轮开始</div>
+        <div class="zhbig" id="zhCn">—</div>
+        <div class="sub mono" id="zhNo"></div>
+      </div>
+      <div class="btnrow">
+        <button class="btn ghost" id="zhPrev">‹ 上一个</button>
+        <button class="btn" id="zhNext">下一个 ›</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── 词表点读 ── -->
+  <section id="wordlist" class="tab">
+    <div class="card">
+      <div class="note">点「▶」听一遍。先认词用这个：<b>听 → 跟读一遍 → 抄一遍</b>，抄在词表纸的「抄写」格里。</div>
+    </div>
+    <div class="card list" id="wl"></div>
+  </section>
+
+  <!-- ── 答案 ── -->
+  <section id="key" class="tab">
+    <div class="card">
+      <div class="shead"><span class="stitle">答案 · 听写 54 词</span><span class="smeta">家长核对用</span></div>
+      <div class="keywrap">
+__KEY_WORDS__
+      </div>
+      <div style="height:12px"></div>
+      <div class="shead"><span class="stitle">答案 · 句子填空</span><span class="smeta">括号里是挖掉的词</span></div>
+__KEY_SENTS__
+    </div>
+  </section>
+
+</div>
+
+<script>
+const DATA = __DATA__;
+const ITEMS = DATA.items, SENTS = DATA.sents;
+const PER = 18, ROUNDS = 3;
+
+const tabs = [].slice.call(document.querySelectorAll('nav button'));
+const panels = [].slice.call(document.querySelectorAll('.tab'));
+tabs.forEach(function (b) {
+  b.addEventListener('click', function () {
+    tabs.forEach(function (x) { x.classList.toggle('on', x === b); });
+    panels.forEach(function (p) { p.classList.toggle('on', p.id === b.dataset.t); });
+    window.scrollTo(0, 0);
+  });
+});
+function printKey() {
+  document.body.classList.add('print-key');
+  window.print();
+  setTimeout(function () { document.body.classList.remove('print-key'); }, 600);
+}
+function roundItems(r) { return ITEMS.slice(r * PER, (r + 1) * PER); }
+function el(id) { return document.getElementById(id); }
+
+/* ── 听音写词 ── */
+var au = new Audio();
+au.preload = 'auto';
+var ls = { round: 0, idx: 0, playing: false, paused: false, finished: false, token: 0 };
+
+var rdBtns = el('rdBtns');
+for (var r = 0; r < ROUNDS; r++) {
+  (function (rr) {
+    var b = document.createElement('button');
+    b.className = 'btn ghost';
+    b.textContent = '第 ' + (rr + 1) + ' 轮（' + (rr * PER + 1) + '–' + ((rr + 1) * PER) + '）';
+    b.addEventListener('click', function () {
+      ls.token++; au.pause();
+      ls.round = rr; ls.idx = 0; ls.playing = false; ls.paused = false;
+      paintRound();
+    });
+    rdBtns.appendChild(b);
+  })(r);
+}
+
+function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+function playOnce(a, token) {
+  return new Promise(function (resolve) {
+    if (token !== ls.token) return resolve();
+    var done = false;
+    function fin() {
+      if (done) return;
+      done = true;
+      au.removeEventListener('ended', fin);
+      clearTimeout(tm);
+      resolve();
+    }
+    var tm = setTimeout(fin, 3500);
+    au.addEventListener('ended', fin, { once: true });
+    au.src = '/audio/' + a;
+    try { au.currentTime = 0; } catch (e) {}
+    var p = au.play();
+    if (p && p.catch) p.catch(fin);
+  });
+}
+
+function curItem() { return roundItems(ls.round)[ls.idx] || null; }
+
+function drawDots() {
+  var box = el('lsDots');
+  box.innerHTML = '';
+  for (var k = 0; k < PER; k++) {
+    var d = document.createElement('span');
+    d.className = 'dot' + (k < ls.idx ? ' ok' : k === ls.idx ? ' cur' : '');
+    box.appendChild(d);
+  }
+}
+
+function paintRound() {
+  var it = curItem();
+  if (!it) return;
+  el('lsNo').textContent = String(it.i);
+  el('lsHead').textContent = '第 ' + (ls.round + 1) + ' 轮 · ' + (ls.idx + 1) + ' / ' + PER;
+  el('lsTip').textContent = ls.playing ? (ls.paused ? '已暂停' : '正在放…') : '点「开始」播这一轮';
+  el('lsBar').style.width = Math.round((ls.idx / PER) * 100) + '%';
+  el('lsPause').textContent = ls.paused ? '继续' : '暂停';
+  el('lsStart').textContent = ls.playing ? '从头重播这一轮'
+    : (ls.finished ? '重新播这一轮' : (ls.idx > 0 ? '从第 ' + (ls.idx + 1) + ' 题接着播' : '开始'));
+  drawDots();
+}
+
+async function waitPaused(token, ms) {
+  var left = ms, tick = 150;
+  while (left > 0) {
+    if (token !== ls.token) return;
+    if (ls.paused) { await sleep(tick); continue; }
+    await sleep(Math.min(tick, left));
+    left -= tick;
+  }
+}
+
+async function runListen() {
+  var token = ++ls.token;
+  ls.playing = true; ls.paused = false; ls.finished = false;
+  for (var k = ls.idx; k < PER; k++) {
+    if (token !== ls.token) return;
+    ls.idx = k;
+    paintRound();
+    var it = roundItems(ls.round)[k];
+    for (var pass = 0; pass < 2; pass++) {
+      if (token !== ls.token) return;
+      await playOnce(it.a, token);
+      if (token !== ls.token) return;
+      await waitPaused(token, pass === 0 ? 1200 : 6000);
+      if (token !== ls.token) return;
+    }
+  }
+  if (token !== ls.token) return;
+  ls.playing = false; ls.finished = true;
+  el('lsHead').textContent = '第 ' + (ls.round + 1) + ' 轮结束';
+  el('lsTip').textContent = '18 个都播完了。对答案看「答案」页。';
+  el('lsBar').style.width = '100%';
+  el('lsNo').textContent = '✓';
+  el('lsStart').textContent = '重新播这一轮';
+}
+
+el('lsStart').addEventListener('click', function () {
+  if (ls.finished) { ls.idx = 0; ls.finished = false; }
+  ls.paused = false;
+  runListen();
+});
+el('lsPause').addEventListener('click', function () {
+  if (!ls.playing) return;
+  ls.paused = !ls.paused;
+  if (ls.paused) au.pause();
+  paintRound();
+});
+el('lsReplay').addEventListener('click', function () {
+  var it = curItem(); if (!it) return;
+  playOnce(it.a, ls.token);
+});
+el('lsNext').addEventListener('click', function () {
+  ls.token++; au.pause();
+  ls.playing = false; ls.paused = false;
+  ls.finished = false;
+  if (ls.idx < PER - 1) ls.idx++;
+  paintRound();
+  el('lsTip').textContent = '按题号自己听：点「重播本题」。';
+});
+
+/* ── 看中文写词 ── */
+var zh = { round: 0, idx: 0 };
+var zhBtns = el('zhBtns');
+for (var z = 0; z < ROUNDS; z++) {
+  (function (zz) {
+    var b = document.createElement('button');
+    b.className = 'btn ghost';
+    b.textContent = '第 ' + (zz + 1) + ' 轮（' + (zz * PER + 1) + '–' + ((zz + 1) * PER) + '）';
+    b.addEventListener('click', function () { zh.round = zz; zh.idx = 0; paintZh(); });
+    zhBtns.appendChild(b);
+  })(z);
+}
+function paintZh() {
+  var it = roundItems(zh.round)[zh.idx];
+  if (!it) return;
+  el('zhHead').textContent = '第 ' + (zh.round + 1) + ' 轮 · ' + (zh.idx + 1) + ' / ' + PER;
+  el('zhCn').textContent = it.cn;
+  el('zhNo').textContent = '第 ' + it.i + ' 题';
+}
+el('zhPrev').addEventListener('click', function () { if (zh.idx > 0) { zh.idx--; paintZh(); } });
+el('zhNext').addEventListener('click', function () { if (zh.idx < PER - 1) { zh.idx++; paintZh(); } });
+
+/* ── 词表点读 ── */
+var pl = new Audio();
+var wl = el('wl');
+ITEMS.forEach(function (it) {
+  var row = document.createElement('div');
+  row.className = 'lrow';
+  row.innerHTML = '<span class="n"></span><span class="w"></span><span class="c"></span><button class="play">▶</button>';
+  row.querySelector('.n').textContent = it.i;
+  row.querySelector('.w').textContent = it.w;
+  row.querySelector('.c').textContent = it.cn;
+  row.querySelector('.play').addEventListener('click', function () {
+    pl.src = '/audio/' + it.a;
+    try { pl.currentTime = 0; } catch (e) {}
+    var p = pl.play(); if (p && p.catch) p.catch(function () {});
+  });
+  wl.appendChild(row);
+});
+
+paintRound();
+paintZh();
+</script>
+</body>
+</html>

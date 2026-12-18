@@ -254,7 +254,7 @@
  {
   "word": "rush",
   "pos": "v",
-  "cn": "& n.冲；奔",
+  "cn": "v.冲；奔",
   "cnFull": "v. & n.冲；奔",
   "firstTask": "day03",
   "dayNo": 9,
@@ -965,7 +965,7 @@
  {
   "word": "shout",
   "pos": "v",
-  "cn": "&n.喊叫；呼唤",
+  "cn": "v.喊叫；呼唤",
   "cnFull": "v.&n.喊叫；呼唤",
   "firstTask": "day12",
   "dayNo": 6,
@@ -1469,7 +1469,7 @@
  {
   "word": "promise",
   "pos": "v",
-  "cn": "&n.承诺；保证",
+  "cn": "v.承诺；保证",
   "cnFull": "v.&n.承诺；保证",
   "firstTask": "day20",
   "dayNo": 2,
@@ -1577,7 +1577,7 @@
  {
   "word": "praise",
   "pos": "v",
-  "cn": "&n.赞美；表扬",
+  "cn": "v.赞美；表扬",
   "cnFull": "v.&n.赞美；表扬",
   "firstTask": "day21",
   "dayNo": 3,
@@ -2144,7 +2144,7 @@
  {
   "word": "anywhere",
   "pos": "adv",
-  "cn": "&pron.在任何地方；随便哪个地方",
+  "cn": "pron.在任何地方；随便哪个地方",
   "cnFull": "adv.&pron.在任何地方；随便哪个地方",
   "firstTask": "day28",
   "dayNo": 3,
@@ -2909,7 +2909,7 @@
  {
   "word": "pull",
   "pos": "v",
-  "cn": "&n.拉；拖；拽",
+  "cn": "v.拉；拖；拽",
   "cnFull": "v.&n.拉；拖；拽",
   "firstTask": "day37",
   "dayNo": 7,
@@ -2936,7 +2936,7 @@
  {
   "word": "nod",
   "pos": "v",
-  "cn": "&n.点头",
+  "cn": "v.点头",
   "cnFull": "v.&n.点头",
   "firstTask": "day37",
   "dayNo": 10,
@@ -3071,7 +3071,7 @@
  {
   "word": "alone",
   "pos": "adj",
-  "cn": "&adv.单独；独自；寂寞",
+  "cn": "adv.单独；独自；寂寞",
   "cnFull": "adj.&adv.单独；独自；寂寞",
   "firstTask": "day40",
   "dayNo": 5,

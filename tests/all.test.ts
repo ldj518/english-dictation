@@ -1349,29 +1349,39 @@ t('断点存档：计划和题库 JSON 往返后一字不差', (x: T) => {
   x.eq(back.plan.dueN, plan.dueN, '到期词数不变')
 })
 
-t('课本进度：第一个没学完的单元就是学校在讲的', (x: T) => {
+t('课本进度：写死当前单元优先；没给才按「第一个没学完的」推断', (x: T) => {
   const ws = wordsJson as unknown as { word: string; unit: string }[]
   const ofUnit = (u: string) => ws.filter(w => w.unit === u).map(w => w.word)
 
-  // unit01、unit02 学完，unit03 只学了 5 个 → 学校在讲 unit03
+  // unit01、unit02 学完，unit03 只学了 5 个 → 推断出来是 unit03（传空串走推断）
   const state: Record<string, unknown> = {}
   for (const w of ofUnit('unit01')) state[w] = { S: 20 }
   for (const w of ofUnit('unit02')) state[w] = { S: 20 }
   for (const w of ofUnit('unit03').slice(0, 5)) state[w] = { S: 20 }
-  const s = schoolUnitOf({ wordState: state } as unknown as Progress)
+  const s = schoolUnitOf({ wordState: state } as unknown as Progress, '')
   x.eq(s.unit, 'unit03', '第一个有进度但没满的单元')
   x.eq(s.learned, 5, '学过 5 个')
   x.eq(s.left, s.total - 5, '剩下的当没学')
 
-  // 全新账号 → 从第一单元开始
-  const blank = schoolUnitOf({ wordState: {} } as unknown as Progress)
+  // 全新账号 → 从第一单元开始（传空串）
+  const blank = schoolUnitOf({ wordState: {} } as unknown as Progress, '')
   x.eq(blank.unit, 'unit01', '没学过 → 第一单元')
   x.eq(blank.left, blank.total, '一个都没学')
 
-  // 全部学完 → left = 0，不再排学校新词
+  // 全部学完 → left = 0，不再排学校新词（传空串）
   const all: Record<string, unknown> = {}
   for (const w of ws) all[w.word] = { S: 20 }
-  x.eq(schoolUnitOf({ wordState: all } as unknown as Progress).left, 0, '全学完 → 没有学校新词')
+  x.eq(schoolUnitOf({ wordState: all } as unknown as Progress, '').left, 0, '全学完 → 没有学校新词')
+
+  /*
+   * 2026-12-18：他的 U5 有 44 条状态（11 月日期锁漏进来的，不是课堂进度），
+   * 推断会永远停在 U5；而学校已经讲完 U6。写死当前单元之后，
+   * 默认调用就该是 U6，剩下的词数才是真没学的数。
+   */
+  const cur = schoolUnitOf({ wordState: state } as unknown as Progress)
+  x.eq(cur.unit, 'unit06', '默认取 SCHOOL_UNIT（U6）')
+  x.eq(cur.total, 54, 'U6 共 54 词')
+  x.eq(cur.left, cur.total - cur.learned, 'left = 总数 − 学过')
 })
 
 t('作答队列：攒满 5 条才发，超上限丢最旧的', (x: T) => {
@@ -2115,22 +2125,25 @@ t('错词出本：当天第二次判定不许把词往后推', (x: T) => {
 
 /* ══════════ 教学范围锁（v12）══════════ */
 
-t('范围锁：只出学校教过的第 1–4 单元', (x: T) => {
-  x.eq(TEACH_UNITS.length, 4, '四个单元')
-  const u1 = (wordsJson as { word: string; unit: string }[]).find(w => w.unit === 'unit01')!
-  const u4 = (wordsJson as { word: string; unit: string }[]).find(w => w.unit === 'unit04')!
-  const u5 = (wordsJson as { word: string; unit: string }[]).find(w => w.unit === 'unit05')!
-  x.ck(inTeachScope(u1.word), 'U1 在范围内')
-  x.ck(inTeachScope(u4.word), 'U4 在范围内')
-  x.ck(!inTeachScope(u5.word), 'U5 不在（学校还没教，之前 43 个词全在池子里白练）')
+t('范围锁：出学校教过的第 1–6 单元，U7 不放', (x: T) => {
+  x.eq(TEACH_UNITS.length, 6, '六个单元（12-18 学校讲完 U6）')
+  const pick = (u: string) => (wordsJson as { word: string; unit: string }[]).find(w => w.unit === u)!
+  x.ck(inTeachScope(pick('unit01').word), 'U1 在范围内')
+  x.ck(inTeachScope(pick('unit04').word), 'U4 在范围内')
+  x.ck(inTeachScope(pick('unit05').word), 'U5 在范围内')
+  x.ck(inTeachScope(pick('unit06').word), 'U6 在范围内（这周考的就是 U6）')
+  x.ck(!inTeachScope(pick('unit07').word), 'U7 不在（学校还没教）')
   x.ck(!inTeachScope('不存在的词'), '表外词也不放进来')
 })
 
-t('新词池：U5 的新词不许排在 U1 前面', (x: T) => {
+t('新词池：只出教过的单元（U7 不许混进来）', (x: T) => {
   const pool = freshPoolOf(wordsJson as { word: string; unit: string }[], undefined)
   x.ck(pool.length > 0, '还有没学的词')
   x.ck(pool.every(w => TEACH_UNITS.includes(w.unit)), '全是教过的单元')
-  x.eq(pool.filter(w => w.unit === 'unit05').length, 0, 'U5 一个都不出')
+  x.eq(pool.filter(w => w.unit === 'unit07').length, 0, 'U7 一个都不出')
+  // 没传已学状态 → U5/U6 全算新词（真账号 U5 有 44 条、U6 有 1 条，见线上数据）
+  x.eq(pool.filter(w => w.unit === 'unit05').length, 60, 'U5 60 个')
+  x.eq(pool.filter(w => w.unit === 'unit06').length, 54, 'U6 54 个')
 })
 
 /* ══════════ 基础词通道（v12）══════════ */

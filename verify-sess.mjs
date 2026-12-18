@@ -20,6 +20,13 @@ snap.lastActiveDay = YEST
 snap.dayLog = { ...(snap.dayLog || {}), [YEST]: { done: true, effSec: 900, qN: 26 } }
 const snapStr = JSON.stringify(snap)
 
+/*
+ * 把页面的「今天」平移到 DAY（脚本要验的是周末那一套）。
+ * 不平移的话，工作日跑这个脚本会按工作日排一场（sessN=1），四条界面断言必红。
+ * 只整体平移整数天，计时器照常走；周末布置那套逻辑不改。
+ */
+const bjKeyOf = ms => new Date(ms + 8 * 3600e3).toISOString().slice(0, 10)
+const SHIFT = Date.parse(DAY + 'T00:00:00Z') - Date.parse(bjKeyOf(Date.now()) + 'T00:00:00Z')
 const wait = ms => new Promise(r => setTimeout(r, ms))
 const fails = []
 const ok = (cond, msg) => { if (!cond) fails.push(msg); else console.log('  ok   ' + msg) }
@@ -39,7 +46,13 @@ async function open(sessDone) {
     }
     r.continue()
   })
-  await page.evaluateOnNewDocument((s, d, n) => {
+  await page.evaluateOnNewDocument((s, d, n, SHIFT) => {
+    const _D = Date, _now = _D.now
+    window.Date = new Proxy(_D, {
+      construct: (t, args) => (args.length ? new t(...args) : new t(_now() + SHIFT)),
+      apply: () => new _D(_now() + SHIFT).toString(),
+      get: (t, prop, rv) => (prop === 'now' ? () => _now() + SHIFT : Reflect.get(t, prop, rv)),
+    })
     localStorage.setItem('eng-dict-device-owner', 'dev')
     localStorage.setItem('eng-dict-active-profile', 'dev')
     localStorage.setItem('eng-dict-profiles', JSON.stringify([
@@ -51,7 +64,7 @@ async function open(sessDone) {
     }
     if (n > 0) localStorage.setItem('eng-dict-sessdone:' + d, String(n))
     else localStorage.removeItem('eng-dict-sessdone:' + d)
-  }, snapStr, DAY, sessDone)
+  }, snapStr, DAY, sessDone, SHIFT)
   await page.goto(BASE + '/today', { waitUntil: 'networkidle2' })
   await wait(1200)
   return { browser, page }

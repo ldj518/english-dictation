@@ -31,12 +31,17 @@ for f in index.html sw.js manifest.json icons/apple-touch-icon.png icons/icon-19
 done
 echo "清单 $(wc -l < "$MAN") 个文件"
 
+# 除 index.html 以外的静态 html（如 paper/u6.html 练习纸）也是本地直推：
+# 一来它们不在清单里，二来 Pages 上 *.html 会 308 跳转到无扩展名地址，
+# 远端用 curl 拉回来的会是一份空的/壳文件（2026-12-18 练习纸就这么丢过）。
+PAGES=$(cd "$DIST" && find . -name '*.html' -not -path './index.html' | sed 's|^\./||' | sort)
+
 # 页面壳和 SW 直接从本地上传：两者不到 7KB，传得动；
 # 而 https://…/index.html 在 Pages 上是 308 跳转，用 curl 拉会落成 0 字节空文件。
-for f in index.html sw.js; do
-  ssh -i "$KEY" -o StrictHostKeyChecking=no root@$HOST "cat > /var/www/t/$f" < "$DIST/$f"
+for f in index.html sw.js $PAGES; do
+  ssh -i "$KEY" -o StrictHostKeyChecking=no root@$HOST "mkdir -p \$(dirname /var/www/t/$f) && cat > /var/www/t/$f" < "$DIST/$f"
 done
-echo "已推送 index.html / sw.js（$(stat -c%s "$DIST/index.html")B / $(stat -c%s "$DIST/sw.js")B）"
+echo "已推送 index.html / sw.js${PAGES:+ / $PAGES}（$(stat -c%s "$DIST/index.html")B / $(stat -c%s "$DIST/sw.js")B）"
 
 ssh -i "$KEY" -o StrictHostKeyChecking=no root@$HOST "cat > /tmp/sync-list.txt" < "$MAN"
 

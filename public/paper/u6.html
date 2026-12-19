@@ -15,6 +15,8 @@ header{position:sticky;top:0;z-index:30;background:rgba(255,255,255,.94);backdro
 .hd{max-width:860px;margin:0 auto;display:flex;align-items:center;gap:10px;padding:12px 14px}
 .hd h1{margin:0;font-size:16px;font-weight:700;flex:1}
 .hd a{font-size:13px;color:var(--blue);font-weight:600;text-decoration:none}
+.hdBtn{font-size:13px;font-weight:700;color:var(--blue);background:var(--blue-soft);border:0;border-radius:999px;padding:6px 11px}
+[hidden]{display:none!important}
 nav{display:flex;gap:6px;overflow:auto;padding:10px 12px 0;max-width:860px;margin:0 auto}
 nav button{white-space:nowrap;padding:8px 12px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--sub);font-size:14px;font-weight:600}
 nav button.on{background:var(--blue);border-color:var(--blue);color:#fff}
@@ -140,21 +142,23 @@ table.gt .gw2{font-weight:700}
 <header><div class="hd">
   <h1>Unit 6 周末听写练习</h1>
   <a href="/">回首页 ›</a>
+  <button id="parentEntry" class="hdBtn">🔒 家长 ›</button>
+  <button id="parentLock" class="hdBtn" hidden>← 孩子端</button>
 </div></header>
 
 <nav class="no-print">
-  <button data-t="paper" class="on">练习纸</button>
-  <button data-t="listen">听音写词</button>
+  <button data-t="listen" class="on">听音写词</button>
   <button data-t="zh">看中文写词</button>
-  <button data-t="wordlist">词表点读</button>
-  <button data-t="grade">拍照判题</button>
-  <button data-t="key">答案</button>
+  <button data-t="paper" data-parent="1" hidden>练习纸</button>
+  <button data-t="wordlist" data-parent="1" hidden>词表点读</button>
+  <button data-t="grade" data-parent="1" hidden>拍照判题</button>
+  <button data-t="key" data-parent="1" hidden>答案</button>
 </nav>
 
 <div class="wrap">
 
   <!-- ── 练习纸 ── -->
-  <section id="paper" class="tab on">
+  <section id="paper" class="tab">
     <div class="card no-print">
       <div class="note">
         一共 <b>54 个词、23 个句子</b>（Unit 6），顺序已<b>打乱</b>；抄写纸、听写纸、手机报听写、看中文、答案共用同一套题号。
@@ -180,26 +184,26 @@ table.gt .gw2{font-weight:700}
       <div class="snote">先在手机上「词表点读」听一遍、跟读一遍，再照抄：每个英文抄 <b>2</b> 遍、中文抄 <b>1</b> 遍。抄完收起来，再拿听写纸。</div>
       <div class="cols">
         <div class="col">
-      <div class="cp"><div class="cph"><span class="cno">1</span><b>borrow</b><span class="ccn">借</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">2</span><b>ah</b><span class="ccn">啊（表示高兴、惊奇等）</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">3</span><b>bedroom</b><span class="ccn">卧室</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">4</span><b>nod</b><span class="ccn">v.点头</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">5</span><b>arrival</b><span class="ccn">到达</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">6</span><b>be careful with</b><span class="ccn">注意；当心</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">7</span><b>bathroom</b><span class="ccn">浴室；洗手间</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">8</span><b>journey</b><span class="ccn">旅行；历程 v.旅行</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">9</span><b>note</b><span class="ccn">笔记；记录；便条 v.注意；指出</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">1</span><b>biscuit</b><span class="ccn">饼干</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">2</span><b>arrival</b><span class="ccn">到达</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">3</span><b>hang up</b><span class="ccn">挂起；挂断电话</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">4</span><b>pack</b><span class="ccn">打包；收拾</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">5</span><b>give sb a lift</b><span class="ccn">开车顺便送某人</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">6</span><b>decorate</b><span class="ccn">装饰；装潢</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">7</span><b>living room</b><span class="ccn">客厅</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">8</span><b>poster</b><span class="ccn">海报</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">9</span><b>lift</b><span class="ccn">举起；抬起 n.搭便车；电梯</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
         </div>
         <div class="col">
-      <div class="cp"><div class="cph"><span class="cno">10</span><b>decorate</b><span class="ccn">装饰；装潢</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">11</span><b>paper-cut</b><span class="ccn">剪纸</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">12</span><b>rubbish</b><span class="ccn">垃圾</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">13</span><b>scissors</b><span class="ccn">剪刀</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">14</span><b>pack up</b><span class="ccn">打包</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">15</span><b>take notes</b><span class="ccn">做笔记</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">16</span><b>clean up</b><span class="ccn">清扫</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">17</span><b>movie</b><span class="ccn">电影</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">18</span><b>hang up</b><span class="ccn">挂起；挂断电话</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">10</span><b>joke</b><span class="ccn">笑话 v.开玩笑</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">11</span><b>treasure hunt</b><span class="ccn">寻宝游戏</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">12</span><b>pack up</b><span class="ccn">打包</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">13</span><b>cover</b><span class="ccn">遮盖；包括 n.遮盖物；封皮</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">14</span><b>until</b><span class="ccn">到……时；直到……为止</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">15</span><b>community</b><span class="ccn">社区；社团</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">16</span><b>mm</b><span class="ccn">嗯（表示喜欢、同意等）</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">17</span><b>borrow</b><span class="ccn">借</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">18</span><b>plan</b><span class="ccn">策划；打算 n.计划；方案</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
         </div>
       </div>
     </div>
@@ -209,26 +213,26 @@ table.gt .gw2{font-weight:700}
       <div class="snote">先在手机上「词表点读」听一遍、跟读一遍，再照抄：每个英文抄 <b>2</b> 遍、中文抄 <b>1</b> 遍。抄完收起来，再拿听写纸。</div>
       <div class="cols">
         <div class="col">
-      <div class="cp"><div class="cph"><span class="cno">19</span><b>living room</b><span class="ccn">客厅</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">20</span><b>luggage</b><span class="ccn">行李</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">21</span><b>childish</b><span class="ccn">孩子的；孩子气的；稚嫩的</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">22</span><b>joke</b><span class="ccn">笑话 v.开玩笑</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">23</span><b>add sth to sth</b><span class="ccn">把……加入……</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">24</span><b>sort</b><span class="ccn">把……分类；整理 n.种类</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">25</span><b>invite</b><span class="ccn">邀请</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">26</span><b>pull</b><span class="ccn">v.拉；拖；拽</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">27</span><b>mm</b><span class="ccn">嗯（表示喜欢、同意等）</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">19</span><b>bathroom</b><span class="ccn">浴室；洗手间</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">20</span><b>familiar</b><span class="ccn">熟悉的</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">21</span><b>nod</b><span class="ccn">v.点头</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">22</span><b>text</b><span class="ccn">正文；文本 v.（用手机给某人）发短信</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">23</span><b>be careful with</b><span class="ccn">注意；当心</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">24</span><b>movie</b><span class="ccn">电影</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">25</span><b>scissors</b><span class="ccn">剪刀</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">26</span><b>clean up</b><span class="ccn">清扫</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">27</span><b>dead</b><span class="ccn">不运行的；死的</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
         </div>
         <div class="col">
-      <div class="cp"><div class="cph"><span class="cno">28</span><b>several</b><span class="ccn">几个；一些</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">29</span><b>the movies</b><span class="ccn">电影院；电影产业</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">28</span><b>ah</b><span class="ccn">啊（表示高兴、惊奇等）</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">29</span><b>luggage</b><span class="ccn">行李</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
       <div class="cp"><div class="cph"><span class="cno">30</span><b>describe</b><span class="ccn">描述；形容</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">31</span><b>yet</b><span class="ccn">（用于否定句和疑问句）还 conj.但是</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">32</span><b>glue</b><span class="ccn">胶水 v.粘贴</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">33</span><b>pack</b><span class="ccn">打包；收拾</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">34</span><b>balcony</b><span class="ccn">阳台</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">35</span><b>cover</b><span class="ccn">遮盖；包括 n.遮盖物；封皮</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">36</span><b>wise</b><span class="ccn">明智的；高明的</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">31</span><b>balcony</b><span class="ccn">阳台</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">32</span><b>add sth to sth</b><span class="ccn">把……加入……</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">33</span><b>go shopping</b><span class="ccn">去购物</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">34</span><b>the movies</b><span class="ccn">电影院；电影产业</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">35</span><b>hunt</b><span class="ccn">搜寻；打猎 n.搜寻；狩猎</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">36</span><b>treasure</b><span class="ccn">宝物；财富 v.珍视</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
         </div>
       </div>
     </div>
@@ -238,26 +242,26 @@ table.gt .gw2{font-weight:700}
       <div class="snote">先在手机上「词表点读」听一遍、跟读一遍，再照抄：每个英文抄 <b>2</b> 遍、中文抄 <b>1</b> 遍。抄完收起来，再拿听写纸。</div>
       <div class="cols">
         <div class="col">
-      <div class="cp"><div class="cph"><span class="cno">37</span><b>hunt</b><span class="ccn">搜寻；打猎 n.搜寻；狩猎</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">38</span><b>dead</b><span class="ccn">不运行的；死的</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">39</span><b>familiar</b><span class="ccn">熟悉的</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">40</span><b>biscuit</b><span class="ccn">饼干</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">41</span><b>community</b><span class="ccn">社区；社团</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">42</span><b>treasure</b><span class="ccn">宝物；财富 v.珍视</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">43</span><b>almost</b><span class="ccn">差不多；几乎</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">44</span><b>poster</b><span class="ccn">海报</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">45</span><b>text</b><span class="ccn">正文；文本 v.（用手机给某人）发短信</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">37</span><b>several</b><span class="ccn">几个；一些</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">38</span><b>take notes</b><span class="ccn">做笔记</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">39</span><b>journey</b><span class="ccn">旅行；历程 v.旅行</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">40</span><b>share sth with sb</b><span class="ccn">把……与……分享</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">41</span><b>add</b><span class="ccn">添加；加</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">42</span><b>childish</b><span class="ccn">孩子的；孩子气的；稚嫩的</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">43</span><b>sort</b><span class="ccn">把……分类；整理 n.种类</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">44</span><b>writer</b><span class="ccn">作者</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">45</span><b>bedroom</b><span class="ccn">卧室</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
         </div>
         <div class="col">
-      <div class="cp"><div class="cph"><span class="cno">46</span><b>give sb a lift</b><span class="ccn">开车顺便送某人</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">47</span><b>writer</b><span class="ccn">作者</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">48</span><b>until</b><span class="ccn">到……时；直到……为止</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">49</span><b>plan</b><span class="ccn">策划；打算 n.计划；方案</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">50</span><b>go shopping</b><span class="ccn">去购物</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">51</span><b>treasure hunt</b><span class="ccn">寻宝游戏</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">52</span><b>lift</b><span class="ccn">举起；抬起 n.搭便车；电梯</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">53</span><b>share sth with sb</b><span class="ccn">把……与……分享</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
-      <div class="cp"><div class="cph"><span class="cno">54</span><b>add</b><span class="ccn">添加；加</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">46</span><b>glue</b><span class="ccn">胶水 v.粘贴</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">47</span><b>rubbish</b><span class="ccn">垃圾</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">48</span><b>almost</b><span class="ccn">差不多；几乎</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">49</span><b>pull</b><span class="ccn">v.拉；拖；拽</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">50</span><b>yet</b><span class="ccn">（用于否定句和疑问句）还 conj.但是</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">51</span><b>wise</b><span class="ccn">明智的；高明的</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">52</span><b>paper-cut</b><span class="ccn">剪纸</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">53</span><b>note</b><span class="ccn">笔记；记录；便条 v.注意；指出</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
+      <div class="cp"><div class="cph"><span class="cno">54</span><b>invite</b><span class="ccn">邀请</span></div><div class="cpl"><em>英×2</em><span></span><span></span></div><div class="cpl"><em>中×1</em><span></span></div></div>
         </div>
       </div>
     </div>
@@ -330,102 +334,102 @@ table.gt .gw2{font-weight:700}
     <div class="sheet" data-sheet="zh">
       <div class="shead"><span class="stitle">Unit 6 看中文写词（1–27）</span><span class="smeta">日期 ______　对 ____ / 27</span></div>
       <div class="rule"><b>✍ 字迹规则（不按要求按错算）：</b>字母写进四线格，不连笔、不出格；写错划一道横线重写，不涂黑；看不清按错算，<b>罚写 4 遍</b>；整卷太潦草（工整分 &lt; 70）错词各加罚 1 遍。</div>
-        <div class="zi"><span class="no">1</span><span class="zc">借</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">2</span><span class="zc">啊（表示高兴、惊奇等）</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">3</span><span class="zc">卧室</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">4</span><span class="zc">v.点头</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">5</span><span class="zc">到达</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">6</span><span class="zc">注意；当心</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">7</span><span class="zc">浴室；洗手间</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">8</span><span class="zc">旅行；历程 v.旅行</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">9</span><span class="zc">笔记；记录；便条 v.注意；指出</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">10</span><span class="zc">装饰；装潢</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">11</span><span class="zc">剪纸</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">12</span><span class="zc">垃圾</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">13</span><span class="zc">剪刀</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">14</span><span class="zc">打包</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">15</span><span class="zc">做笔记</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">16</span><span class="zc">清扫</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">17</span><span class="zc">电影</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">18</span><span class="zc">挂起；挂断电话</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">19</span><span class="zc">客厅</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">20</span><span class="zc">行李</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">21</span><span class="zc">孩子的；孩子气的；稚嫩的</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">22</span><span class="zc">笑话 v.开玩笑</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">23</span><span class="zc">把……加入……</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">24</span><span class="zc">把……分类；整理 n.种类</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">25</span><span class="zc">邀请</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">26</span><span class="zc">v.拉；拖；拽</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">27</span><span class="zc">嗯（表示喜欢、同意等）</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">1</span><span class="zc">饼干</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">2</span><span class="zc">到达</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">3</span><span class="zc">挂起；挂断电话</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">4</span><span class="zc">打包；收拾</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">5</span><span class="zc">开车顺便送某人</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">6</span><span class="zc">装饰；装潢</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">7</span><span class="zc">客厅</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">8</span><span class="zc">海报</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">9</span><span class="zc">举起；抬起 n.搭便车；电梯</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">10</span><span class="zc">笑话 v.开玩笑</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">11</span><span class="zc">寻宝游戏</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">12</span><span class="zc">打包</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">13</span><span class="zc">遮盖；包括 n.遮盖物；封皮</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">14</span><span class="zc">到……时；直到……为止</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">15</span><span class="zc">社区；社团</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">16</span><span class="zc">嗯（表示喜欢、同意等）</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">17</span><span class="zc">借</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">18</span><span class="zc">策划；打算 n.计划；方案</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">19</span><span class="zc">浴室；洗手间</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">20</span><span class="zc">熟悉的</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">21</span><span class="zc">v.点头</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">22</span><span class="zc">正文；文本 v.（用手机给某人）发短信</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">23</span><span class="zc">注意；当心</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">24</span><span class="zc">电影</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">25</span><span class="zc">剪刀</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">26</span><span class="zc">清扫</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">27</span><span class="zc">不运行的；死的</span><div class="g4"></div></div>
     </div>
 
     <div class="sheet" data-sheet="zh">
       <div class="shead"><span class="stitle">Unit 6 看中文写词（28–54）</span><span class="smeta">日期 ______　对 ____ / 27</span></div>
       <div class="rule"><b>✍ 字迹规则（不按要求按错算）：</b>字母写进四线格，不连笔、不出格；写错划一道横线重写，不涂黑；看不清按错算，<b>罚写 4 遍</b>；整卷太潦草（工整分 &lt; 70）错词各加罚 1 遍。</div>
-        <div class="zi"><span class="no">28</span><span class="zc">几个；一些</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">29</span><span class="zc">电影院；电影产业</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">28</span><span class="zc">啊（表示高兴、惊奇等）</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">29</span><span class="zc">行李</span><div class="g4"></div></div>
         <div class="zi"><span class="no">30</span><span class="zc">描述；形容</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">31</span><span class="zc">（用于否定句和疑问句）还 conj.但是</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">32</span><span class="zc">胶水 v.粘贴</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">33</span><span class="zc">打包；收拾</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">34</span><span class="zc">阳台</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">35</span><span class="zc">遮盖；包括 n.遮盖物；封皮</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">36</span><span class="zc">明智的；高明的</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">37</span><span class="zc">搜寻；打猎 n.搜寻；狩猎</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">38</span><span class="zc">不运行的；死的</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">39</span><span class="zc">熟悉的</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">40</span><span class="zc">饼干</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">41</span><span class="zc">社区；社团</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">42</span><span class="zc">宝物；财富 v.珍视</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">43</span><span class="zc">差不多；几乎</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">44</span><span class="zc">海报</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">45</span><span class="zc">正文；文本 v.（用手机给某人）发短信</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">46</span><span class="zc">开车顺便送某人</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">47</span><span class="zc">作者</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">48</span><span class="zc">到……时；直到……为止</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">49</span><span class="zc">策划；打算 n.计划；方案</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">50</span><span class="zc">去购物</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">51</span><span class="zc">寻宝游戏</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">52</span><span class="zc">举起；抬起 n.搭便车；电梯</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">53</span><span class="zc">把……与……分享</span><div class="g4"></div></div>
-        <div class="zi"><span class="no">54</span><span class="zc">添加；加</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">31</span><span class="zc">阳台</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">32</span><span class="zc">把……加入……</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">33</span><span class="zc">去购物</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">34</span><span class="zc">电影院；电影产业</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">35</span><span class="zc">搜寻；打猎 n.搜寻；狩猎</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">36</span><span class="zc">宝物；财富 v.珍视</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">37</span><span class="zc">几个；一些</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">38</span><span class="zc">做笔记</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">39</span><span class="zc">旅行；历程 v.旅行</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">40</span><span class="zc">把……与……分享</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">41</span><span class="zc">添加；加</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">42</span><span class="zc">孩子的；孩子气的；稚嫩的</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">43</span><span class="zc">把……分类；整理 n.种类</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">44</span><span class="zc">作者</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">45</span><span class="zc">卧室</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">46</span><span class="zc">胶水 v.粘贴</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">47</span><span class="zc">垃圾</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">48</span><span class="zc">差不多；几乎</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">49</span><span class="zc">v.拉；拖；拽</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">50</span><span class="zc">（用于否定句和疑问句）还 conj.但是</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">51</span><span class="zc">明智的；高明的</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">52</span><span class="zc">剪纸</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">53</span><span class="zc">笔记；记录；便条 v.注意；指出</span><div class="g4"></div></div>
+        <div class="zi"><span class="no">54</span><span class="zc">邀请</span><div class="g4"></div></div>
     </div>
 
     <div class="sheet" data-sheet="fill">
       <div class="shead"><span class="stitle">Unit 6 句子填空（1–12）</span><span class="smeta">对 ____ / 12</span></div>
       <div class="snote">把横线换成正确的单词（<b>词形要变的一起写对</b>）。句子就是课文里的原句。</div>
-      <div class="fill"><div class="fen"><span class="no">1</span> Where did the <i class="bl"></i> go for the Spring Festival?</div><div class="fcn">作者在春节时去了哪里？</div></div>
-      <div class="fill"><div class="fen"><span class="no">2</span> Can I stay out <i class="bl"></i> eleven?</div><div class="fcn">我可以在外面待到十一点吗？</div></div>
-      <div class="fill"><div class="fen"><span class="no">3</span> It was fun to <i class="bl"></i> your room last month.</div><div class="fcn">上个月一起布置你的房间真的很有意思。</div></div>
-      <div class="fill"><div class="fen"><span class="no">4</span> We want to <i class="bl"></i> the animals and paint the walls with warm colours.</div><div class="fcn">我们想把这些动物遮住，给墙壁涂上暖色调。</div></div>
-      <div class="fill"><div class="fen"><span class="no">5</span> <i class="bl"></i> days later when we were leaving, Grandma held my hands and asked us, "Will you come home more often?"</div><div class="fcn">几天后，我们准备离开时，外婆拉着我的手问我们：“你们会常回家看看吗？”</div></div>
-      <div class="fill"><div class="fen"><span class="no">6</span> Grandpa helped us <i class="bl"></i> the heavy <i class="bl"></i> into the house.</div><div class="fcn">外公帮我们把沉重的行李拉进屋里。</div></div>
-      <div class="fill"><div class="fen"><span class="no">7</span> Dad, could you please give me a <i class="bl"></i> to the shop this afternoon?</div><div class="fcn">爸爸，今天下午你能载我去商店吗？</div></div>
-      <div class="fill"><div class="fen"><span class="no">8</span> Can I go to the <i class="bl"></i>?</div><div class="fcn">我可以去看电影吗？</div></div>
+      <div class="fill"><div class="fen"><span class="no">1</span> We want to <i class="bl"></i> the animals and paint the walls with warm colours.</div><div class="fcn">我们想把这些动物遮住，给墙壁涂上暖色调。</div></div>
+      <div class="fill"><div class="fen"><span class="no">2</span> Can I go to the <i class="bl"></i>?</div><div class="fcn">我可以去看电影吗？</div></div>
+      <div class="fill"><div class="fen"><span class="no">3</span> "<i class="bl"></i>, the <i class="bl"></i> taste of home!" said Mum.</div><div class="fcn">“嗯，这就是熟悉的家的味道！”妈妈感慨道。</div></div>
+      <div class="fill"><div class="fen"><span class="no">4</span> Grandpa helped us <i class="bl"></i> the heavy <i class="bl"></i> into the house.</div><div class="fcn">外公帮我们把沉重的行李拉进屋里。</div></div>
+      <div class="fill"><div class="fen"><span class="no">5</span> Wait <i class="bl"></i> the elders are seated before taking your seat, and wait for them to start eating first.</div><div class="fcn">等长辈落座后再入座，在他们动筷后再开吃。</div></div>
+      <div class="fill"><div class="fen"><span class="no">6</span> During the dinner, my uncle told us some <i class="bl"></i> and we had a good laugh.</div><div class="fcn">吃饭的时候，舅舅还讲了几个笑话，把我们逗得哈哈大笑。</div></div>
+      <div class="fill"><div class="fen"><span class="no">7</span> <i class="bl"></i> days later when we were leaving, Grandma held my hands and asked us, "Will you come home more often?"</div><div class="fcn">几天后，我们准备离开时，外婆拉着我的手问我们：“你们会常回家看看吗？”</div></div>
+      <div class="fill"><div class="fen"><span class="no">8</span> Yes, but now we need to get ready for their <i class="bl"></i>.</div><div class="fcn">是啊，不过现在我们得为他们的到来做准备。</div></div>
       <div class="fill"><div class="fen"><span class="no">9</span> Well, it's not "grandma clean" <i class="bl"></i>!</div><div class="fcn">不过还没达到“奶奶标准的干净”！</div></div>
-      <div class="fill"><div class="fen"><span class="no">10</span> Sorry, Jim, but you have to <i class="bl"></i> up your things first.</div><div class="fcn">抱歉，吉姆，你得先把东西打包好。</div></div>
-      <div class="fill"><div class="fen"><span class="no">11</span> Wait <i class="bl"></i> the elders are seated before taking your seat, and wait for them to start eating first.</div><div class="fcn">等长辈落座后再入座，在他们动筷后再开吃。</div></div>
+      <div class="fill"><div class="fen"><span class="no">10</span> In the <i class="bl"></i>, what words are used to <i class="bl"></i> people's feelings?</div><div class="fcn">文中用了哪些词汇描述人物的情感？</div></div>
+      <div class="fill"><div class="fen"><span class="no">11</span> Mum nodded, with tears in her eyes.</div><div class="fcn">妈妈点了点头，眼中噙着泪水。</div></div>
       <div class="fill"><div class="fen"><span class="no">12</span> "<i class="bl"></i>, home again!" said Mum with a smile on her face.</div><div class="fcn">“啊，又回家了！”妈妈脸上带着微笑说。</div></div>
     </div>
 
     <div class="sheet" data-sheet="fill">
       <div class="shead"><span class="stitle">Unit 6 句子填空（13–23）</span><span class="smeta">对 ____ / 11</span></div>
-      <div class="fill"><div class="fen"><span class="no">13</span> During the dinner, my uncle told us some <i class="bl"></i> and we had a good laugh.</div><div class="fcn">吃饭的时候，舅舅还讲了几个笑话，把我们逗得哈哈大笑。</div></div>
-      <div class="fill"><div class="fen"><span class="no">14</span> Mum nodded, with tears in her eyes.</div><div class="fcn">妈妈点了点头，眼中噙着泪水。</div></div>
-      <div class="fill"><div class="fen"><span class="no">15</span> "<i class="bl"></i>, the <i class="bl"></i> taste of home!" said Mum.</div><div class="fcn">“嗯，这就是熟悉的家的味道！”妈妈感慨道。</div></div>
+      <div class="fill"><div class="fen"><span class="no">13</span> Grandpa helped us <i class="bl"></i> our <i class="bl"></i> into the house.</div><div class="fcn">外公帮我们把沉重的行李拉进屋里。</div></div>
+      <div class="fill"><div class="fen"><span class="no">14</span> Where did the <i class="bl"></i> go for the Spring Festival?</div><div class="fcn">作者在春节时去了哪里？</div></div>
+      <div class="fill"><div class="fen"><span class="no">15</span> Dad, could you please give me a <i class="bl"></i> to the shop this afternoon?</div><div class="fcn">爸爸，今天下午你能载我去商店吗？</div></div>
       <div class="fill"><div class="fen"><span class="no">16</span> Sorry, I have to clean the <i class="bl"></i> now.</div><div class="fcn">抱歉，我现在得打扫浴室。</div></div>
       <div class="fill"><div class="fen"><span class="no">17</span> There are cute animals on them, but the animals look too <i class="bl"></i> for us.</div><div class="fcn">上面有一些可爱的动物，但这些动物对我们来说太幼稚了。</div></div>
-      <div class="fill"><div class="fen"><span class="no">18</span> In the <i class="bl"></i>, what words are used to <i class="bl"></i> people's feelings?</div><div class="fcn">文中用了哪些词汇描述人物的情感？</div></div>
-      <div class="fill"><div class="fen"><span class="no">19</span> Yes, but now we need to get ready for their <i class="bl"></i>.</div><div class="fcn">是啊，不过现在我们得为他们的到来做准备。</div></div>
-      <div class="fill"><div class="fen"><span class="no">20</span> Helen, can I <i class="bl"></i> your chess set?</div><div class="fcn">海伦，我能借下你的棋具吗？</div></div>
-      <div class="fill"><div class="fen"><span class="no">21</span> Mum, can I <i class="bl"></i> my friends to our new house?</div><div class="fcn">妈妈，我可以邀请朋友们来我们的新家吗？</div></div>
-      <div class="fill"><div class="fen"><span class="no">22</span> <i class="bl"></i> your mouth with your hand when using a toothpick.</div><div class="fcn">使用牙签时要用手遮住嘴巴。</div></div>
-      <div class="fill"><div class="fen"><span class="no">23</span> Grandpa helped us <i class="bl"></i> our <i class="bl"></i> into the house.</div><div class="fcn">外公帮我们把沉重的行李拉进屋里。</div></div>
+      <div class="fill"><div class="fen"><span class="no">18</span> <i class="bl"></i> your mouth with your hand when using a toothpick.</div><div class="fcn">使用牙签时要用手遮住嘴巴。</div></div>
+      <div class="fill"><div class="fen"><span class="no">19</span> Helen, can I <i class="bl"></i> your chess set?</div><div class="fcn">海伦，我能借下你的棋具吗？</div></div>
+      <div class="fill"><div class="fen"><span class="no">20</span> Can I stay out <i class="bl"></i> eleven?</div><div class="fcn">我可以在外面待到十一点吗？</div></div>
+      <div class="fill"><div class="fen"><span class="no">21</span> It was fun to <i class="bl"></i> your room last month.</div><div class="fcn">上个月一起布置你的房间真的很有意思。</div></div>
+      <div class="fill"><div class="fen"><span class="no">22</span> Mum, can I <i class="bl"></i> my friends to our new house?</div><div class="fcn">妈妈，我可以邀请朋友们来我们的新家吗？</div></div>
+      <div class="fill"><div class="fen"><span class="no">23</span> Sorry, Jim, but you have to <i class="bl"></i> up your things first.</div><div class="fcn">抱歉，吉姆，你得先把东西打包好。</div></div>
     </div>
   </section>
 
   <!-- ── 听音写词 ── -->
-  <section id="listen" class="tab">
+  <section id="listen" class="tab on">
     <div class="card">
       <div class="note">手机放音频，在听写纸上按题号写。<b>屏幕只出题号，不出英文。</b>每词播两遍，中间停 1 秒，播完停 6 秒给写。</div>
       <div class="btnrow" id="rdBtns"></div>
@@ -521,9 +525,9 @@ table.gt .gw2{font-weight:700}
 </div>
 
 <script>
-const DATA = {"items": [{"i": 1, "w": "borrow", "cn": "借", "a": "words/0e223139c9fc.mp3"}, {"i": 2, "w": "ah", "cn": "啊（表示高兴、惊奇等）", "a": "words/5a50f6087d5d.mp3"}, {"i": 3, "w": "bedroom", "cn": "卧室", "a": "words/cb5adda901ea.mp3"}, {"i": 4, "w": "nod", "cn": "v.点头", "a": "words/0bd000aab0c1.mp3"}, {"i": 5, "w": "arrival", "cn": "到达", "a": "words/a24927a906ff.mp3"}, {"i": 6, "w": "be careful with", "cn": "注意；当心", "a": "words/aa15e6d0d403.mp3"}, {"i": 7, "w": "bathroom", "cn": "浴室；洗手间", "a": "words/53394f17be58.mp3"}, {"i": 8, "w": "journey", "cn": "旅行；历程 v.旅行", "a": "words/fb078b436273.mp3"}, {"i": 9, "w": "note", "cn": "笔记；记录；便条 v.注意；指出", "a": "words/f49c8632cada.mp3"}, {"i": 10, "w": "decorate", "cn": "装饰；装潢", "a": "words/53787b508287.mp3"}, {"i": 11, "w": "paper-cut", "cn": "剪纸", "a": "words/5f57fbda6160.mp3"}, {"i": 12, "w": "rubbish", "cn": "垃圾", "a": "words/dddedfaec80a.mp3"}, {"i": 13, "w": "scissors", "cn": "剪刀", "a": "words/325dd6040baa.mp3"}, {"i": 14, "w": "pack up", "cn": "打包", "a": "words/7b698ee65fe9.mp3"}, {"i": 15, "w": "take notes", "cn": "做笔记", "a": "words/7687447a9ef9.mp3"}, {"i": 16, "w": "clean up", "cn": "清扫", "a": "words/4def1fdf6b8d.mp3"}, {"i": 17, "w": "movie", "cn": "电影", "a": "words/4173ea269162.mp3"}, {"i": 18, "w": "hang up", "cn": "挂起；挂断电话", "a": "words/4233e9d1c7ac.mp3"}, {"i": 19, "w": "living room", "cn": "客厅", "a": "words/1ebeaab06327.mp3"}, {"i": 20, "w": "luggage", "cn": "行李", "a": "words/4c0bff974c91.mp3"}, {"i": 21, "w": "childish", "cn": "孩子的；孩子气的；稚嫩的", "a": "words/db7d399559b0.mp3"}, {"i": 22, "w": "joke", "cn": "笑话 v.开玩笑", "a": "words/160e645ac465.mp3"}, {"i": 23, "w": "add sth to sth", "cn": "把……加入……", "a": "words/350395989d04.mp3"}, {"i": 24, "w": "sort", "cn": "把……分类；整理 n.种类", "a": "words/ad3326216b81.mp3"}, {"i": 25, "w": "invite", "cn": "邀请", "a": "words/af302aacabe0.mp3"}, {"i": 26, "w": "pull", "cn": "v.拉；拖；拽", "a": "words/95d8dc0796c1.mp3"}, {"i": 27, "w": "mm", "cn": "嗯（表示喜欢、同意等）", "a": "words/87c35bb79ad9.mp3"}, {"i": 28, "w": "several", "cn": "几个；一些", "a": "words/8d5a37e636a7.mp3"}, {"i": 29, "w": "the movies", "cn": "电影院；电影产业", "a": "words/727c739bbc4d.mp3"}, {"i": 30, "w": "describe", "cn": "描述；形容", "a": "words/228ae53e6e15.mp3"}, {"i": 31, "w": "yet", "cn": "（用于否定句和疑问句）还 conj.但是", "a": "words/11d8ea41121e.mp3"}, {"i": 32, "w": "glue", "cn": "胶水 v.粘贴", "a": "words/7a5e515aeaaa.mp3"}, {"i": 33, "w": "pack", "cn": "打包；收拾", "a": "words/91c7f6070928.mp3"}, {"i": 34, "w": "balcony", "cn": "阳台", "a": "words/d605ade92dd4.mp3"}, {"i": 35, "w": "cover", "cn": "遮盖；包括 n.遮盖物；封皮", "a": "words/55974cfccbdc.mp3"}, {"i": 36, "w": "wise", "cn": "明智的；高明的", "a": "words/1a3475a9904d.mp3"}, {"i": 37, "w": "hunt", "cn": "搜寻；打猎 n.搜寻；狩猎", "a": "words/103471ad3c36.mp3"}, {"i": 38, "w": "dead", "cn": "不运行的；死的", "a": "words/f7ac604c2e7a.mp3"}, {"i": 39, "w": "familiar", "cn": "熟悉的", "a": "words/34e9786efe57.mp3"}, {"i": 40, "w": "biscuit", "cn": "饼干", "a": "words/a9736753718c.mp3"}, {"i": 41, "w": "community", "cn": "社区；社团", "a": "words/dd16ccb88a57.mp3"}, {"i": 42, "w": "treasure", "cn": "宝物；财富 v.珍视", "a": "words/7b20fe5f8b86.mp3"}, {"i": 43, "w": "almost", "cn": "差不多；几乎", "a": "words/f5c5cff028fc.mp3"}, {"i": 44, "w": "poster", "cn": "海报", "a": "words/28bd76cbbe4d.mp3"}, {"i": 45, "w": "text", "cn": "正文；文本 v.（用手机给某人）发短信", "a": "words/95b0d8874fdc.mp3"}, {"i": 46, "w": "give sb a lift", "cn": "开车顺便送某人", "a": "words/b991c8ace4d0.mp3"}, {"i": 47, "w": "writer", "cn": "作者", "a": "words/1527860531c9.mp3"}, {"i": 48, "w": "until", "cn": "到……时；直到……为止", "a": "words/c491dafecce2.mp3"}, {"i": 49, "w": "plan", "cn": "策划；打算 n.计划；方案", "a": "words/865e99b142fa.mp3"}, {"i": 50, "w": "go shopping", "cn": "去购物", "a": "words/cebd0b3eee5d.mp3"}, {"i": 51, "w": "treasure hunt", "cn": "寻宝游戏", "a": "words/b80c8bd9a357.mp3"}, {"i": 52, "w": "lift", "cn": "举起；抬起 n.搭便车；电梯", "a": "words/a7d5a2160889.mp3"}, {"i": 53, "w": "share sth with sb", "cn": "把……与……分享", "a": "words/9df225966ead.mp3"}, {"i": 54, "w": "add", "cn": "添加；加", "a": "words/4b94e69be2ef.mp3"}], "sents": [{"i": 1, "id": "u6-16", "h": "Where did the <i class=\"bl\"><\/i> go for the Spring Festival?", "cn": "作者在春节时去了哪里？", "full": "Where did the writer go for the Spring Festival?", "words": ["writer"], "hit": ["writer"]}, {"i": 2, "id": "u6-08", "h": "Can I stay out <i class=\"bl\"><\/i> eleven?", "cn": "我可以在外面待到十一点吗？", "full": "Can I stay out until eleven?", "words": ["until"], "hit": ["until"]}, {"i": 3, "id": "u6-19", "h": "It was fun to <i class=\"bl\"><\/i> your room last month.", "cn": "上个月一起布置你的房间真的很有意思。", "full": "It was fun to decorate your room last month.", "words": ["decorate"], "hit": ["decorate"]}, {"i": 4, "id": "u6-21", "h": "We want to <i class=\"bl\"><\/i> the animals and paint the walls with warm colours.", "cn": "我们想把这些动物遮住，给墙壁涂上暖色调。", "full": "We want to cover the animals and paint the walls with warm colours.", "words": ["cover"], "hit": ["cover"]}, {"i": 5, "id": "u6-14", "h": "<i class=\"bl\"><\/i> days later when we were leaving, Grandma held my hands and asked us, \"Will you come home more often?\"", "cn": "几天后，我们准备离开时，外婆拉着我的手问我们：“你们会常回家看看吗？”", "full": "Several days later when we were leaving, Grandma held my hands and asked us, \"Will you come home more often?\"", "words": ["several"], "hit": ["Several"]}, {"i": 6, "id": "u6-10", "h": "Grandpa helped us <i class=\"bl\"><\/i> the heavy <i class=\"bl\"><\/i> into the house.", "cn": "外公帮我们把沉重的行李拉进屋里。", "full": "Grandpa helped us pull the heavy luggage into the house.", "words": ["pull", "luggage"], "hit": ["pull", "luggage"]}, {"i": 7, "id": "u6-05", "h": "Dad, could you please give me a <i class=\"bl\"><\/i> to the shop this afternoon?", "cn": "爸爸，今天下午你能载我去商店吗？", "full": "Dad, could you please give me a lift to the shop this afternoon?", "words": ["lift"], "hit": ["lift"]}, {"i": 8, "id": "u6-09", "h": "Can I go to the <i class=\"bl\"><\/i>?", "cn": "我可以去看电影吗？", "full": "Can I go to the movies?", "words": ["movie"], "hit": ["movies"]}, {"i": 9, "id": "u6-04", "h": "Well, it's not \"grandma clean\" <i class=\"bl\"><\/i>!", "cn": "不过还没达到“奶奶标准的干净”！", "full": "Well, it's not \"grandma clean\" yet!", "words": ["yet"], "hit": ["yet"]}, {"i": 10, "id": "u6-07", "h": "Sorry, Jim, but you have to <i class=\"bl\"><\/i> up your things first.", "cn": "抱歉，吉姆，你得先把东西打包好。", "full": "Sorry, Jim, but you have to pack up your things first.", "words": ["pack"], "hit": ["pack"]}, {"i": 11, "id": "u6-22", "h": "Wait <i class=\"bl\"><\/i> the elders are seated before taking your seat, and wait for them to start eating first.", "cn": "等长辈落座后再入座，在他们动筷后再开吃。", "full": "Wait until the elders are seated before taking your seat, and wait for them to start eating first.", "words": ["until"], "hit": ["until"]}, {"i": 12, "id": "u6-11", "h": "\"<i class=\"bl\"><\/i>, home again!\" said Mum with a smile on her face.", "cn": "“啊，又回家了！”妈妈脸上带着微笑说。", "full": "\"Ah, home again!\" said Mum with a smile on her face.", "words": ["ah"], "hit": ["Ah"]}, {"i": 13, "id": "u6-13", "h": "During the dinner, my uncle told us some <i class=\"bl\"><\/i> and we had a good laugh.", "cn": "吃饭的时候，舅舅还讲了几个笑话，把我们逗得哈哈大笑。", "full": "During the dinner, my uncle told us some jokes and we had a good laugh.", "words": ["joke"], "hit": ["jokes"]}, {"i": 14, "id": "u6-15", "h": "Mum nodded, with tears in her eyes.", "cn": "妈妈点了点头，眼中噙着泪水。", "full": "Mum nodded, with tears in her eyes.", "words": ["nod"], "hit": []}, {"i": 15, "id": "u6-12", "h": "\"<i class=\"bl\"><\/i>, the <i class=\"bl\"><\/i> taste of home!\" said Mum.", "cn": "“嗯，这就是熟悉的家的味道！”妈妈感慨道。", "full": "\"Mm, the familiar taste of home!\" said Mum.", "words": ["mm", "familiar"], "hit": ["Mm", "familiar"]}, {"i": 16, "id": "u6-01", "h": "Sorry, I have to clean the <i class=\"bl\"><\/i> now.", "cn": "抱歉，我现在得打扫浴室。", "full": "Sorry, I have to clean the bathroom now.", "words": ["bathroom"], "hit": ["bathroom"]}, {"i": 17, "id": "u6-20", "h": "There are cute animals on them, but the animals look too <i class=\"bl\"><\/i> for us.", "cn": "上面有一些可爱的动物，但这些动物对我们来说太幼稚了。", "full": "There are cute animals on them, but the animals look too childish for us.", "words": ["childish"], "hit": ["childish"]}, {"i": 18, "id": "u6-17", "h": "In the <i class=\"bl\"><\/i>, what words are used to <i class=\"bl\"><\/i> people's feelings?", "cn": "文中用了哪些词汇描述人物的情感？", "full": "In the text, what words are used to describe people's feelings?", "words": ["text", "describe"], "hit": ["text", "describe"]}, {"i": 19, "id": "u6-03", "h": "Yes, but now we need to get ready for their <i class=\"bl\"><\/i>.", "cn": "是啊，不过现在我们得为他们的到来做准备。", "full": "Yes, but now we need to get ready for their arrival.", "words": ["arrival"], "hit": ["arrival"]}, {"i": 20, "id": "u6-06", "h": "Helen, can I <i class=\"bl\"><\/i> your chess set?", "cn": "海伦，我能借下你的棋具吗？", "full": "Helen, can I borrow your chess set?", "words": ["borrow"], "hit": ["borrow"]}, {"i": 21, "id": "u6-02", "h": "Mum, can I <i class=\"bl\"><\/i> my friends to our new house?", "cn": "妈妈，我可以邀请朋友们来我们的新家吗？", "full": "Mum, can I invite my friends to our new house?", "words": ["invite"], "hit": ["invite"]}, {"i": 22, "id": "u6-23", "h": "<i class=\"bl\"><\/i> your mouth with your hand when using a toothpick.", "cn": "使用牙签时要用手遮住嘴巴。", "full": "Cover your mouth with your hand when using a toothpick.", "words": ["cover"], "hit": ["Cover"]}, {"i": 23, "id": "u6-18", "h": "Grandpa helped us <i class=\"bl\"><\/i> our <i class=\"bl\"><\/i> into the house.", "cn": "外公帮我们把沉重的行李拉进屋里。", "full": "Grandpa helped us pull our luggage into the house.", "words": ["pull", "luggage"], "hit": ["pull", "luggage"]}]};
+const DATA = {"items": [{"i": 1, "w": "biscuit", "cn": "饼干", "a": "words/a9736753718c.mp3"}, {"i": 2, "w": "arrival", "cn": "到达", "a": "words/a24927a906ff.mp3"}, {"i": 3, "w": "hang up", "cn": "挂起；挂断电话", "a": "words/4233e9d1c7ac.mp3"}, {"i": 4, "w": "pack", "cn": "打包；收拾", "a": "words/91c7f6070928.mp3"}, {"i": 5, "w": "give sb a lift", "cn": "开车顺便送某人", "a": "words/b991c8ace4d0.mp3"}, {"i": 6, "w": "decorate", "cn": "装饰；装潢", "a": "words/53787b508287.mp3"}, {"i": 7, "w": "living room", "cn": "客厅", "a": "words/1ebeaab06327.mp3"}, {"i": 8, "w": "poster", "cn": "海报", "a": "words/28bd76cbbe4d.mp3"}, {"i": 9, "w": "lift", "cn": "举起；抬起 n.搭便车；电梯", "a": "words/a7d5a2160889.mp3"}, {"i": 10, "w": "joke", "cn": "笑话 v.开玩笑", "a": "words/160e645ac465.mp3"}, {"i": 11, "w": "treasure hunt", "cn": "寻宝游戏", "a": "words/b80c8bd9a357.mp3"}, {"i": 12, "w": "pack up", "cn": "打包", "a": "words/7b698ee65fe9.mp3"}, {"i": 13, "w": "cover", "cn": "遮盖；包括 n.遮盖物；封皮", "a": "words/55974cfccbdc.mp3"}, {"i": 14, "w": "until", "cn": "到……时；直到……为止", "a": "words/c491dafecce2.mp3"}, {"i": 15, "w": "community", "cn": "社区；社团", "a": "words/dd16ccb88a57.mp3"}, {"i": 16, "w": "mm", "cn": "嗯（表示喜欢、同意等）", "a": "words/87c35bb79ad9.mp3"}, {"i": 17, "w": "borrow", "cn": "借", "a": "words/0e223139c9fc.mp3"}, {"i": 18, "w": "plan", "cn": "策划；打算 n.计划；方案", "a": "words/865e99b142fa.mp3"}, {"i": 19, "w": "bathroom", "cn": "浴室；洗手间", "a": "words/53394f17be58.mp3"}, {"i": 20, "w": "familiar", "cn": "熟悉的", "a": "words/34e9786efe57.mp3"}, {"i": 21, "w": "nod", "cn": "v.点头", "a": "words/0bd000aab0c1.mp3"}, {"i": 22, "w": "text", "cn": "正文；文本 v.（用手机给某人）发短信", "a": "words/95b0d8874fdc.mp3"}, {"i": 23, "w": "be careful with", "cn": "注意；当心", "a": "words/aa15e6d0d403.mp3"}, {"i": 24, "w": "movie", "cn": "电影", "a": "words/4173ea269162.mp3"}, {"i": 25, "w": "scissors", "cn": "剪刀", "a": "words/325dd6040baa.mp3"}, {"i": 26, "w": "clean up", "cn": "清扫", "a": "words/4def1fdf6b8d.mp3"}, {"i": 27, "w": "dead", "cn": "不运行的；死的", "a": "words/f7ac604c2e7a.mp3"}, {"i": 28, "w": "ah", "cn": "啊（表示高兴、惊奇等）", "a": "words/5a50f6087d5d.mp3"}, {"i": 29, "w": "luggage", "cn": "行李", "a": "words/4c0bff974c91.mp3"}, {"i": 30, "w": "describe", "cn": "描述；形容", "a": "words/228ae53e6e15.mp3"}, {"i": 31, "w": "balcony", "cn": "阳台", "a": "words/d605ade92dd4.mp3"}, {"i": 32, "w": "add sth to sth", "cn": "把……加入……", "a": "words/350395989d04.mp3"}, {"i": 33, "w": "go shopping", "cn": "去购物", "a": "words/cebd0b3eee5d.mp3"}, {"i": 34, "w": "the movies", "cn": "电影院；电影产业", "a": "words/727c739bbc4d.mp3"}, {"i": 35, "w": "hunt", "cn": "搜寻；打猎 n.搜寻；狩猎", "a": "words/103471ad3c36.mp3"}, {"i": 36, "w": "treasure", "cn": "宝物；财富 v.珍视", "a": "words/7b20fe5f8b86.mp3"}, {"i": 37, "w": "several", "cn": "几个；一些", "a": "words/8d5a37e636a7.mp3"}, {"i": 38, "w": "take notes", "cn": "做笔记", "a": "words/7687447a9ef9.mp3"}, {"i": 39, "w": "journey", "cn": "旅行；历程 v.旅行", "a": "words/fb078b436273.mp3"}, {"i": 40, "w": "share sth with sb", "cn": "把……与……分享", "a": "words/9df225966ead.mp3"}, {"i": 41, "w": "add", "cn": "添加；加", "a": "words/4b94e69be2ef.mp3"}, {"i": 42, "w": "childish", "cn": "孩子的；孩子气的；稚嫩的", "a": "words/db7d399559b0.mp3"}, {"i": 43, "w": "sort", "cn": "把……分类；整理 n.种类", "a": "words/ad3326216b81.mp3"}, {"i": 44, "w": "writer", "cn": "作者", "a": "words/1527860531c9.mp3"}, {"i": 45, "w": "bedroom", "cn": "卧室", "a": "words/cb5adda901ea.mp3"}, {"i": 46, "w": "glue", "cn": "胶水 v.粘贴", "a": "words/7a5e515aeaaa.mp3"}, {"i": 47, "w": "rubbish", "cn": "垃圾", "a": "words/dddedfaec80a.mp3"}, {"i": 48, "w": "almost", "cn": "差不多；几乎", "a": "words/f5c5cff028fc.mp3"}, {"i": 49, "w": "pull", "cn": "v.拉；拖；拽", "a": "words/95d8dc0796c1.mp3"}, {"i": 50, "w": "yet", "cn": "（用于否定句和疑问句）还 conj.但是", "a": "words/11d8ea41121e.mp3"}, {"i": 51, "w": "wise", "cn": "明智的；高明的", "a": "words/1a3475a9904d.mp3"}, {"i": 52, "w": "paper-cut", "cn": "剪纸", "a": "words/5f57fbda6160.mp3"}, {"i": 53, "w": "note", "cn": "笔记；记录；便条 v.注意；指出", "a": "words/f49c8632cada.mp3"}, {"i": 54, "w": "invite", "cn": "邀请", "a": "words/af302aacabe0.mp3"}], "sents": [{"i": 1, "id": "u6-21", "h": "We want to <i class=\"bl\"><\/i> the animals and paint the walls with warm colours.", "cn": "我们想把这些动物遮住，给墙壁涂上暖色调。", "full": "We want to cover the animals and paint the walls with warm colours.", "words": ["cover"], "hit": ["cover"]}, {"i": 2, "id": "u6-09", "h": "Can I go to the <i class=\"bl\"><\/i>?", "cn": "我可以去看电影吗？", "full": "Can I go to the movies?", "words": ["movie"], "hit": ["movies"]}, {"i": 3, "id": "u6-12", "h": "\"<i class=\"bl\"><\/i>, the <i class=\"bl\"><\/i> taste of home!\" said Mum.", "cn": "“嗯，这就是熟悉的家的味道！”妈妈感慨道。", "full": "\"Mm, the familiar taste of home!\" said Mum.", "words": ["mm", "familiar"], "hit": ["Mm", "familiar"]}, {"i": 4, "id": "u6-10", "h": "Grandpa helped us <i class=\"bl\"><\/i> the heavy <i class=\"bl\"><\/i> into the house.", "cn": "外公帮我们把沉重的行李拉进屋里。", "full": "Grandpa helped us pull the heavy luggage into the house.", "words": ["pull", "luggage"], "hit": ["pull", "luggage"]}, {"i": 5, "id": "u6-22", "h": "Wait <i class=\"bl\"><\/i> the elders are seated before taking your seat, and wait for them to start eating first.", "cn": "等长辈落座后再入座，在他们动筷后再开吃。", "full": "Wait until the elders are seated before taking your seat, and wait for them to start eating first.", "words": ["until"], "hit": ["until"]}, {"i": 6, "id": "u6-13", "h": "During the dinner, my uncle told us some <i class=\"bl\"><\/i> and we had a good laugh.", "cn": "吃饭的时候，舅舅还讲了几个笑话，把我们逗得哈哈大笑。", "full": "During the dinner, my uncle told us some jokes and we had a good laugh.", "words": ["joke"], "hit": ["jokes"]}, {"i": 7, "id": "u6-14", "h": "<i class=\"bl\"><\/i> days later when we were leaving, Grandma held my hands and asked us, \"Will you come home more often?\"", "cn": "几天后，我们准备离开时，外婆拉着我的手问我们：“你们会常回家看看吗？”", "full": "Several days later when we were leaving, Grandma held my hands and asked us, \"Will you come home more often?\"", "words": ["several"], "hit": ["Several"]}, {"i": 8, "id": "u6-03", "h": "Yes, but now we need to get ready for their <i class=\"bl\"><\/i>.", "cn": "是啊，不过现在我们得为他们的到来做准备。", "full": "Yes, but now we need to get ready for their arrival.", "words": ["arrival"], "hit": ["arrival"]}, {"i": 9, "id": "u6-04", "h": "Well, it's not \"grandma clean\" <i class=\"bl\"><\/i>!", "cn": "不过还没达到“奶奶标准的干净”！", "full": "Well, it's not \"grandma clean\" yet!", "words": ["yet"], "hit": ["yet"]}, {"i": 10, "id": "u6-17", "h": "In the <i class=\"bl\"><\/i>, what words are used to <i class=\"bl\"><\/i> people's feelings?", "cn": "文中用了哪些词汇描述人物的情感？", "full": "In the text, what words are used to describe people's feelings?", "words": ["text", "describe"], "hit": ["text", "describe"]}, {"i": 11, "id": "u6-15", "h": "Mum nodded, with tears in her eyes.", "cn": "妈妈点了点头，眼中噙着泪水。", "full": "Mum nodded, with tears in her eyes.", "words": ["nod"], "hit": []}, {"i": 12, "id": "u6-11", "h": "\"<i class=\"bl\"><\/i>, home again!\" said Mum with a smile on her face.", "cn": "“啊，又回家了！”妈妈脸上带着微笑说。", "full": "\"Ah, home again!\" said Mum with a smile on her face.", "words": ["ah"], "hit": ["Ah"]}, {"i": 13, "id": "u6-18", "h": "Grandpa helped us <i class=\"bl\"><\/i> our <i class=\"bl\"><\/i> into the house.", "cn": "外公帮我们把沉重的行李拉进屋里。", "full": "Grandpa helped us pull our luggage into the house.", "words": ["pull", "luggage"], "hit": ["pull", "luggage"]}, {"i": 14, "id": "u6-16", "h": "Where did the <i class=\"bl\"><\/i> go for the Spring Festival?", "cn": "作者在春节时去了哪里？", "full": "Where did the writer go for the Spring Festival?", "words": ["writer"], "hit": ["writer"]}, {"i": 15, "id": "u6-05", "h": "Dad, could you please give me a <i class=\"bl\"><\/i> to the shop this afternoon?", "cn": "爸爸，今天下午你能载我去商店吗？", "full": "Dad, could you please give me a lift to the shop this afternoon?", "words": ["lift"], "hit": ["lift"]}, {"i": 16, "id": "u6-01", "h": "Sorry, I have to clean the <i class=\"bl\"><\/i> now.", "cn": "抱歉，我现在得打扫浴室。", "full": "Sorry, I have to clean the bathroom now.", "words": ["bathroom"], "hit": ["bathroom"]}, {"i": 17, "id": "u6-20", "h": "There are cute animals on them, but the animals look too <i class=\"bl\"><\/i> for us.", "cn": "上面有一些可爱的动物，但这些动物对我们来说太幼稚了。", "full": "There are cute animals on them, but the animals look too childish for us.", "words": ["childish"], "hit": ["childish"]}, {"i": 18, "id": "u6-23", "h": "<i class=\"bl\"><\/i> your mouth with your hand when using a toothpick.", "cn": "使用牙签时要用手遮住嘴巴。", "full": "Cover your mouth with your hand when using a toothpick.", "words": ["cover"], "hit": ["Cover"]}, {"i": 19, "id": "u6-06", "h": "Helen, can I <i class=\"bl\"><\/i> your chess set?", "cn": "海伦，我能借下你的棋具吗？", "full": "Helen, can I borrow your chess set?", "words": ["borrow"], "hit": ["borrow"]}, {"i": 20, "id": "u6-08", "h": "Can I stay out <i class=\"bl\"><\/i> eleven?", "cn": "我可以在外面待到十一点吗？", "full": "Can I stay out until eleven?", "words": ["until"], "hit": ["until"]}, {"i": 21, "id": "u6-19", "h": "It was fun to <i class=\"bl\"><\/i> your room last month.", "cn": "上个月一起布置你的房间真的很有意思。", "full": "It was fun to decorate your room last month.", "words": ["decorate"], "hit": ["decorate"]}, {"i": 22, "id": "u6-02", "h": "Mum, can I <i class=\"bl\"><\/i> my friends to our new house?", "cn": "妈妈，我可以邀请朋友们来我们的新家吗？", "full": "Mum, can I invite my friends to our new house?", "words": ["invite"], "hit": ["invite"]}, {"i": 23, "id": "u6-07", "h": "Sorry, Jim, but you have to <i class=\"bl\"><\/i> up your things first.", "cn": "抱歉，吉姆，你得先把东西打包好。", "full": "Sorry, Jim, but you have to pack up your things first.", "words": ["pack"], "hit": ["pack"]}]};
 const ITEMS = DATA.items, SENTS = DATA.sents;
-const KEY_B64 = 'PGRpdiBjbGFzcz0iY2FyZCI+CiAgICAgIDxkaXYgY2xhc3M9InNoZWFkIj48c3BhbiBjbGFzcz0ic3RpdGxlIj7nrZTmoYggwrcg5ZCs5YaZIDU0IOivjTwvc3Bhbj48c3BhbiBjbGFzcz0ic21ldGEiPuWutumVv+aguOWvueeUqCDCtyDpopjlj7fkuI7lkKzlhpnnurjkuIDoh7Q8L3NwYW4+PC9kaXY+CiAgICAgIDxkaXYgY2xhc3M9ImtleXdyYXAiPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+MTwvYj4gYm9ycm93PC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+MjwvYj4gYWg8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj4zPC9iPiBiZWRyb29tPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+NDwvYj4gbm9kPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+NTwvYj4gYXJyaXZhbDwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjY8L2I+IGJlIGNhcmVmdWwgd2l0aDwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjc8L2I+IGJhdGhyb29tPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+ODwvYj4gam91cm5leTwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjk8L2I+IG5vdGU8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj4xMDwvYj4gZGVjb3JhdGU8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj4xMTwvYj4gcGFwZXItY3V0PC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+MTI8L2I+IHJ1YmJpc2g8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj4xMzwvYj4gc2Npc3NvcnM8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj4xNDwvYj4gcGFjayB1cDwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjE1PC9iPiB0YWtlIG5vdGVzPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+MTY8L2I+IGNsZWFuIHVwPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+MTc8L2I+IG1vdmllPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+MTg8L2I+IGhhbmcgdXA8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj4xOTwvYj4gbGl2aW5nIHJvb208L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj4yMDwvYj4gbHVnZ2FnZTwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjIxPC9iPiBjaGlsZGlzaDwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjIyPC9iPiBqb2tlPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+MjM8L2I+IGFkZCBzdGggdG8gc3RoPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+MjQ8L2I+IHNvcnQ8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj4yNTwvYj4gaW52aXRlPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+MjY8L2I+IHB1bGw8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj4yNzwvYj4gbW08L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj4yODwvYj4gc2V2ZXJhbDwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjI5PC9iPiB0aGUgbW92aWVzPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+MzA8L2I+IGRlc2NyaWJlPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+MzE8L2I+IHlldDwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjMyPC9iPiBnbHVlPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+MzM8L2I+IHBhY2s8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj4zNDwvYj4gYmFsY29ueTwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjM1PC9iPiBjb3Zlcjwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjM2PC9iPiB3aXNlPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+Mzc8L2I+IGh1bnQ8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj4zODwvYj4gZGVhZDwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjM5PC9iPiBmYW1pbGlhcjwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjQwPC9iPiBiaXNjdWl0PC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+NDE8L2I+IGNvbW11bml0eTwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjQyPC9iPiB0cmVhc3VyZTwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjQzPC9iPiBhbG1vc3Q8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj40NDwvYj4gcG9zdGVyPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+NDU8L2I+IHRleHQ8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj40NjwvYj4gZ2l2ZSBzYiBhIGxpZnQ8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj40NzwvYj4gd3JpdGVyPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+NDg8L2I+IHVudGlsPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+NDk8L2I+IHBsYW48L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj41MDwvYj4gZ28gc2hvcHBpbmc8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj41MTwvYj4gdHJlYXN1cmUgaHVudDwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjUyPC9iPiBsaWZ0PC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+NTM8L2I+IHNoYXJlIHN0aCB3aXRoIHNiPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+NTQ8L2I+IGFkZDwvc3Bhbj4KICAgICAgPC9kaXY+CiAgICAgIDxkaXYgc3R5bGU9ImhlaWdodDoxMnB4Ij48L2Rpdj4KICAgICAgPGRpdiBjbGFzcz0ic2hlYWQiPjxzcGFuIGNsYXNzPSJzdGl0bGUiPuetlOahiCDCtyDlj6XlrZDloavnqbo8L3NwYW4+PHNwYW4gY2xhc3M9InNtZXRhIj7mi6zlj7fph4zmmK/mjJbmjonnmoTor408L3NwYW4+PC9kaXY+CiAgICAgIDxkaXYgY2xhc3M9ImtzIj48Yj4xLjwvYj4gV2hlcmUgZGlkIHRoZSB3cml0ZXIgZ28gZm9yIHRoZSBTcHJpbmcgRmVzdGl2YWw/PHNwYW4gY2xhc3M9ImtzdyI+77yId3JpdGVy77yJPC9zcGFuPjwvZGl2PgogICAgICAgIDxkaXYgY2xhc3M9ImtzIj48Yj4yLjwvYj4gQ2FuIEkgc3RheSBvdXQgdW50aWwgZWxldmVuPzxzcGFuIGNsYXNzPSJrc3ciPu+8iHVudGls77yJPC9zcGFuPjwvZGl2PgogICAgICAgIDxkaXYgY2xhc3M9ImtzIj48Yj4zLjwvYj4gSXQgd2FzIGZ1biB0byBkZWNvcmF0ZSB5b3VyIHJvb20gbGFzdCBtb250aC48c3BhbiBjbGFzcz0ia3N3Ij7vvIhkZWNvcmF0Ze+8iTwvc3Bhbj48L2Rpdj4KICAgICAgICA8ZGl2IGNsYXNzPSJrcyI+PGI+NC48L2I+IFdlIHdhbnQgdG8gY292ZXIgdGhlIGFuaW1hbHMgYW5kIHBhaW50IHRoZSB3YWxscyB3aXRoIHdhcm0gY29sb3Vycy48c3BhbiBjbGFzcz0ia3N3Ij7vvIhjb3Zlcu+8iTwvc3Bhbj48L2Rpdj4KICAgICAgICA8ZGl2IGNsYXNzPSJrcyI+PGI+NS48L2I+IFNldmVyYWwgZGF5cyBsYXRlciB3aGVuIHdlIHdlcmUgbGVhdmluZywgR3JhbmRtYSBoZWxkIG15IGhhbmRzIGFuZCBhc2tlZCB1cywgIldpbGwgeW91IGNvbWUgaG9tZSBtb3JlIG9mdGVuPyI8c3BhbiBjbGFzcz0ia3N3Ij7vvIhTZXZlcmFs77yJPC9zcGFuPjwvZGl2PgogICAgICAgIDxkaXYgY2xhc3M9ImtzIj48Yj42LjwvYj4gR3JhbmRwYSBoZWxwZWQgdXMgcHVsbCB0aGUgaGVhdnkgbHVnZ2FnZSBpbnRvIHRoZSBob3VzZS48c3BhbiBjbGFzcz0ia3N3Ij7vvIhwdWxsLCBsdWdnYWdl77yJPC9zcGFuPjwvZGl2PgogICAgICAgIDxkaXYgY2xhc3M9ImtzIj48Yj43LjwvYj4gRGFkLCBjb3VsZCB5b3UgcGxlYXNlIGdpdmUgbWUgYSBsaWZ0IHRvIHRoZSBzaG9wIHRoaXMgYWZ0ZXJub29uPzxzcGFuIGNsYXNzPSJrc3ciPu+8iGxpZnTvvIk8L3NwYW4+PC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0ia3MiPjxiPjguPC9iPiBDYW4gSSBnbyB0byB0aGUgbW92aWVzPzxzcGFuIGNsYXNzPSJrc3ciPu+8iG1vdmllc++8iTwvc3Bhbj48L2Rpdj4KICAgICAgICA8ZGl2IGNsYXNzPSJrcyI+PGI+OS48L2I+IFdlbGwsIGl0J3Mgbm90ICJncmFuZG1hIGNsZWFuIiB5ZXQhPHNwYW4gY2xhc3M9ImtzdyI+77yIeWV077yJPC9zcGFuPjwvZGl2PgogICAgICAgIDxkaXYgY2xhc3M9ImtzIj48Yj4xMC48L2I+IFNvcnJ5LCBKaW0sIGJ1dCB5b3UgaGF2ZSB0byBwYWNrIHVwIHlvdXIgdGhpbmdzIGZpcnN0LjxzcGFuIGNsYXNzPSJrc3ciPu+8iHBhY2vvvIk8L3NwYW4+PC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0ia3MiPjxiPjExLjwvYj4gV2FpdCB1bnRpbCB0aGUgZWxkZXJzIGFyZSBzZWF0ZWQgYmVmb3JlIHRha2luZyB5b3VyIHNlYXQsIGFuZCB3YWl0IGZvciB0aGVtIHRvIHN0YXJ0IGVhdGluZyBmaXJzdC48c3BhbiBjbGFzcz0ia3N3Ij7vvIh1bnRpbO+8iTwvc3Bhbj48L2Rpdj4KICAgICAgICA8ZGl2IGNsYXNzPSJrcyI+PGI+MTIuPC9iPiAiQWgsIGhvbWUgYWdhaW4hIiBzYWlkIE11bSB3aXRoIGEgc21pbGUgb24gaGVyIGZhY2UuPHNwYW4gY2xhc3M9ImtzdyI+77yIQWjvvIk8L3NwYW4+PC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0ia3MiPjxiPjEzLjwvYj4gRHVyaW5nIHRoZSBkaW5uZXIsIG15IHVuY2xlIHRvbGQgdXMgc29tZSBqb2tlcyBhbmQgd2UgaGFkIGEgZ29vZCBsYXVnaC48c3BhbiBjbGFzcz0ia3N3Ij7vvIhqb2tlc++8iTwvc3Bhbj48L2Rpdj4KICAgICAgICA8ZGl2IGNsYXNzPSJrcyI+PGI+MTQuPC9iPiBNdW0gbm9kZGVkLCB3aXRoIHRlYXJzIGluIGhlciBleWVzLjxzcGFuIGNsYXNzPSJrc3ciPu+8iOKAlO+8iTwvc3Bhbj48L2Rpdj4KICAgICAgICA8ZGl2IGNsYXNzPSJrcyI+PGI+MTUuPC9iPiAiTW0sIHRoZSBmYW1pbGlhciB0YXN0ZSBvZiBob21lISIgc2FpZCBNdW0uPHNwYW4gY2xhc3M9ImtzdyI+77yITW0sIGZhbWlsaWFy77yJPC9zcGFuPjwvZGl2PgogICAgICAgIDxkaXYgY2xhc3M9ImtzIj48Yj4xNi48L2I+IFNvcnJ5LCBJIGhhdmUgdG8gY2xlYW4gdGhlIGJhdGhyb29tIG5vdy48c3BhbiBjbGFzcz0ia3N3Ij7vvIhiYXRocm9vbe+8iTwvc3Bhbj48L2Rpdj4KICAgICAgICA8ZGl2IGNsYXNzPSJrcyI+PGI+MTcuPC9iPiBUaGVyZSBhcmUgY3V0ZSBhbmltYWxzIG9uIHRoZW0sIGJ1dCB0aGUgYW5pbWFscyBsb29rIHRvbyBjaGlsZGlzaCBmb3IgdXMuPHNwYW4gY2xhc3M9ImtzdyI+77yIY2hpbGRpc2jvvIk8L3NwYW4+PC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0ia3MiPjxiPjE4LjwvYj4gSW4gdGhlIHRleHQsIHdoYXQgd29yZHMgYXJlIHVzZWQgdG8gZGVzY3JpYmUgcGVvcGxlJ3MgZmVlbGluZ3M/PHNwYW4gY2xhc3M9ImtzdyI+77yIdGV4dCwgZGVzY3JpYmXvvIk8L3NwYW4+PC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0ia3MiPjxiPjE5LjwvYj4gWWVzLCBidXQgbm93IHdlIG5lZWQgdG8gZ2V0IHJlYWR5IGZvciB0aGVpciBhcnJpdmFsLjxzcGFuIGNsYXNzPSJrc3ciPu+8iGFycml2YWzvvIk8L3NwYW4+PC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0ia3MiPjxiPjIwLjwvYj4gSGVsZW4sIGNhbiBJIGJvcnJvdyB5b3VyIGNoZXNzIHNldD88c3BhbiBjbGFzcz0ia3N3Ij7vvIhib3Jyb3fvvIk8L3NwYW4+PC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0ia3MiPjxiPjIxLjwvYj4gTXVtLCBjYW4gSSBpbnZpdGUgbXkgZnJpZW5kcyB0byBvdXIgbmV3IGhvdXNlPzxzcGFuIGNsYXNzPSJrc3ciPu+8iGludml0Ze+8iTwvc3Bhbj48L2Rpdj4KICAgICAgICA8ZGl2IGNsYXNzPSJrcyI+PGI+MjIuPC9iPiBDb3ZlciB5b3VyIG1vdXRoIHdpdGggeW91ciBoYW5kIHdoZW4gdXNpbmcgYSB0b290aHBpY2suPHNwYW4gY2xhc3M9ImtzdyI+77yIQ292ZXLvvIk8L3NwYW4+PC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0ia3MiPjxiPjIzLjwvYj4gR3JhbmRwYSBoZWxwZWQgdXMgcHVsbCBvdXIgbHVnZ2FnZSBpbnRvIHRoZSBob3VzZS48c3BhbiBjbGFzcz0ia3N3Ij7vvIhwdWxsLCBsdWdnYWdl77yJPC9zcGFuPjwvZGl2PgogICAgPC9kaXY+';
+const KEY_B64 = 'PGRpdiBjbGFzcz0iY2FyZCI+CiAgICAgIDxkaXYgY2xhc3M9InNoZWFkIj48c3BhbiBjbGFzcz0ic3RpdGxlIj7nrZTmoYggwrcg5ZCs5YaZIDU0IOivjTwvc3Bhbj48c3BhbiBjbGFzcz0ic21ldGEiPuWutumVv+aguOWvueeUqCDCtyDpopjlj7fkuI7lkKzlhpnnurjkuIDoh7Q8L3NwYW4+PC9kaXY+CiAgICAgIDxkaXYgY2xhc3M9ImtleXdyYXAiPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+MTwvYj4gYmlzY3VpdDwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjI8L2I+IGFycml2YWw8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj4zPC9iPiBoYW5nIHVwPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+NDwvYj4gcGFjazwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjU8L2I+IGdpdmUgc2IgYSBsaWZ0PC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+NjwvYj4gZGVjb3JhdGU8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj43PC9iPiBsaXZpbmcgcm9vbTwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjg8L2I+IHBvc3Rlcjwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjk8L2I+IGxpZnQ8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj4xMDwvYj4gam9rZTwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjExPC9iPiB0cmVhc3VyZSBodW50PC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+MTI8L2I+IHBhY2sgdXA8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj4xMzwvYj4gY292ZXI8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj4xNDwvYj4gdW50aWw8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj4xNTwvYj4gY29tbXVuaXR5PC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+MTY8L2I+IG1tPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+MTc8L2I+IGJvcnJvdzwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjE4PC9iPiBwbGFuPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+MTk8L2I+IGJhdGhyb29tPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+MjA8L2I+IGZhbWlsaWFyPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+MjE8L2I+IG5vZDwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjIyPC9iPiB0ZXh0PC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+MjM8L2I+IGJlIGNhcmVmdWwgd2l0aDwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjI0PC9iPiBtb3ZpZTwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjI1PC9iPiBzY2lzc29yczwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjI2PC9iPiBjbGVhbiB1cDwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjI3PC9iPiBkZWFkPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+Mjg8L2I+IGFoPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+Mjk8L2I+IGx1Z2dhZ2U8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj4zMDwvYj4gZGVzY3JpYmU8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj4zMTwvYj4gYmFsY29ueTwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjMyPC9iPiBhZGQgc3RoIHRvIHN0aDwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjMzPC9iPiBnbyBzaG9wcGluZzwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjM0PC9iPiB0aGUgbW92aWVzPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+MzU8L2I+IGh1bnQ8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj4zNjwvYj4gdHJlYXN1cmU8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj4zNzwvYj4gc2V2ZXJhbDwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjM4PC9iPiB0YWtlIG5vdGVzPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+Mzk8L2I+IGpvdXJuZXk8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj40MDwvYj4gc2hhcmUgc3RoIHdpdGggc2I8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj40MTwvYj4gYWRkPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+NDI8L2I+IGNoaWxkaXNoPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+NDM8L2I+IHNvcnQ8L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj40NDwvYj4gd3JpdGVyPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+NDU8L2I+IGJlZHJvb208L3NwYW4+CiAgICAgICAgPHNwYW4gY2xhc3M9Imt3Ij48Yj40NjwvYj4gZ2x1ZTwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjQ3PC9iPiBydWJiaXNoPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+NDg8L2I+IGFsbW9zdDwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjQ5PC9iPiBwdWxsPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+NTA8L2I+IHlldDwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjUxPC9iPiB3aXNlPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+NTI8L2I+IHBhcGVyLWN1dDwvc3Bhbj4KICAgICAgICA8c3BhbiBjbGFzcz0ia3ciPjxiPjUzPC9iPiBub3RlPC9zcGFuPgogICAgICAgIDxzcGFuIGNsYXNzPSJrdyI+PGI+NTQ8L2I+IGludml0ZTwvc3Bhbj4KICAgICAgPC9kaXY+CiAgICAgIDxkaXYgc3R5bGU9ImhlaWdodDoxMnB4Ij48L2Rpdj4KICAgICAgPGRpdiBjbGFzcz0ic2hlYWQiPjxzcGFuIGNsYXNzPSJzdGl0bGUiPuetlOahiCDCtyDlj6XlrZDloavnqbo8L3NwYW4+PHNwYW4gY2xhc3M9InNtZXRhIj7mi6zlj7fph4zmmK/mjJbmjonnmoTor408L3NwYW4+PC9kaXY+CiAgICAgIDxkaXYgY2xhc3M9ImtzIj48Yj4xLjwvYj4gV2Ugd2FudCB0byBjb3ZlciB0aGUgYW5pbWFscyBhbmQgcGFpbnQgdGhlIHdhbGxzIHdpdGggd2FybSBjb2xvdXJzLjxzcGFuIGNsYXNzPSJrc3ciPu+8iGNvdmVy77yJPC9zcGFuPjwvZGl2PgogICAgICAgIDxkaXYgY2xhc3M9ImtzIj48Yj4yLjwvYj4gQ2FuIEkgZ28gdG8gdGhlIG1vdmllcz88c3BhbiBjbGFzcz0ia3N3Ij7vvIhtb3ZpZXPvvIk8L3NwYW4+PC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0ia3MiPjxiPjMuPC9iPiAiTW0sIHRoZSBmYW1pbGlhciB0YXN0ZSBvZiBob21lISIgc2FpZCBNdW0uPHNwYW4gY2xhc3M9ImtzdyI+77yITW0sIGZhbWlsaWFy77yJPC9zcGFuPjwvZGl2PgogICAgICAgIDxkaXYgY2xhc3M9ImtzIj48Yj40LjwvYj4gR3JhbmRwYSBoZWxwZWQgdXMgcHVsbCB0aGUgaGVhdnkgbHVnZ2FnZSBpbnRvIHRoZSBob3VzZS48c3BhbiBjbGFzcz0ia3N3Ij7vvIhwdWxsLCBsdWdnYWdl77yJPC9zcGFuPjwvZGl2PgogICAgICAgIDxkaXYgY2xhc3M9ImtzIj48Yj41LjwvYj4gV2FpdCB1bnRpbCB0aGUgZWxkZXJzIGFyZSBzZWF0ZWQgYmVmb3JlIHRha2luZyB5b3VyIHNlYXQsIGFuZCB3YWl0IGZvciB0aGVtIHRvIHN0YXJ0IGVhdGluZyBmaXJzdC48c3BhbiBjbGFzcz0ia3N3Ij7vvIh1bnRpbO+8iTwvc3Bhbj48L2Rpdj4KICAgICAgICA8ZGl2IGNsYXNzPSJrcyI+PGI+Ni48L2I+IER1cmluZyB0aGUgZGlubmVyLCBteSB1bmNsZSB0b2xkIHVzIHNvbWUgam9rZXMgYW5kIHdlIGhhZCBhIGdvb2QgbGF1Z2guPHNwYW4gY2xhc3M9ImtzdyI+77yIam9rZXPvvIk8L3NwYW4+PC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0ia3MiPjxiPjcuPC9iPiBTZXZlcmFsIGRheXMgbGF0ZXIgd2hlbiB3ZSB3ZXJlIGxlYXZpbmcsIEdyYW5kbWEgaGVsZCBteSBoYW5kcyBhbmQgYXNrZWQgdXMsICJXaWxsIHlvdSBjb21lIGhvbWUgbW9yZSBvZnRlbj8iPHNwYW4gY2xhc3M9ImtzdyI+77yIU2V2ZXJhbO+8iTwvc3Bhbj48L2Rpdj4KICAgICAgICA8ZGl2IGNsYXNzPSJrcyI+PGI+OC48L2I+IFllcywgYnV0IG5vdyB3ZSBuZWVkIHRvIGdldCByZWFkeSBmb3IgdGhlaXIgYXJyaXZhbC48c3BhbiBjbGFzcz0ia3N3Ij7vvIhhcnJpdmFs77yJPC9zcGFuPjwvZGl2PgogICAgICAgIDxkaXYgY2xhc3M9ImtzIj48Yj45LjwvYj4gV2VsbCwgaXQncyBub3QgImdyYW5kbWEgY2xlYW4iIHlldCE8c3BhbiBjbGFzcz0ia3N3Ij7vvIh5ZXTvvIk8L3NwYW4+PC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0ia3MiPjxiPjEwLjwvYj4gSW4gdGhlIHRleHQsIHdoYXQgd29yZHMgYXJlIHVzZWQgdG8gZGVzY3JpYmUgcGVvcGxlJ3MgZmVlbGluZ3M/PHNwYW4gY2xhc3M9ImtzdyI+77yIdGV4dCwgZGVzY3JpYmXvvIk8L3NwYW4+PC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0ia3MiPjxiPjExLjwvYj4gTXVtIG5vZGRlZCwgd2l0aCB0ZWFycyBpbiBoZXIgZXllcy48c3BhbiBjbGFzcz0ia3N3Ij7vvIjigJTvvIk8L3NwYW4+PC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0ia3MiPjxiPjEyLjwvYj4gIkFoLCBob21lIGFnYWluISIgc2FpZCBNdW0gd2l0aCBhIHNtaWxlIG9uIGhlciBmYWNlLjxzcGFuIGNsYXNzPSJrc3ciPu+8iEFo77yJPC9zcGFuPjwvZGl2PgogICAgICAgIDxkaXYgY2xhc3M9ImtzIj48Yj4xMy48L2I+IEdyYW5kcGEgaGVscGVkIHVzIHB1bGwgb3VyIGx1Z2dhZ2UgaW50byB0aGUgaG91c2UuPHNwYW4gY2xhc3M9ImtzdyI+77yIcHVsbCwgbHVnZ2FnZe+8iTwvc3Bhbj48L2Rpdj4KICAgICAgICA8ZGl2IGNsYXNzPSJrcyI+PGI+MTQuPC9iPiBXaGVyZSBkaWQgdGhlIHdyaXRlciBnbyBmb3IgdGhlIFNwcmluZyBGZXN0aXZhbD88c3BhbiBjbGFzcz0ia3N3Ij7vvIh3cml0ZXLvvIk8L3NwYW4+PC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0ia3MiPjxiPjE1LjwvYj4gRGFkLCBjb3VsZCB5b3UgcGxlYXNlIGdpdmUgbWUgYSBsaWZ0IHRvIHRoZSBzaG9wIHRoaXMgYWZ0ZXJub29uPzxzcGFuIGNsYXNzPSJrc3ciPu+8iGxpZnTvvIk8L3NwYW4+PC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0ia3MiPjxiPjE2LjwvYj4gU29ycnksIEkgaGF2ZSB0byBjbGVhbiB0aGUgYmF0aHJvb20gbm93LjxzcGFuIGNsYXNzPSJrc3ciPu+8iGJhdGhyb29t77yJPC9zcGFuPjwvZGl2PgogICAgICAgIDxkaXYgY2xhc3M9ImtzIj48Yj4xNy48L2I+IFRoZXJlIGFyZSBjdXRlIGFuaW1hbHMgb24gdGhlbSwgYnV0IHRoZSBhbmltYWxzIGxvb2sgdG9vIGNoaWxkaXNoIGZvciB1cy48c3BhbiBjbGFzcz0ia3N3Ij7vvIhjaGlsZGlzaO+8iTwvc3Bhbj48L2Rpdj4KICAgICAgICA8ZGl2IGNsYXNzPSJrcyI+PGI+MTguPC9iPiBDb3ZlciB5b3VyIG1vdXRoIHdpdGggeW91ciBoYW5kIHdoZW4gdXNpbmcgYSB0b290aHBpY2suPHNwYW4gY2xhc3M9ImtzdyI+77yIQ292ZXLvvIk8L3NwYW4+PC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0ia3MiPjxiPjE5LjwvYj4gSGVsZW4sIGNhbiBJIGJvcnJvdyB5b3VyIGNoZXNzIHNldD88c3BhbiBjbGFzcz0ia3N3Ij7vvIhib3Jyb3fvvIk8L3NwYW4+PC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0ia3MiPjxiPjIwLjwvYj4gQ2FuIEkgc3RheSBvdXQgdW50aWwgZWxldmVuPzxzcGFuIGNsYXNzPSJrc3ciPu+8iHVudGls77yJPC9zcGFuPjwvZGl2PgogICAgICAgIDxkaXYgY2xhc3M9ImtzIj48Yj4yMS48L2I+IEl0IHdhcyBmdW4gdG8gZGVjb3JhdGUgeW91ciByb29tIGxhc3QgbW9udGguPHNwYW4gY2xhc3M9ImtzdyI+77yIZGVjb3JhdGXvvIk8L3NwYW4+PC9kaXY+CiAgICAgICAgPGRpdiBjbGFzcz0ia3MiPjxiPjIyLjwvYj4gTXVtLCBjYW4gSSBpbnZpdGUgbXkgZnJpZW5kcyB0byBvdXIgbmV3IGhvdXNlPzxzcGFuIGNsYXNzPSJrc3ciPu+8iGludml0Ze+8iTwvc3Bhbj48L2Rpdj4KICAgICAgICA8ZGl2IGNsYXNzPSJrcyI+PGI+MjMuPC9iPiBTb3JyeSwgSmltLCBidXQgeW91IGhhdmUgdG8gcGFjayB1cCB5b3VyIHRoaW5ncyBmaXJzdC48c3BhbiBjbGFzcz0ia3N3Ij7vvIhwYWNr77yJPC9zcGFuPjwvZGl2PgogICAgPC9kaXY+';
 const PER = 18, ROUNDS = 3;
 window.__U6 = DATA;
 
@@ -540,9 +544,9 @@ function unlocked() {
   try { return Number(localStorage.getItem(UNTIL_KEY) || 0) > Date.now(); } catch (e) { return false; }
 }
 var pinResolve = null;
-function askPin(title) {
+function askPin(title, force) {
   return new Promise(function (resolve) {
-    if (unlocked()) return resolve(true);
+    if (!force && unlocked()) return resolve(true);
     pinResolve = resolve;
     el('pinTitle').textContent = title || '家长解锁';
     el('pinInput').value = ''; el('pinMsg').textContent = '';
@@ -588,22 +592,67 @@ function renderKey() {
   box.setAttribute('data-done', '1');
 }
 
-/* ── 页签 ── */
+/* ── 页签 + 孩子端/家长端（2026-12-19）──
+ * 默认孩子端：只有「听音写词 / 看中文写词」（听写、播放、出中文）。
+ * 练习纸（打印）、词表点读、拍照判题、答案只在家长模式出现。
+ * 家长入口每次都要输码；点「← 孩子端」清除解锁窗口并清空答案/判题结果。
+ */
 var tabs = [].slice.call(document.querySelectorAll('nav button'));
 var panels = [].slice.call(document.querySelectorAll('.tab'));
+var parentMode = false;
+
+function selectTab(t) {
+  var b = tabs.filter(function (x) { return x.dataset.t === t; })[0];
+  if (!b || b.hidden) return;
+  tabs.forEach(function (x) { x.classList.toggle('on', x === b); });
+  panels.forEach(function (p) { p.classList.toggle('on', p.id === t); });
+  window.scrollTo(0, 0);
+}
+
+function setMode(parent) {
+  parentMode = !!parent;
+  document.body.classList.toggle('parentMode', parentMode);
+  el('parentEntry').hidden = parentMode;
+  el('parentLock').hidden = !parentMode;
+  tabs.forEach(function (b) {
+    if (b.dataset.parent) b.hidden = !parentMode;
+  });
+  if (!parentMode) {
+    var cur = tabs.filter(function (x) { return x.classList.contains('on'); })[0];
+    if (!cur || cur.dataset.parent) selectTab('listen');
+  }
+}
+
+function lockToKid() {
+  try { localStorage.removeItem(UNTIL_KEY); } catch (e) {}
+  // 答案和判题结果一起清掉：下次家长解锁要重新渲染
+  el('key').innerHTML = '<div class="card no-print"><div class="note">🔒 答案只给家长看。点右上角「家长 ›」输入解锁码后才会显示。</div></div>';
+  el('key').removeAttribute('data-done');
+  el('phRes').innerHTML = '';
+  el('penaltyBody').innerHTML = '';
+  el('phMsg').textContent = '';
+  setMode(false);
+}
+
+el('parentEntry').addEventListener('click', async function () {
+  var ok = await askPin('家长入口', true);
+  if (!ok) return;
+  setMode(true);
+  selectTab('paper');
+});
+el('parentLock').addEventListener('click', lockToKid);
+
 tabs.forEach(function (b) {
   b.addEventListener('click', async function () {
     var t = b.dataset.t;
     if (t === 'key' || t === 'grade') {
       if (!unlocked()) {
-        var ok = await askPin((t === 'key' ? '答案' : '拍照判题') + ' · 家长解锁');
+        var ok = await askPin((t === 'key' ? '答案' : '拍照判题') + ' · 家长解锁', true);
         if (!ok) return;
       }
       if (t === 'key') renderKey();
     }
-    tabs.forEach(function (x) { x.classList.toggle('on', x === b); });
-    panels.forEach(function (p) { p.classList.toggle('on', p.id === t); });
-    window.scrollTo(0, 0);
+    selectTab(t);
   });
 });
 
@@ -899,6 +948,7 @@ function buildPenalty(pen) {
 
 paintRound();
 paintZh();
+setMode(false);   // 每次打开都是孩子端；家长点右上角「家长 ›」输码才出现打印/词表/判题/答案
 </script>
 </body>
 </html>

@@ -15,6 +15,8 @@ header{position:sticky;top:0;z-index:30;background:rgba(255,255,255,.94);backdro
 .hd{max-width:860px;margin:0 auto;display:flex;align-items:center;gap:10px;padding:12px 14px}
 .hd h1{margin:0;font-size:16px;font-weight:700;flex:1}
 .hd a{font-size:13px;color:var(--blue);font-weight:600;text-decoration:none}
+.hdBtn{font-size:13px;font-weight:700;color:var(--blue);background:var(--blue-soft);border:0;border-radius:999px;padding:6px 11px}
+[hidden]{display:none!important}
 nav{display:flex;gap:6px;overflow:auto;padding:10px 12px 0;max-width:860px;margin:0 auto}
 nav button{white-space:nowrap;padding:8px 12px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--sub);font-size:14px;font-weight:600}
 nav button.on{background:var(--blue);border-color:var(--blue);color:#fff}
@@ -140,21 +142,23 @@ table.gt .gw2{font-weight:700}
 <header><div class="hd">
   <h1>Unit 6 周末听写练习</h1>
   <a href="/">回首页 ›</a>
+  <button id="parentEntry" class="hdBtn">🔒 家长 ›</button>
+  <button id="parentLock" class="hdBtn" hidden>← 孩子端</button>
 </div></header>
 
 <nav class="no-print">
-  <button data-t="paper" class="on">练习纸</button>
-  <button data-t="listen">听音写词</button>
+  <button data-t="listen" class="on">听音写词</button>
   <button data-t="zh">看中文写词</button>
-  <button data-t="wordlist">词表点读</button>
-  <button data-t="grade">拍照判题</button>
-  <button data-t="key">答案</button>
+  <button data-t="paper" data-parent="1" hidden>练习纸</button>
+  <button data-t="wordlist" data-parent="1" hidden>词表点读</button>
+  <button data-t="grade" data-parent="1" hidden>拍照判题</button>
+  <button data-t="key" data-parent="1" hidden>答案</button>
 </nav>
 
 <div class="wrap">
 
   <!-- ── 练习纸 ── -->
-  <section id="paper" class="tab on">
+  <section id="paper" class="tab">
     <div class="card no-print">
       <div class="note">
         一共 <b>54 个词、23 个句子</b>（Unit 6），顺序已<b>打乱</b>；抄写纸、听写纸、手机报听写、看中文、答案共用同一套题号。
@@ -185,7 +189,7 @@ table.gt .gw2{font-weight:700}
   </section>
 
   <!-- ── 听音写词 ── -->
-  <section id="listen" class="tab">
+  <section id="listen" class="tab on">
     <div class="card">
       <div class="note">手机放音频，在听写纸上按题号写。<b>屏幕只出题号，不出英文。</b>每词播两遍，中间停 1 秒，播完停 6 秒给写。</div>
       <div class="btnrow" id="rdBtns"></div>
@@ -300,9 +304,9 @@ function unlocked() {
   try { return Number(localStorage.getItem(UNTIL_KEY) || 0) > Date.now(); } catch (e) { return false; }
 }
 var pinResolve = null;
-function askPin(title) {
+function askPin(title, force) {
   return new Promise(function (resolve) {
-    if (unlocked()) return resolve(true);
+    if (!force && unlocked()) return resolve(true);
     pinResolve = resolve;
     el('pinTitle').textContent = title || '家长解锁';
     el('pinInput').value = ''; el('pinMsg').textContent = '';
@@ -348,22 +352,67 @@ function renderKey() {
   box.setAttribute('data-done', '1');
 }
 
-/* ── 页签 ── */
+/* ── 页签 + 孩子端/家长端（2026-12-19）──
+ * 默认孩子端：只有「听音写词 / 看中文写词」（听写、播放、出中文）。
+ * 练习纸（打印）、词表点读、拍照判题、答案只在家长模式出现。
+ * 家长入口每次都要输码；点「← 孩子端」清除解锁窗口并清空答案/判题结果。
+ */
 var tabs = [].slice.call(document.querySelectorAll('nav button'));
 var panels = [].slice.call(document.querySelectorAll('.tab'));
+var parentMode = false;
+
+function selectTab(t) {
+  var b = tabs.filter(function (x) { return x.dataset.t === t; })[0];
+  if (!b || b.hidden) return;
+  tabs.forEach(function (x) { x.classList.toggle('on', x === b); });
+  panels.forEach(function (p) { p.classList.toggle('on', p.id === t); });
+  window.scrollTo(0, 0);
+}
+
+function setMode(parent) {
+  parentMode = !!parent;
+  document.body.classList.toggle('parentMode', parentMode);
+  el('parentEntry').hidden = parentMode;
+  el('parentLock').hidden = !parentMode;
+  tabs.forEach(function (b) {
+    if (b.dataset.parent) b.hidden = !parentMode;
+  });
+  if (!parentMode) {
+    var cur = tabs.filter(function (x) { return x.classList.contains('on'); })[0];
+    if (!cur || cur.dataset.parent) selectTab('listen');
+  }
+}
+
+function lockToKid() {
+  try { localStorage.removeItem(UNTIL_KEY); } catch (e) {}
+  // 答案和判题结果一起清掉：下次家长解锁要重新渲染
+  el('key').innerHTML = '<div class="card no-print"><div class="note">🔒 答案只给家长看。点右上角「家长 ›」输入解锁码后才会显示。</div></div>';
+  el('key').removeAttribute('data-done');
+  el('phRes').innerHTML = '';
+  el('penaltyBody').innerHTML = '';
+  el('phMsg').textContent = '';
+  setMode(false);
+}
+
+el('parentEntry').addEventListener('click', async function () {
+  var ok = await askPin('家长入口', true);
+  if (!ok) return;
+  setMode(true);
+  selectTab('paper');
+});
+el('parentLock').addEventListener('click', lockToKid);
+
 tabs.forEach(function (b) {
   b.addEventListener('click', async function () {
     var t = b.dataset.t;
     if (t === 'key' || t === 'grade') {
       if (!unlocked()) {
-        var ok = await askPin((t === 'key' ? '答案' : '拍照判题') + ' · 家长解锁');
+        var ok = await askPin((t === 'key' ? '答案' : '拍照判题') + ' · 家长解锁', true);
         if (!ok) return;
       }
       if (t === 'key') renderKey();
     }
-    tabs.forEach(function (x) { x.classList.toggle('on', x === b); });
-    panels.forEach(function (p) { p.classList.toggle('on', p.id === t); });
-    window.scrollTo(0, 0);
+    selectTab(t);
   });
 });
 
@@ -659,6 +708,7 @@ function buildPenalty(pen) {
 
 paintRound();
 paintZh();
+setMode(false);   // 每次打开都是孩子端；家长点右上角「家长 ›」输码才出现打印/词表/判题/答案
 </script>
 </body>
 </html>

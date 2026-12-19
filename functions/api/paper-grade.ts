@@ -49,15 +49,12 @@ function extractJson(s: string): VisionResult | null {
 }
 
 function promptOf(items: GradeItem[]): string {
-  return `这是一张手写的英语单词听写纸照片，共 ${items.length} 题，题号 1 到 ${items.length}。
-请逐题转写答题线上手写的英文。题号旁边可能有印刷体的中文释义，不要转写中文，只转写手写的英文。
-
-硬性要求：
-1. 原样转写：他拼错了也照拼错的样子写（例如写成 "hend" 就转写 "hend"），绝对不要按正确单词纠正、补全或猜测。
-2. 完全空白：text 写 ""；字迹看不清、被涂改覆盖、只写了问号或横线：text 写 "?"，legible 写 false。
-3. 每个字母都要转写；注意 a/e/o/u 的区别、i 的点、r/n、连笔。
-4. neat 填这一题的工整度 0-100：字母在四线格内、大小匀称、不连笔、不涂改给高分；出格、涂黑、连笔、潦草给低分。
-5. 只输出一个 JSON 对象，不要任何解释或 markdown：
+  return `这是一张手写的英语单词听写纸照片，共 ${items.length} 题，题号 1 到 ${items.length}。请逐题转写答题线上手写的英文。
+逐题先在心里从左到右数出每个字母，再写进 text。拼写错误、少字母、多字母、连写都要原样保留，不许纠正成正确单词。
+题号旁边可能有印刷体的中文释义，不要转写中文，只转写手写的英文。
+完全空白：text 写 ""；字迹看不清、被涂改覆盖、只写了问号或横线：text 写 "?" 且 legible=false。
+neat 填这一题的工整度 0-100：字母在四线格内、大小匀称、不连笔、不涂改给高分；出格、涂黑、连笔、潦草给低分。
+只输出一个 JSON 对象，不要解释或 markdown：
 {"neat": 整卷工整分0到100, "items": [{"no":1,"text":"转写内容","legible":true,"neat":80}, ...]}
 必须为每一个题号都输出一条。`
 }
@@ -92,6 +89,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
     const base = (env.VISION_API_URL || DEFAULT_URL).replace(/\/+$/, '')
     const model = env.VISION_MODEL || DEFAULT_MODEL
+    const isDeepSeek = /deepseek/i.test(base) || /deepseek/i.test(model)
     const isZh = b.kind === 'zh'
     const prompt = promptOf(items) + (isZh ? '\n这张纸是「看中文写词」：中文是印好的，英文才是手写的。' : '')
 
@@ -108,11 +106,15 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
         body: JSON.stringify({
           model,
           temperature: 0,
-          max_tokens: 2400,
+          max_tokens: 8000,
+          // DeepSeek V4.1 Flash 默认 high 会想很久（实测 30 秒）；低推理档 7–10 秒、准确度一样
+          ...(isDeepSeek ? { reasoning_effort: 'low' } : {}),
           messages: [
             {
               role: 'system',
-              content: '你是忠实的英语听写转写员：只按纸面原样转写，不纠错、不补全、不猜测；只输出要求的 JSON。',
+              content: '你是一个逐字照抄的英语听写转写员。你的唯一工作是看着纸面一个字母一个字母地抄下来。'
+                + '绝对不能按你认识的单词去纠正、补全或改写：纸上写的是 bedrom，你就必须输出 bedrom，不能输出 bedroom；'
+                + '纸上写的是 go shoppping，就必须保留三个 p。安静转录，只输出 JSON。',
             },
             {
               role: 'user',

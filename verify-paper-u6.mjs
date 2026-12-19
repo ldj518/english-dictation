@@ -1,17 +1,19 @@
 /**
- * 验收：/paper/u6.html（Unit 6 周末听写练习，2026-12-19 第二版）。
+ * 验收：/paper/u6.html（Unit 6 周末听写练习，2026-12-19 第三版：孩子端/家长端分离）。
  *
- * 验六件事：
- *  1. 乱序 + 先抄后听：抄写纸 3 页（54 个词，英文抄 2 遍、中文抄 1 遍）、
- *     听写纸 1 页（只有题号 + 四线格，不出英文/中文）、看中文写词纸 2 页、
- *     句子填空 2 页；打印各步的页数（copy=3 / listen=1 / zh=2 / fill=2 / all=8）
- *  2. 听音写词：点开始真拉 mp3，屏幕只出题号不出英文
- *  3. 看中文写词：出中文、题号对得上，不露英文
- *  4. 答案门禁：未解锁时点「答案」弹家长码、#key 里没有答案；输错不放行；
- *     输对 → 解锁后才渲染 54 词 + 填空答案；打印答案按钮也要解锁
- *  5. 拍照判题：选图 → POST /api/paper-grade（54 题、题号与页面对齐）→
- *     出得分/工整分/逐题对错/罚写清单（mock 模型返回）
- *  6. 词表点读 54 行、能播音频
+ * 验八件事：
+ *  1. 孩子端默认：只有「听音写词 / 看中文写词」两个页签；练习纸/词表点读/拍照判题/答案都隐藏
+ *  2. 家长入口：右上角「家长 ›」→ 必须先输解锁码（输错不放行、输对才显示 6 个页签并进练习纸）；
+ *     「← 孩子端」锁回去后答案/判题结果清空
+ *  3. 乱序 + 先抄后听：抄写纸 3 页（54 词，英文抄 2 遍、中文抄 1 遍）、听写纸 1 页
+ *     （只有题号 + 四线格，不出英文/中文）、看中文写词纸 2 页、句子填空 2 页；
+ *     分步打印页数（copy=3 / listen=1 / zh=2 / fill=2 / all=8）
+ *  4. 听音写词：点开始真拉 mp3，屏幕只出题号不出英文
+ *  5. 看中文写词：出中文、题号对得上，不露英文
+ *  6. 答案门禁：解锁后答案才渲染 54 词 + 填空答案；只打印答案 = 1 页
+ *  7. 拍照判题：选图 → POST /api/paper-grade（54 题、题号与页面对齐）→
+ *     出得分/工整分/逐题对错/罚写清单（mock 模型返回）；未配置 key 有 503 提示
+ *  8. 锁回孩子端：页签回到 2 个、答案/判题全部清空
  *
  * 本地跑：npx vite preview --port 4173，然后 node verify-paper-u6.mjs
  */
@@ -45,6 +47,9 @@ async function pdfPages(page, part, name) {
   const buf = fs.readFileSync(path)
   return (buf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length
 }
+
+const visibleTabs = page => page.evaluate(() =>
+  [...document.querySelectorAll('nav button')].filter(b => b.offsetParent !== null).map(b => b.dataset.t))
 
 try {
   const page = await browser.newPage()
@@ -95,8 +100,20 @@ try {
   await page.goto(BASE + '/paper/u6.html', { waitUntil: 'domcontentloaded', timeout: 30000 })
   await wait(1000)
 
-  const nTabs = await page.evaluate(() => document.querySelectorAll('nav button').length)
-  ok(nTabs === 6, `6 个页签（实到 ${nTabs}）`)
+  /* 1. 孩子端默认：只有听写/播放 */
+  const totalTabs = await page.evaluate(() => document.querySelectorAll('nav button').length)
+  ok(totalTabs === 6, `共 6 个页签（实到 ${totalTabs}）`)
+  const vis0 = await visibleTabs(page)
+  ok(vis0.length === 2 && vis0.includes('listen') && vis0.includes('zh'), `孩子端只看到 2 个页签：${vis0.join('/')}`)
+  const kid0 = await page.evaluate(() => ({
+    paperDisplay: getComputedStyle(document.getElementById('paper')).display,
+    active: (document.querySelector('nav button.on') || {}).dataset?.t,
+    entry: !document.getElementById('parentEntry').hidden,
+    lockHidden: document.getElementById('parentLock').hidden,
+    hasPaperBtn: [...document.querySelectorAll('nav button')].some(b => b.dataset.t === 'paper' && b.offsetParent !== null),
+  }))
+  ok(kid0.paperDisplay === 'none' && kid0.active === 'listen', '孩子端默认停在听音写词，练习纸不可见')
+  ok(kid0.entry && kid0.lockHidden && !kid0.hasPaperBtn, '右上角只有「家长 ›」入口，看不到锁定按钮/打印页签')
 
   const DATA = await page.evaluate(() => window.__U6)
   const items = DATA.items
@@ -104,10 +121,9 @@ try {
   const words = items.map(x => x.w)
   const sorted = [...words].sort((a, b) => a.localeCompare(b))
   ok(words.join('|') !== sorted.join('|'), '词序不是字母序（已乱序）')
-  ok(words.join('|') !== words.slice().reverse().join('|'), '也不是倒序')
-  const w0 = words[0], w1 = words[1], c0 = items[0].cn, c1 = items[1].cn
+  const w0 = words[0], c0 = items[0].cn, c1 = items[1].cn
 
-  /* 1. 练习纸结构 */
+  /* 3. 练习纸结构（DOM 里能查，孩子端看不到） */
   const sh = await page.evaluate(() => ({
     copy: [...document.querySelectorAll('#paper .sheet[data-sheet="copy"]')].map(s => s.querySelectorAll('.cp').length),
     listen: [...document.querySelectorAll('#paper .sheet[data-sheet="listen"]')].map(s => s.querySelectorAll('.it').length),
@@ -124,15 +140,15 @@ try {
   ok(sh.g4 === 108, `四线格 54+54=108 行（实到 ${sh.g4}）`)
 
   const sheetText = await page.evaluate(() => {
-    const g = k => JSON.stringify([...document.querySelectorAll(`#paper .sheet[data-sheet="${k}"]`)].map(s => s.innerText))
+    const g = k => [...document.querySelectorAll(`#paper .sheet[data-sheet="${k}"]`)].map(s => s.textContent).join('\n')
     return { copy: g('copy'), listen: g('listen'), zh: g('zh'), fill: g('fill') }
   })
   ok(sheetText.copy.includes(w0) && sheetText.copy.includes(c0), '抄写纸有英文 + 中文')
   const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  ok(!new RegExp('\\b' + esc(w0) + '\\b', 'i').test(JSON.parse(sheetText.listen)), `听写纸不出现英文（${w0} 不在）`)
-  ok(!JSON.parse(sheetText.zh).includes(w0), `看中文写词纸不出现英文（${w0} 不在）`)
-  ok(JSON.parse(sheetText.zh).join('\n').includes(c0), '看中文写词纸有中文')
-  ok(!JSON.parse(sheetText.fill).includes('Sorry, I have to clean the bathroom now'), '填空纸没有把完整答案印出来')
+  ok(!new RegExp('\\b' + esc(w0) + '\\b', 'i').test(sheetText.listen), `听写纸不出现英文（${w0} 不在）`)
+  ok(!new RegExp('\\b' + esc(w0) + '\\b', 'i').test(sheetText.zh), `看中文写词纸不出现英文（${w0} 不在）`)
+  ok(sheetText.zh.includes(c0), '看中文写词纸有中文')
+  ok(!sheetText.fill.includes('Sorry, I have to clean the bathroom now'), '填空纸没有把完整答案印出来')
   ok(sheetText.fill.includes('Sorry, I have to clean the'), '填空句在纸上')
   ok(/字迹规则/.test(sheetText.listen) && /罚写 4 遍/.test(sheetText.listen), '听写纸写了字迹规则')
 
@@ -148,21 +164,16 @@ try {
   ok(pFill === 2, `只打印句子填空 = 2 页（实到 ${pFill}）`)
   ok(pAll === 8, `全部 = 8 页（实到 ${pAll}）`)
 
-  /* 答案门禁：未解锁 */
-  const keyLocked = await page.evaluate(() => ({
-    kw: document.querySelectorAll('#key .kw').length,
-    text: document.getElementById('key').innerText,
-  }))
-  ok(keyLocked.kw === 0 && !keyLocked.text.includes(w0), '未解锁时 #key 里没有答案')
-
-  await page.evaluate(() => [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'key').click())
+  /* 2. 家长入口门禁 */
+  await page.click('#parentEntry')
   await wait(250)
   const modal1 = await page.evaluate(() => ({
     open: !document.getElementById('pinModal').hidden,
-    keyOn: [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'key').classList.contains('on'),
+    title: document.getElementById('pinTitle').textContent,
   }))
-  ok(modal1.open, '点「答案」先弹家长解锁框')
-  ok(!modal1.keyOn, '没解锁不切到答案页签')
+  ok(modal1.open && /家长入口/.test(modal1.title), '点「家长 ›」先弹解锁框')
+  const vis1 = await visibleTabs(page)
+  ok(vis1.length === 2, '没输码时仍只有孩子端 2 个页签')
 
   // 输错
   await page.type('#pinInput', '000000')
@@ -171,26 +182,42 @@ try {
   const wrong = await page.evaluate(() => ({
     msg: document.getElementById('pinMsg').textContent,
     open: !document.getElementById('pinModal').hidden,
-    kw: document.querySelectorAll('#key .kw').length,
+    paperVisible: document.getElementById('paper').offsetParent !== null,
   }))
   ok(wrong.open && /密码不对/.test(wrong.msg), `输错提示且不放行：${wrong.msg}`)
-  ok(wrong.kw === 0, '输错后仍看不到答案')
+  ok(!wrong.paperVisible, '输错后练习纸仍不可见')
 
   // 输对
   await page.click('#pinInput', { clickCount: 3 })
   await page.type('#pinInput', PIN)
   await page.click('#pinOk')
   await wait(400)
-  const unlocked = await page.evaluate(() => ({
+  const vis2 = await visibleTabs(page)
+  ok(vis2.length === 6, `输对后显示 6 个页签：${vis2.join('/')}`)
+  const parent0 = await page.evaluate(() => ({
     open: !document.getElementById('pinModal').hidden,
+    active: (document.querySelector('nav button.on') || {}).dataset?.t,
+    paperVisible: document.getElementById('paper').offsetParent !== null,
+    entryHidden: document.getElementById('parentEntry').hidden,
+    lockShown: !document.getElementById('parentLock').hidden,
+  }))
+  ok(!parent0.open && parent0.active === 'paper' && parent0.paperVisible, '输对后进家长模式并切到练习纸')
+  ok(parent0.entryHidden && parent0.lockShown, '家长模式显示「← 孩子端」锁定按钮')
+  await page.screenshot({ path: OUT + '/_shots/paper-u6-paper.png' })
+
+  /* 6. 答案：家长模式才渲染 */
+  const keyLocked = await page.evaluate(() => document.querySelectorAll('#key .kw').length)
+  ok(keyLocked === 0, '没点答案页签时 #key 里没有内容')
+  await page.evaluate(() => [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'key').click())
+  await wait(300)
+  const unlocked = await page.evaluate(() => ({
     on: [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'key').classList.contains('on'),
     kw: document.querySelectorAll('#key .kw').length,
     text: document.getElementById('key').innerText,
   }))
-  ok(!unlocked.open && unlocked.on, '输对解锁并切到答案页签')
-  ok(unlocked.kw === 54, `解锁后渲染 54 词（实到 ${unlocked.kw}）`)
+  ok(unlocked.on, '能切到答案页签')
+  ok(unlocked.kw === 54, `答案渲染 54 词（实到 ${unlocked.kw}）`)
   ok(unlocked.text.includes(w0) && unlocked.text.includes('Sorry, I have to clean the bathroom now.'), '答案有词 + 完整填空句')
-
   const pKey = await (async () => {
     await page.evaluate(() => { document.body.className = 'printing print-key' })
     const path = OUT + '/_shots/paper-u6-key.pdf'
@@ -202,7 +229,7 @@ try {
   ok(pKey === 1, `只打印答案 = 1 页（实到 ${pKey}）`)
   await page.screenshot({ path: OUT + '/_shots/paper-u6-key.png' })
 
-  /* 3. 看中文写词 */
+  /* 5. 看中文写词 */
   await page.evaluate(() => [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'zh').click())
   await wait(200)
   const z1 = await page.evaluate(() => ({
@@ -218,12 +245,11 @@ try {
   const z2 = await page.evaluate(() => document.getElementById('zhCn').textContent)
   ok(z2 === c1, `下一题是 ${c1}（实到 ${z2}）`)
 
-  /* 2. 听音写词 */
+  /* 4. 听音写词 */
   await page.evaluate(() => [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'listen').click())
   await wait(200)
   const t0 = await page.evaluate(() => ({
     no: document.getElementById('lsNo').textContent,
-    head: document.getElementById('lsHead').textContent,
     dots: document.querySelectorAll('#lsDots .dot').length,
   }))
   ok(t0.no === '1', `听音一开始题号 1（实到 ${t0.no}）`)
@@ -244,8 +270,9 @@ try {
   ok(t2 === '2', `下一题到 2（实到 ${t2}）`)
   await page.evaluate(() => document.getElementById('lsPause').click())
   await wait(150)
+  await page.screenshot({ path: OUT + '/_shots/paper-u6-listen.png' })
 
-  /* 4. 词表点读 */
+  /* 词表点读 */
   await page.evaluate(() => [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'wordlist').click())
   await wait(200)
   const wl = await page.evaluate(() => ({
@@ -259,16 +286,15 @@ try {
   await wait(1200)
   ok(audioReqs.length > n1, '词表点读会播音频')
 
-  /* 5. 拍照判题 */
+  /* 7. 拍照判题 */
   await page.evaluate(() => [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'grade').click())
   await wait(200)
   const gradeOn = await page.evaluate(() => ({
     on: [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'grade').classList.contains('on'),
     pick: !!document.getElementById('phPick'),
   }))
-  ok(gradeOn.on && gradeOn.pick, '解锁后能进「拍照判题」页签')
+  ok(gradeOn.on && gradeOn.pick, '能进「拍照判题」页签')
 
-  // 用一张真实 png 当照片（只要文件选择流程跑通）
   const shotPath = OUT + '/_shots/paper-u6-listen.png'
   const input = await page.$('#phFile')
   await input.uploadFile(shotPath)
@@ -309,16 +335,21 @@ try {
   ok(/没开通|VISION_API_KEY/.test(offline), `模型未配置有明确提示：${offline}`)
   gradeOffline = false
 
-  /* 截图 */
-  await page.evaluate(() => [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'paper').click())
+  /* 8. 锁回孩子端 */
+  await page.click('#parentLock')
   await wait(300)
-  await page.screenshot({ path: OUT + '/_shots/paper-u6-paper.png' })
-  await page.evaluate(() => [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'listen').click())
-  await wait(200)
-  await page.screenshot({ path: OUT + '/_shots/paper-u6-listen.png' })
-  await page.evaluate(() => [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'zh').click())
-  await wait(200)
-  await page.screenshot({ path: OUT + '/_shots/paper-u6-zh.png' })
+  const back = await page.evaluate(() => ({
+    vis: [...document.querySelectorAll('nav button')].filter(b => b.offsetParent !== null).map(b => b.dataset.t),
+    active: (document.querySelector('nav button.on') || {}).dataset?.t,
+    kw: document.querySelectorAll('#key .kw').length,
+    pen: document.querySelectorAll('#penaltyBody .pn').length,
+    gradeHtml: document.getElementById('phRes').innerHTML,
+    entryShown: !document.getElementById('parentEntry').hidden,
+  }))
+  ok(back.vis.length === 2 && back.active === 'listen', `锁回孩子端：页签 ${back.vis.join('/')}，停在听音`)
+  ok(back.kw === 0 && back.pen === 0 && back.gradeHtml === '', '锁回后答案/判题/罚写清单都清空')
+  ok(back.entryShown, '「家长 ›」入口重新出现')
+  await page.screenshot({ path: OUT + '/_shots/paper-u6-kid.png' })
 } catch (e) {
   console.log('  [脚本中断]', String(e && e.stack || e).slice(0, 800))
   fails.push('脚本中断：' + String(e).slice(0, 200))

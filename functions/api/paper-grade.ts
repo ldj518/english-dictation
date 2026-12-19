@@ -2,10 +2,15 @@
  * POST /api/paper-grade —— 纸面听写拍照判题（2026-12-19）。
  *
  * 两种模式：
- *  1. 每日词包（kind='daily'）：5/10 词一轮，每轮 2n 行（听音写 1..n + 看中文写 n+1..2n），
- *     纸上有 4 位当日码。第一次有效交卷 = 正式成绩（official=true）→ 写 daily_rounds /
- *     daily_grades / word_state（全部词；双向都过才算过，错的明天占位）/ spellMiss；
- *     重拍只订正不改分。
+ *  1. 每日词包（kind='daily'）：5/10 词一轮，**拆两张卷、分两次交**（2026-12-19 晚防抄）：
+ *       · part='listen' A 卷（听音写，题号 1..n，码 round.code）：
+ *         第一次有效交卷即锁定（daily_rounds.listen_json/listen_at），**响应不带对错、不带正确拼写**
+ *         —— 否则做 B 卷时就能照着 A 卷的反馈抄。之后刷新/重交都只回 already。
+ *       · part='zh' B 卷（看中文写，题号 n+1..2n，码 round.zhCode）：
+ *         必须已有 A 卷；把 A 卷结果 + B 卷这次结果合并 → mapDailyGrade（两向都过才算过）。
+ *         第一次有效交卷 = 本轮正式成绩（official=true）→ 写 daily_grades / word_state /
+ *         快照（错的 due=明天占位）/ spellMiss；之后重拍只订正不改分。
+ *     A/B 两张纸各印各的码：拿 A 卷照片冒交 B 卷会被码校验直接拦下（422 重拍）。
  *  2. 旧 U6 54 词页（缺省 / kind='dict'|'zh'）：保持原行为（persistPaperGrade）。
  *
  * 流程：视觉模型**只转写原样**（不给正确答案，避免把拼错的词改对），服务端用 _gradeCore
@@ -14,9 +19,9 @@
  * 环境变量（Cloudflare Pages secrets）：VISION_API_KEY / VISION_API_URL / VISION_MODEL
  */
 import { type Env, ok, fail, preflight, uid } from './_utils'
-import { gradePaper, type GradeItem, type GradeResult, type VisionResult } from './_gradeCore'
+import { gradePaper, type GradeItem, type GradeRow, type GradeResult, type VisionResult } from './_gradeCore'
 import { persistPaperGrade, persistDailyMemory } from './_paperStore'
-import { buildRowItems, mapDailyGrade, type CoreWord, type DailyRound } from './_dailyCore'
+import { buildRowItems, partRowItems, partCodeOf, mapDailyGrade, type CoreWord, type DailyRound } from './_dailyCore'
 
 const DEFAULT_URL = 'https://dashscope.aliyuncs.com/compatible-mode/v1'
 const DEFAULT_MODEL = 'qwen-vl-max-latest'
@@ -203,14 +208,27 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   }
 }
 
+interface ListenSaved {
+  items: GradeRow[]
+  neatScore: number | null
+  neatLow: boolean
+}
+
+function combineNeat(a: number | null | undefined, b: number | null | undefined): number | null {
+  const xs = [a, b].filter(x => x != null) as number[]
+  return xs.length ? Math.min(...xs) : null
+}
+
 async function handleDaily(env: Env, b: Record<string, unknown>) {
   const sid = String(b.studentId || '').trim()
   const day = String(b.day || '').trim()
   const roundNo = Number(b.round)
+  const part = b.part === 'listen' ? 'listen' : (b.part === 'zh' ? 'zh' : null)
   if (!env.DB) return fail('未绑定 D1', 500)
   if (!ID_RE.test(sid)) return fail('studentId 不对')
   if (!DAY_RE.test(day)) return fail('日期格式不对')
   if (!Number.isInteger(roundNo) || roundNo < 0 || roundNo > 3) return fail('轮次不对')
+  if (!part) return fail('缺少 part（listen = A 卷听音写 / zh = B 卷看中文写）')
   const image = typeof b.image === 'string' ? b.image : ''
   const imgErr = validateImage(image)
   if (imgErr) return fail(imgErr)
@@ -228,20 +246,38 @@ async function handleDaily(env: Env, b: Record<string, unknown>) {
   if (!round) return fail('今天没有这一轮', 404)
   if (!words.length) return fail('词包是空的', 500)
   const n = words.length
-  const rowItems = buildRowItems(words, round)
-  const items: GradeItem[] = rowItems.map(r => ({ no: r.no, word: r.word }))
+  /*
+   * B 卷（看中文写）必须等 A 卷（听音写）交过才能交：先查一遍，省掉白跑一次模型，
+   * 也保证页面顺序错乱/手动调接口时明确报「先交 A 卷」。
+   */
+  const preRow = await env.DB.prepare(
+    `SELECT official_at, listen_at, listen_json FROM daily_rounds WHERE student_id = ? AND day_key = ? AND round = ?`
+  ).bind(sid, day, roundNo).first<{ official_at: number | null; listen_at: number | null; listen_json: string | null }>()
+  if (part === 'zh' && (!preRow || !preRow.listen_at || !preRow.listen_json)) {
+    return fail('还没交 A 卷（听音写）：先把 A 卷拍照提交，再回来做 B 卷', 409)
+  }
 
-  const dailyExtra = `\n\n这张纸是一个每天 ${n} 个词的听写练习，共 ${2 * n} 行：第 1–${n} 题是「听音写」（只有题号，没有中文），第 ${n + 1}–${2 * n} 题是「看中文写」（题号旁印着中文）。
-纸张上方印着日期和「4 位今日码」（如 码 7K3P）。请把你从纸上看到的 4 位码写进 JSON 顶层的 "code" 字段（只写 4 位字母数字；看不清写 "?"，不要猜）。
-输出形如：{"code":"XXXX","neat":80,"items":[{"no":1,"text":"...","legible":true,"neat":80}, ...]}`
+  const allRows = buildRowItems(words, round)
+  const myRows = partRowItems(allRows, n, part)
+  const items: GradeItem[] = myRows.map(r => ({ no: r.no, word: r.word }))
+  const expectedCode = partCodeOf(round, part)
+
+  const partLabel = part === 'listen'
+    ? `这张是 A 卷（听音写）：共 ${n} 题，题号 1–${n}，纸上只有题号和横线，没有中文。`
+    : `这张是 B 卷（看中文写）：共 ${n} 题，题号 ${n + 1}–${2 * n}，题号旁边印着中文，英文是手写在四线格里。`
+  const dailyExtra = `\n\n${partLabel}\n`
+    + `纸张上方（右上角）印着日期和「今日码：」四个大字（字母数字）。请把你从纸上看到的 4 位码写进 JSON 顶层的 "code" 字段（只写 4 位字母数字；看不清写 "?"，不要猜）。\n`
+    + `只转写题号 ${items[0].no} 到 ${items[items.length - 1].no} 这些行，别的题号不要输出。\n`
+    + `输出形如：{"code":"XXXX","neat":80,"items":[{"no":${items[0].no},"text":"...","legible":true,"neat":80}, ...]}`
   const r = await callVision(env, promptOf(items, dailyExtra), image)
   if (!r.ok) return fail(r.error, r.status)
   const vr = r.vr
 
-  // 当日码核对：防旧纸/别人的纸/白纸
+  // 当日码核对：A 卷只认 A 码、B 卷只认 B 码 —— 拿错卷/旧纸/别人的纸直接打回重拍
   const gotCode = String(vr.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
-  if (gotCode !== round.code) {
-    return fail('纸角上的今日码没认出来或不对——请把今天这张听写纸四角拍全、拍正再重拍', 422)
+  if (gotCode !== expectedCode) {
+    const which = part === 'listen' ? 'A 卷（听音写）' : 'B 卷（看中文写）'
+    return fail(`纸角上的今日码没认出来、或者不是这张${which}的码——请把${which}整张纸四角拍全、拍正再重拍`, 422)
   }
 
   const grade: GradeResult = gradePaper(items, vr)
@@ -251,19 +287,44 @@ async function handleDaily(env: Env, b: Record<string, unknown>) {
     return fail('看不清的太多（照片糊/反光/太暗），重拍一张清晰整页的，这次不计分', 422)
   }
 
-  const mapped = mapDailyGrade(words, round, grade.items)
   const now = Date.now()
-  const gradeId = uid('dg_')
-
   await env.DB.prepare(
     `INSERT OR IGNORE INTO daily_rounds (student_id, day_key, round, code, attempts) VALUES (?,?,?,?,0)`
   ).bind(sid, day, roundNo, round.code).run()
-  const before = await env.DB.prepare(
-    `SELECT official_at FROM daily_rounds WHERE student_id = ? AND day_key = ? AND round = ?`
-  ).bind(sid, day, roundNo).first<{ official_at: number | null }>()
+  const row = await env.DB.prepare(
+    `SELECT official_at, listen_at, listen_json FROM daily_rounds WHERE student_id = ? AND day_key = ? AND round = ?`
+  ).bind(sid, day, roundNo).first<{ official_at: number | null; listen_at: number | null; listen_json: string | null }>()
 
+  /* ── A 卷（听音写）：只锁结果，不公布任何对错/拼写 ── */
+  if (part === 'listen') {
+    if (row && row.listen_at) {
+      return ok({ mode: 'daily', part: 'listen', received: true, already: true, round: roundNo, n })
+    }
+    const saved: ListenSaved = { items: grade.items, neatScore: grade.neatScore, neatLow: !!grade.neatLow }
+    const upd = await env.DB.prepare(
+      `UPDATE daily_rounds SET listen_json = ?, listen_at = ?, listen_grade_id = ?
+         WHERE student_id = ? AND day_key = ? AND round = ? AND listen_at IS NULL`
+    ).bind(JSON.stringify(saved), now, uid('dl_'), sid, day, roundNo).run()
+    const first = ((upd.meta?.changes) || 0) > 0
+    return ok({ mode: 'daily', part: 'listen', received: true, already: !first, round: roundNo, n })
+  }
+
+  /* ── B 卷（看中文写）：合并 A 卷，本轮正式判分 ── */
+  if (!row || !row.listen_at || !row.listen_json) {
+    return fail('还没交 A 卷（听音写）：先把 A 卷拍照提交，再回来做 B 卷', 409)
+  }
+  const listenSaved = parseJson<ListenSaved>(row.listen_json, { items: [], neatScore: null, neatLow: false })
+  if (!Array.isArray(listenSaved.items) || !listenSaved.items.length) {
+    return fail('A 卷记录不对，请重交一次 A 卷', 409)
+  }
+  const mergedRows = [...listenSaved.items, ...grade.items]
+  const mapped = mapDailyGrade(words, round, mergedRows)
+  const neatScore = combineNeat(listenSaved.neatScore, grade.neatScore)
+  const neatLow = !!listenSaved.neatLow || !!grade.neatLow
+
+  const gradeId = uid('dg_')
+  const alreadyOfficial = !!row.official_at
   let official = false
-  const alreadyOfficial = !!(before && before.official_at)
   if (!alreadyOfficial) {
     const upd = await env.DB.prepare(
       `UPDATE daily_rounds SET official_at = ?, grade_id = ?, attempts = attempts + 1, official_json = ?
@@ -285,8 +346,8 @@ async function handleDaily(env: Env, b: Record<string, unknown>) {
   ).bind(
     gradeId, sid, day, roundNo, round.code, official ? 1 : 0, n,
     mapped.bothOkN, mapped.listenOkN, mapped.zhOkN,
-    grade.neatScore, grade.neatLow ? 1 : 0, mapped.penaltyTotal,
-    JSON.stringify({ wordStatus: mapped.wordStatus, rows: grade.items }),
+    neatScore, neatLow ? 1 : 0, mapped.penaltyTotal,
+    JSON.stringify({ wordStatus: mapped.wordStatus, rows: mergedRows }),
     now,
   ).run()
 
@@ -300,13 +361,13 @@ async function handleDaily(env: Env, b: Record<string, unknown>) {
   const doneRounds = (rr || []).filter(x => x.official_at).length
 
   return ok({
-    mode: 'daily',
+    mode: 'daily', part: 'zh',
     day, round: roundNo, code: round.code,
     official, alreadyOfficial,
     n,
     bothOkN: mapped.bothOkN, listenOkN: mapped.listenOkN, zhOkN: mapped.zhOkN,
     score: n ? Math.round((mapped.bothOkN / n) * 100) : 0,
-    neatScore: grade.neatScore, neatLow: grade.neatLow,
+    neatScore, neatLow,
     penaltyTotal: mapped.penaltyTotal,
     wordStatus: mapped.wordStatus,
     penalties: mapped.penalties,

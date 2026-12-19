@@ -36,11 +36,36 @@ export interface CoreState {
 
 export interface DailyRound {
   round: number
+  /** A 卷（听音写）右上角的 4 位今日码 */
   code: string
+  /**
+   * B 卷（看中文写）右上角的 4 位今日码（2026-12-19 晚加）。
+   *
+   * 为什么 A/B 两张纸要两个码：家长发现「听音写」和「看中文写」印在同一张纸上，
+   * 做完 A 就有全部英文，做 B 直接照抄。现在拆成两张卷、分两次交卷：
+   * A 卷交卷时不公布任何对错（否则 B 卷就有答案可抄），家长收走 A 卷后再做 B 卷。
+   * 两张纸各印各的码 —— 拿 A 卷照片冒充 B 卷会被码校验直接拦下（不会误判成空白罚写）。
+   * 老词包（今天下午冻结的）没有这个字段，用 zhCodeOf() 稳定派生。
+   */
+  zhCode?: string
   /** 听音写的出题顺序：下标指向 words[] */
   listen: number[]
   /** 看中文写的题号顺序：下标指向 words[] */
   zh: number[]
+}
+
+/** 老词包没有 zhCode 时由 A 码稳定派生一个不同的 4 位码（同一轮永远得到同一个） */
+export function zhCodeOf(round: DailyRound): string {
+  if (round.zhCode) return round.zhCode
+  const c = round.code || 'A234'
+  let out = ''
+  for (let i = 0; i < 4; i++) {
+    const ch = c[i % c.length] || 'A'
+    const idx = CODE_CHARS.indexOf(ch)
+    out += CODE_CHARS[(idx < 0 ? 5 + i * 7 : idx + 11 + i * 3) % CODE_CHARS.length]
+  }
+  if (out === c) out = out.slice(0, 3) + CODE_CHARS[(CODE_CHARS.indexOf(out[3]) + 5) % CODE_CHARS.length]
+  return out
 }
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -188,7 +213,7 @@ export function pickDailyWords(
 }
 
 /**
- * 每轮：一个 4 位当日码 + 听音顺序 + 看中文顺序（各自独立，且互不重复）。
+ * 每轮：两个 4 位当日码（A 卷 / B 卷，互不相同）+ 听音顺序 + 看中文顺序（各自独立，且互不重复）。
  * weekday 1 轮；weekend 2 轮（同一批词、顺序都不同）。
  */
 export function makeRounds(n: number, weekend: boolean, rng: () => number = Math.random): DailyRound[] {
@@ -205,7 +230,10 @@ export function makeRounds(n: number, weekend: boolean, rng: () => number = Math
     let code = randCode(rng)
     while (usedCodes.has(code)) code = randCode(rng)
     usedCodes.add(code)
-    out.push({ round: r, code, listen, zh })
+    let zhCode = randCode(rng)
+    while (usedCodes.has(zhCode)) zhCode = randCode(rng)
+    usedCodes.add(zhCode)
+    out.push({ round: r, code, zhCode, listen, zh })
   }
   return out
 }
@@ -217,6 +245,19 @@ export function buildRowItems(words: CoreWord[], round: DailyRound): { no: numbe
   round.listen.forEach((wi, k) => rows.push({ no: k + 1, word: words[wi].word, section: 'listen', idx: wi }))
   round.zh.forEach((wi, k) => rows.push({ no: n + k + 1, word: words[wi].word, section: 'zh', idx: wi }))
   return rows
+}
+
+/**
+ * 分卷：A 卷只听音（题号 1..n）、B 卷只看中文（题号 n+1..2n）。
+ * 两次拍照各自只判自己那些行；合并由 mapDailyGrade 完成。
+ */
+export function partRowItems<T extends { no: number }>(rows: T[], n: number, part: 'listen' | 'zh'): T[] {
+  return part === 'listen' ? rows.filter(r => r.no <= n) : rows.filter(r => r.no > n)
+}
+
+/** A/B 卷的期望今日码 */
+export function partCodeOf(round: DailyRound, part: 'listen' | 'zh'): string {
+  return part === 'listen' ? round.code : zhCodeOf(round)
 }
 
 

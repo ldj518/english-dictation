@@ -12,7 +12,7 @@
 import { type Env, ok, fail, preflight, dayKey } from './_utils'
 import { WORD_META } from './_wordData'
 import {
-  pickDailyWords, isWeekendDay, makeRounds, prevDayOf, DAILY_N_WEEKDAY, DAILY_N_WEEKEND,
+  pickDailyWords, isWeekendDay, makeRounds, prevDayOf, zhCodeOf, DAILY_N_WEEKDAY, DAILY_N_WEEKEND,
   type CoreWord, type DailyRound,
 } from './_dailyCore'
 
@@ -51,6 +51,7 @@ interface RoundRow {
   round: number
   code: string
   official_at: number | null
+  listen_at: number | null
   grade_id: string | null
   attempts: number
 }
@@ -68,7 +69,7 @@ async function readPack(env: Env, sid: string, day: string): Promise<PackRow | n
 
 async function readRounds(env: Env, sid: string, day: string): Promise<Map<number, RoundRow>> {
   const { results } = await env.DB.prepare(
-    `SELECT round, code, official_at, grade_id, attempts FROM daily_rounds WHERE student_id = ? AND day_key = ?`
+    `SELECT round, code, official_at, listen_at, grade_id, attempts FROM daily_rounds WHERE student_id = ? AND day_key = ?`
   ).bind(sid, day).all<RoundRow>()
   const m = new Map<number, RoundRow>()
   for (const r of (results || [])) m.set(Number(r.round), r)
@@ -131,8 +132,11 @@ function viewOf(pack: PackRow, roundRows: Map<number, RoundRow>) {
     return {
       round: r.round,
       code: r.code,
+      zhCode: zhCodeOf(r),
       listen: r.listen,
       zh: r.zh,
+      // A 卷（听音写）是否已交：已交 → 刷新后直接从 B 卷接着做
+      listenIn: !!rr?.listen_at,
       official: !!rr?.official_at,
       officialAt: rr?.official_at || null,
       attempts: rr?.attempts || 0,

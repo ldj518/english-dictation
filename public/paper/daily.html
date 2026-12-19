@@ -120,8 +120,10 @@ table.gt td{border-bottom:1px solid #eef1f6;padding:6px 4px;vertical-align:top;w
   #printArea{display:block!important}
   #printArea .psheet{display:none}
   body.print-learn #printArea .psheet[data-pkind="learn"]{display:block}
-  body.print-dict0 #printArea .psheet[data-pkind="dict"][data-round="0"]{display:block}
-  body.print-dict1 #printArea .psheet[data-pkind="dict"][data-round="1"]{display:block}
+  body.print-dictA0 #printArea .psheet[data-pkind="dictA"][data-round="0"]{display:block}
+  body.print-dictB0 #printArea .psheet[data-pkind="dictB"][data-round="0"]{display:block}
+  body.print-dictA1 #printArea .psheet[data-pkind="dictA"][data-round="1"]{display:block}
+  body.print-dictB1 #printArea .psheet[data-pkind="dictB"][data-round="1"]{display:block}
   body.print-sent #printArea .psheet[data-pkind="sent"]{display:block}
   body.print-all #printArea .psheet{display:block}
   .psheet{break-after:page;page-break-after:always}
@@ -184,16 +186,13 @@ table.gt td{border-bottom:1px solid #eef1f6;padding:6px 4px;vertical-align:top;w
     <section id="dictateStep" hidden>
       <div class="card">
         <div class="between">
-          <b>② 听写 · 第 <span id="roundNo">1</span> 轮</b>
-          <span class="sub small">今日码 <b id="roundCode" style="font-size:15px;color:#c0261a;letter-spacing:1px">----</b></span>
+          <b>② 听写 · 第 <span id="roundNo">1</span> 轮 · <span id="stageName">A 卷</span></b>
+          <span class="sub small">A 码 <b id="roundCode" style="font-size:15px;color:#c0261a;letter-spacing:1px">----</b> · B 码 <b id="roundCodeB" style="font-size:15px;color:#c0261a;letter-spacing:1px">----</b></span>
         </div>
-        <div class="note" style="margin-top:6px">
-          拿出<b>本轮的听写纸</b>（右上角印着码 <b id="codeInline">----</b>）。<br>
-          先做上面的<b>听音写</b>（题号 1–<span id="nL">5</span>，只出题号只播两遍）→ 再做下面的<b>看中文写</b>（题号 <span id="nZL">6</span>–<span id="nZR">10</span>，只出中文）。写完整页再去拍照。
-        </div>
+        <div class="note" id="dictNote" style="margin-top:6px"></div>
       </div>
 
-      <div class="card">
+      <div class="card" id="listenCard">
         <div class="between"><b>听音写（1–<span class="nL">5</span>）</b><span class="sub small" id="playState"></span></div>
         <div class="btnrow">
           <button id="playAll" class="btn">▶ 开始播放（顺序已打乱）</button>
@@ -206,17 +205,21 @@ table.gt td{border-bottom:1px solid #eef1f6;padding:6px 4px;vertical-align:top;w
           <div class="dots" id="playDots"></div>
         </div>
         <div class="warnbox" id="playWarn">
-          必须把 <b>n</b> 个题号都播完（每词两遍）才能去拍照；本题号是<b>乱序</b>的，不要按固定顺序记词。
+          必须把 <b>n</b> 个题号都播完（每词两遍）才能去拍 A 卷；本题号是<b>乱序</b>的，不要按固定顺序记词。
         </div>
+        <div class="btnrow">
+          <button id="toPhotoA" class="btn" disabled>A 卷写完了，去拍 A 卷 ›</button>
+        </div>
+        <div id="dictateMsgA" class="msg"></div>
       </div>
 
-      <div class="card">
-        <b>看中文写（<span class="nZL">6</span>–<span class="nZR">10</span>）</b>
-        <div class="sub small" style="margin-top:4px">只出中文，按这些题号写在本轮听写纸的下半部分（也是乱序）。</div>
+      <div class="card" id="zhCard" hidden>
+        <b>B 卷 · 看中文写（<span class="nZL">6</span>–<span class="nZR">10</span>）</b>
+        <div class="sub small" style="margin-top:4px">拿出 <b>B 卷（看中文写）</b> 那张纸（右上角 B 码 <b id="codeInline">----</b>）；只出中文，按这些题号写在 B 卷上（也是乱序）。</div>
         <div id="zhList" class="zhList"></div>
         <div class="rule">只写英文；不会的也要写。写错罚 5 遍、看不清/涂改 6 遍、空白按错算；同一词两个方向都错只按一次罚写。</div>
         <div class="btnrow">
-          <button id="toPhoto" class="btn" disabled>写完了，去拍照交卷 ›</button>
+          <button id="toPhoto" class="btn">B 卷写完了，去拍 B 卷 ›</button>
         </div>
         <div id="dictateMsg" class="msg"></div>
       </div>
@@ -224,12 +227,9 @@ table.gt td{border-bottom:1px solid #eef1f6;padding:6px 4px;vertical-align:top;w
 
     <!-- ── ③ 拍照判题 ── -->
     <section id="photoStep" hidden>
-      <div class="card">
-        <b>③ 拍照交卷（第 <span id="phRound">1</span> 轮）</b>
-        <div class="note" style="margin-top:6px">
-          把<b>本轮听写纸</b>平放，四个角都拍进去、光线均匀、整页清晰；纸上要能看到<b>今日码</b>。
-          拍完提交，AI 逐词判对错，错的/看不清的自动进错词本，<b>明天占位先考</b>。
-        </div>
+      <div class="card" id="photoCard">
+        <b>③ 拍照交卷 · <span id="phPart">A 卷</span>（第 <span id="phRound">1</span> 轮）</b>
+        <div class="note" id="phNote" style="margin-top:6px"></div>
         <div class="btnrow">
           <button id="camBtn" class="btn">📷 用相机拍听写纸</button>
           <button id="fileBtn" class="btn ghost">从相册选</button>
@@ -264,7 +264,7 @@ table.gt td{border-bottom:1px solid #eef1f6;padding:6px 4px;vertical-align:top;w
     <div class="note small" style="margin-top:4px">打印纸带有日期和 4 位今日码；答案/词表只在本面板显示。孩子端只能听写、看中文和拍照判题。</div>
     <div id="pWords" class="note small" style="margin-top:6px;line-height:1.9"></div>
     <div class="btnrow" id="pBtns"></div>
-    <div class="note small" style="margin-top:8px">每轮听写纸只打对应的那一张；<b>练习纸有英文，抄完收走再给听写纸</b>。</div>
+    <div class="note small" style="margin-top:8px">每轮两张卷分开打：<b>先给 A 卷（听音写）→ 他拍照提交 → 你把 A 卷收走 → 再给 B 卷（看中文写）</b>；练习纸有英文，抄完收走。</div>
   </section>
 
   <div id="printArea" class="printArea"></div>
@@ -300,6 +300,8 @@ table.gt td{border-bottom:1px solid #eef1f6;padding:6px 4px;vertical-align:top;w
 var UNTIL_KEY = 'eng-dict-parent-until';
 var PACK = null, AUDIO_MAP = {}, audio = null;
 var curRound = 0, curRoundOfficial = false;
+/* 本轮当前在做哪张卷：'L' = A 卷听音写，'Z' = B 卷看中文写（2026-12-19 晚拆卷防抄） */
+var stage = 'L', phStage = 'L';
 var parentMode = false;
 var playCounts = {}, studyAllPlaying = false, studyToken = 0;
 var dict = { playing: false, idx: 0, token: 0, done: false, paused: false };
@@ -560,14 +562,15 @@ function renderDictate() {
   setStep('dictate');
   el('roundNo').textContent = curRound + 1;
   el('roundCode').textContent = r.code;
-  el('codeInline').textContent = r.code;
+  el('roundCodeB').textContent = r.zhCode || '';
+  el('codeInline').textContent = r.zhCode || '';
   document.querySelectorAll('.nL, #nL').forEach(function (x) { x.textContent = String(n); });
   document.querySelectorAll('.nZL, #nZL').forEach(function (x) { x.textContent = String(n + 1); });
   document.querySelectorAll('.nZR, #nZR').forEach(function (x) { x.textContent = String(2 * n); });
   el('phRound').textContent = curRound + 1;
-  el('playWarn').innerHTML = '必须把 <b>' + n + '</b> 个题号都播完（每词两遍）才能去拍照；题号是<b>乱序</b>的。';
+  el('playWarn').innerHTML = '必须把 <b>' + n + '</b> 个题号都播完（每词两遍）才能去拍 A 卷；题号是<b>乱序</b>的。';
 
-  // 看中文写列表
+  // 看中文写列表（B 卷用）
   var box = el('zhList');
   box.innerHTML = '';
   r.zh.forEach(function (wi, k) {
@@ -580,22 +583,38 @@ function renderDictate() {
 
   // 听音播放状态
   dict = { playing: false, idx: 0, token: ++dict.token, done: false, paused: false };
-  el('toPhoto').disabled = true;
-  el('dictateMsg').textContent = '';
   el('playState').textContent = '未开始';
+  el('dictateMsgA').textContent = '';
+  el('dictateMsg').textContent = '';
+  // 两段：A 卷还没交 → 从 A 卷开始；已交过（刷新/断点/家长已收走 A 卷）→ 直接做 B 卷
+  stage = r.listenIn ? 'Z' : 'L';
   paintDict();
-  el('photoPrev').innerHTML = '';
-  el('photoMsg').textContent = '';
-  el('photoMsg').className = 'msg';
-  el('resultBox').innerHTML = '';
-  el('submitPhoto').hidden = false;
-  el('submitPhoto').disabled = true;
-  try { el('fileInput').value = ''; } catch (e) {}
-  phData = null;
-
+  paintStage();
+  resetPhotoUi();
   renderPrintArea();
   renderParentPanel();
 }
+
+/* 两张卷分步：A 卷（听音写）→ 交卷锁定 → 家长收走 → B 卷（看中文写）→ 交卷出成绩 */
+function paintStage() {
+  var r = PACK.rounds[curRound];
+  var n = PACK.n;
+  el('listenCard').hidden = stage !== 'L';
+  el('zhCard').hidden = stage !== 'Z';
+  el('stageName').textContent = stage === 'L' ? 'A 卷 · 听音写' : 'B 卷 · 看中文写';
+  if (stage === 'L') {
+    el('dictNote').innerHTML = '拿出 <b>A 卷（听音写）</b>：右上角印着 <b>今日码 ' + esc(r.code) + '</b>，纸上只有题号 1–' + n + ' 和横线。'
+      + '点「开始播放」按随机顺序听（每词两遍），边听边写在 A 卷上；写完点下面「去拍 A 卷」。'
+      + '<b>交完把 A 卷交给家长收走</b>，再做 B 卷 —— 两张卷分开判，<b>B 卷抄不到 A 卷</b>。';
+    el('toPhotoA').disabled = !dict.done;
+  } else {
+    el('dictNote').innerHTML = '拿出 <b>B 卷（看中文写）</b>：右上角印着 <b>今日码 ' + esc(r.zhCode || '') + '</b>，题号 ' + (n + 1) + '–' + (2 * n) + '，每题印着中文。'
+      + '按下面列表只写英文；写完点「去拍 B 卷」→ 提交后马上出本轮成绩。<b>A 卷必须已交给家长，不准留在桌上。</b>';
+    el('toPhoto').textContent = 'B 卷写完了，去拍 B 卷 ›';
+    el('toPhoto').disabled = false;
+  }
+}
+
 function dictOrder() { return PACK.rounds[curRound].listen; }
 function paintDict() {
   var order = dictOrder(), n = order.length;
@@ -613,8 +632,8 @@ function paintDict() {
     d.className = 'dot' + (dict.done || k < pos ? ' ok' : (k === pos && dict.playing ? ' cur' : ''));
     dots.appendChild(d);
   }
-  el('toPhoto').disabled = !dict.done;
-  if (dict.done) el('dictateMsg').textContent = '听音写完、看中文写也写完，再点「写完了，去拍照交卷」。';
+  if (stage === 'L') el('toPhotoA').disabled = !dict.done;
+  if (dict.done && stage === 'L') el('dictateMsgA').textContent = '听音写完了。点「去拍 A 卷」提交；A 卷交给家长收走，再做 B 卷（看中文写）。';
 }
 function playAudioFile(word) {
   return new Promise(function (resolve) {
@@ -663,14 +682,37 @@ el('replayCur').addEventListener('click', function () {
   playAudioFile(w);
   el('playTip').textContent = '重播第 ' + (p + 1) + ' 题：' + w + '（只播声音）';
 });
-el('toPhoto').addEventListener('click', function () {
+el('toPhotoA').addEventListener('click', function () {
   if (!dict.done) return;
-  setStep('photo');
-  var r = PACK.rounds[curRound];
-  el('phRound').textContent = curRound + 1;
-  el('photoMsg').className = 'msg';
-  el('photoMsg').textContent = '本轮码 ' + r.code + '（纸上会有）。拍完点提交。';
+  openPhotoFor('listen');
 });
+el('toPhoto').addEventListener('click', function () {
+  openPhotoFor('zh');
+});
+
+/* 拍照区（A 卷 / B 卷共用） */
+function resetPhotoUi() {
+  el('photoCard').hidden = false;
+  el('photoPrev').innerHTML = '';
+  el('photoMsg').textContent = '';
+  el('photoMsg').className = 'msg';
+  el('resultBox').innerHTML = '';
+  el('submitPhoto').hidden = false;
+  el('submitPhoto').disabled = true;
+  try { el('fileInput').value = ''; } catch (e) {}
+  phData = null;
+}
+function openPhotoFor(st) {
+  var r = PACK.rounds[curRound];
+  phStage = st;
+  setStep('photo');
+  el('phRound').textContent = curRound + 1;
+  el('phPart').textContent = st === 'listen' ? 'A 卷 · 听音写' : 'B 卷 · 看中文写';
+  el('phNote').innerHTML = st === 'listen'
+    ? '拍 <b>A 卷（听音写）</b>：整张纸平放、四角拍全、拍正、光线均匀；右上角要能看清 <b>今日码 ' + esc(r.code) + '</b>。这次<b>只判听音写、不公布任何对错和拼写</b>（否则做 B 卷时就能照抄）。'
+    : '拍 <b>B 卷（看中文写）</b>：整张纸平放、四角拍全、拍正；右上角要能看清 <b>今日码 ' + esc(r.zhCode || '') + '</b>。提交后合并 A 卷一起判：马上出本轮成绩，错的进错词本、<b>明天占位先考</b>。';
+  resetPhotoUi();
+}
 
 /* ── ③ 拍照判题 ── */
 function compressImage(file, maxW, q) {
@@ -758,12 +800,14 @@ el('submitPhoto').addEventListener('click', async function () {
   btn.disabled = true;
   el('photoMsg').className = 'msg';
   el('photoMsg').textContent = '判题中，约 10–25 秒…（别关页面）';
+  var isListenPart = phStage === 'listen';
   try {
     var r = await fetch('/api/paper-grade', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        kind: 'daily', studentId: PACK.studentId, day: PACK.day, round: curRound,
-        code: PACK.rounds[curRound].code, image: phData
+        kind: 'daily', part: isListenPart ? 'listen' : 'zh',
+        studentId: PACK.studentId, day: PACK.day, round: curRound,
+        image: phData
       })
     });
     var j = await r.json();
@@ -771,6 +815,23 @@ el('submitPhoto').addEventListener('click', async function () {
       el('photoMsg').className = 'msg bad';
       el('photoMsg').textContent = (j && j.error) || '判题失败，请重试或重拍';
       btn.disabled = false;
+      return;
+    }
+    if (j.part === 'listen') {
+      /* A 卷已锁：不显示任何对错/答案（防止做 B 卷照抄）；提示家长收走 A 卷 */
+      PACK.rounds[curRound].listenIn = true;
+      btn.hidden = true;
+      el('photoCard').hidden = true;
+      el('resultBox').innerHTML = '<div class="card">'
+        + '<b>✓ A 卷（听音写）已收到' + (j.already ? '（之前交过）' : '') + '</b>'
+        + '<div class="note small" style="margin-top:6px">成绩先不公布。现在把 <b>A 卷交给家长收走</b>（别留在桌上），再开始 B 卷 —— 两张卷分开判，<b>B 卷抄不到 A 卷</b>。</div>'
+        + '<div class="btnrow"><button class="btn" id="toZhBtn">▶ A 卷已交给家长，开始 B 卷 · 看中文写 ›</button></div></div>';
+      el('toZhBtn').addEventListener('click', function () {
+        stage = 'Z';
+        paintStage();
+        setStep('dictate');
+      });
+      renderParentPanel();
       return;
     }
     renderDailyResult(j);
@@ -846,12 +907,8 @@ function renderDailyResult(j) {
   });
   var rb = el('retakeBtn');
   if (rb) rb.addEventListener('click', function () {
-    el('resultBox').innerHTML = '';
-    el('submitPhoto').hidden = false;
-    el('submitPhoto').disabled = true;
-    phData = null;
-    el('photoPrev').innerHTML = '';
-    el('photoMsg').textContent = '再拍一张（只订正，不改成绩）；拍完点提交。';
+    openPhotoFor('zh');
+    el('photoMsg').textContent = '再拍一张 B 卷（只订正，不改成绩）；拍完点提交。';
   });
 }
 
@@ -927,12 +984,13 @@ function renderParentPanel() {
   };
   mk('① 打印今日练习纸（' + PACK.n + ' 词整页）', function () { printArea('learn'); });
   PACK.rounds.forEach(function (r, i) {
-    mk('② 打印听写纸 · 第 ' + (i + 1) + ' 轮（码 ' + r.code + '）', function () { printArea('dict' + i); }, true);
+    mk('② 第 ' + (i + 1) + ' 轮 · A 卷 听音写（A 码 ' + r.code + '）', function () { printArea('dictA' + i); }, true);
+    mk('② 第 ' + (i + 1) + ' 轮 · B 卷 看中文写（B 码 ' + (r.zhCode || '') + '）', function () { printArea('dictB' + i); }, true);
   });
   if (PACK.weekend && sentenceItems().length) {
     mk('③ 打印句子填空（周末选词）', function () { printArea('sent'); }, true);
   }
-  if (PACK.rounds.length > 1) mk('全部打印', function () { printArea('all'); }, true);
+  if (PACK.rounds.length > 1) mk('全部打印（每轮 A 在前 B 在后）', function () { printArea('all'); }, true);
   var sents = sentenceItems();
   if (sents.length) {
     var box = document.getElementById('pSents');
@@ -980,7 +1038,10 @@ function buildPrintArea() {
     + '写第 2、3 遍英文时<b>遮住上面的英文</b>；字母写进四线格，不出格、不连笔、不涂改，写错划一道横线重写。</div>'
     + '<div class="pgrid cols' + cols + '">' + blocks + '</div></div>';
 
-  /* 听写纸：每轮 2n 行（A 听音写 1..n；B 看中文写 n+1..2n） */
+  /* 听写纸：每轮两张卷（2026-12-19 晚拆开防抄）——
+   *   A 卷（听音写，题号 1..n，只有题号+横线，码 r.code）
+   *   B 卷（看中文写，题号 n+1..2n，带中文，码 r.zhCode）
+   * 分开打印、分次交卷：A 卷拍照提交（不公布答案）→ 家长收走 A 卷 → 再给 B 卷。 */
   PACK.rounds.forEach(function (r) {
     var n = PACK.n;
     var rowsA = '';
@@ -991,14 +1052,22 @@ function buildPrintArea() {
     r.zh.forEach(function (wi, k) {
       rowsB += '<div class="prow"><span class="pno">' + (n + k + 1) + '</span><span class="pcn2">' + esc(PACK.words[wi].cn) + '</span><span class="pg4"></span></div>';
     });
-    out += '<div class="psheet" data-pkind="dict" data-round="' + r.round + '">'
-      + '<div class="pshead"><span class="pstitle">今日听写 · ' + PACK.day + ' · 第 ' + (r.round + 1) + ' 轮</span>'
+    var rule = '字母写进四线格；写错划一道横线重写、不涂黑；看不清按错算（罚 6 遍），写错罚 5 遍；整卷工整分 &lt; 78 加罚 2 遍、&lt; 60 加罚 3 遍。';
+    out += '<div class="psheet" data-pkind="dictA" data-round="' + r.round + '">'
+      + '<div class="pshead"><span class="pstitle">今日听写 · ' + PACK.day + ' · 第 ' + (r.round + 1) + ' 轮 · A 卷（听音写）</span>'
       + '<span class="pscode">今日码：' + r.code + '</span></div>'
-      + '<div class="psmeta" style="text-align:right;font-size:11px;color:#444">日期 ______　姓名 ______　对 ____ / ' + n + '（两向都过）</div>'
-      + '<div class="prule">先做 <b>A 听音写</b>（题号 1–' + n + '，手机只出题号，每词两遍）；再做 <b>B 看中文写</b>（题号 ' + (n + 1) + '–' + (2 * n) + '，只出中文）。'
-      + '字母写进四线格；写错划一道横线重写、不涂黑；看不清按错算（罚 6 遍），写错罚 5 遍；整卷工整分 &lt; 78 加罚 2 遍、&lt; 60 加罚 3 遍。</div>'
+      + '<div class="psmeta" style="text-align:right;font-size:11px;color:#444">日期 ______　姓名 ______　对 ____ / ' + n + '（听音写）</div>'
+      + '<div class="prule"><b>A 卷 · 听音写</b>：听手机播报写（题号 1–' + n + '，顺序随机、每词两遍），手机只出题号。'
+      + '<b>写完立刻拍照提交；提交后把这张 A 卷交给家长收走</b>，家长收走后再拿 B 卷。<br>' + rule + '</div>'
       + '<div class="psub">A · 听音写（题号 1–' + n + '）</div>' + rowsA
-      + '<div class="psub" style="margin-top:4mm">B · 看中文写（题号 ' + (n + 1) + '–' + (2 * n) + '）</div>' + rowsB
+      + '</div>';
+    out += '<div class="psheet" data-pkind="dictB" data-round="' + r.round + '">'
+      + '<div class="pshead"><span class="pstitle">今日听写 · ' + PACK.day + ' · 第 ' + (r.round + 1) + ' 轮 · B 卷（看中文写）</span>'
+      + '<span class="pscode">今日码：' + (r.zhCode || '') + '</span></div>'
+      + '<div class="psmeta" style="text-align:right;font-size:11px;color:#444">日期 ______　姓名 ______　对 ____ / ' + n + '（看中文写）</div>'
+      + '<div class="prule"><b>等 A 卷拍照提交、家长把 A 卷收走以后才拿这张。</b>'
+      + '<b>B 卷 · 看中文写</b>：按题号 ' + (n + 1) + '–' + (2 * n) + ' 看中文写英文（顺序随机）；写完拍这张 B 卷提交，马上出本轮成绩。<br>' + rule + '</div>'
+      + '<div class="psub">B · 看中文写（题号 ' + (n + 1) + '–' + (2 * n) + '）</div>' + rowsB
       + '</div>';
   });
 

@@ -43,7 +43,7 @@ import { composeToday, fillMissingAudio, NAIL_CAP } from '../src/lib/todayPlan'
 import { breaksOf, type BreakRow } from '../src/lib/breaks'
 import { BASE_WORDS_ORDER } from '../src/lib/data'
 import { gradePaper as gradeSheet, normAns, PENALTY_WRONG, PENALTY_ILLEGIBLE, NEAT_LOW } from '../functions/api/_gradeCore'
-import { pickDailyWords, makeRounds, buildRowItems, mapDailyGrade, isWeekendDay, addDays, shuffleIdx, type CoreWord, type DailyRound } from '../functions/api/_dailyCore'
+import { pickDailyWords, makeRounds, buildRowItems, partRowItems, partCodeOf, zhCodeOf, mapDailyGrade, isWeekendDay, addDays, shuffleIdx, type CoreWord, type DailyRound } from '../functions/api/_dailyCore'
 import type { GradeRow } from '../functions/api/_gradeCore'
 import type { Progress } from '../src/types'
 import wordsJson from '../src/data/words.json'
@@ -2880,9 +2880,14 @@ t('每日词包：每轮独立乱序 + 4 位码；周末两轮顺序/码都不�
   const rounds = makeRounds(10, true, rng)
   x.eq(rounds.length, 2, '周末 2 轮')
   const all = [...rounds[0].listen, ...rounds[0].zh, ...rounds[1].listen, ...rounds[1].zh].length
+  const allCodes: string[] = []
   for (const r of rounds) {
-    x.eq(r.code.length, 4, '码 4 位')
-    x.ck(/^[A-Z2-9]+$/.test(r.code), `码只含大写字母数字：${r.code}`)
+    x.eq(r.code.length, 4, 'A 码 4 位')
+    x.ck(/^[A-Z2-9]+$/.test(r.code), `A 码只含大写字母数字：${r.code}`)
+    x.eq((r.zhCode || '').length, 4, 'B 码 4 位')
+    x.ck(/^[A-Z2-9]+$/.test(r.zhCode || ''), `B 码只含大写字母数字：${r.zhCode}`)
+    x.ck(r.zhCode !== r.code, 'B 码与 A 码不同（拿 A 卷照片交 B 卷会被码拦下）')
+    allCodes.push(r.code, r.zhCode || '')
     x.eq([...r.listen].sort((a, b) => a - b).join(','), '0,1,2,3,4,5,6,7,8,9', '听音顺序是 0..9 的排列')
     x.eq([...r.zh].sort((a, b) => a - b).join(','), '0,1,2,3,4,5,6,7,8,9', '看中文顺序是 0..9 的排列')
     x.ck(r.listen.join(',') !== r.zh.join(','), '同轮听音与看中文顺序不同')
@@ -2890,6 +2895,7 @@ t('每日词包：每轮独立乱序 + 4 位码；周末两轮顺序/码都不�
   x.ck(rounds[0].listen.join(',') !== rounds[1].listen.join(','), '两轮听音顺序不同')
   x.ck(rounds[0].zh.join(',') !== rounds[1].zh.join(','), '两轮看中文顺序不同')
   x.ck(rounds[0].code !== rounds[1].code, '两轮码不同')
+  x.eq(new Set(allCodes).size, 4, `两轮共 4 个码互不相同（${allCodes.join('/')}）`)
   x.eq(makeRounds(5, false, rng).length, 1, '平日 1 轮')
 
   // 题号：听音 1..n，看中文 n+1..2n
@@ -2903,6 +2909,32 @@ t('每日词包：每轮独立乱序 + 4 位码；周末两轮顺序/码都不�
   x.eq(rows[9].no, 10, '到 2n')
   x.eq(shuffleIdx(5, rng).length, 5, 'shuffleIdx')
   x.eq(addDays('2026-12-31', 1), '2027-01-01', '跨年日期加一天')
+})
+
+t('每日分卷：A 卷只判 1..n、B 卷只判 n+1..2n；A/B 各用自己的码；老词包 B 码稳定派生', (x: T) => {
+  const words: CoreWord[] = ['a', 'b', 'c', 'd', 'e'].map(w => ({ word: w, cn: '中' + w, unit: 'unit06', sy: w }))
+  const rd: DailyRound = { round: 0, code: 'AB12', zhCode: 'WXYZ', listen: [2, 0, 4, 1, 3], zh: [4, 3, 2, 1, 0] }
+  const rows = buildRowItems(words, rd)
+  const a = partRowItems(rows, 5, 'listen')
+  const b = partRowItems(rows, 5, 'zh')
+  x.eq(a.length, 5, 'A 卷 5 行')
+  x.eq(a[0].no + '-' + a[4].no, '1-5', 'A 卷题号 1..5')
+  x.eq(b.length, 5, 'B 卷 5 行')
+  x.eq(b[0].no + '-' + b[4].no, '6-10', 'B 卷题号 6..10')
+  x.eq(a.map(r => r.word).join(''), 'caebd', 'A 卷词序 = listen 顺序 [2,0,4,1,3]')
+  x.eq(b.map(r => r.word).join(''), 'edcba', 'B 卷词序 = zh 顺序')
+  x.ck(a.every(r => r.section === 'listen') && b.every(r => r.section === 'zh'), '两卷各自的 section')
+  x.eq(partCodeOf(rd, 'listen'), 'AB12', 'A 卷期望码 = code')
+  x.eq(partCodeOf(rd, 'zh'), 'WXYZ', 'B 卷期望码 = zhCode')
+
+  // 老词包（今天下午冻结的，没有 zhCode）：稳定派生一个不同的 4 位码
+  const old: DailyRound = { round: 0, code: 'RLSN', listen: [0, 1, 2, 3, 4], zh: [0, 1, 2, 3, 4] }
+  const d1 = zhCodeOf(old)
+  x.eq(d1.length, 4, '派生 B 码 4 位')
+  x.ck(/^[A-Z2-9]+$/.test(d1), `派生 B 码字符合法：${d1}`)
+  x.ck(d1 !== 'RLSN', '派生 B 码与 A 码不同')
+  x.eq(zhCodeOf(old), d1, '同一轮反复算得到同一个 B 码')
+  x.eq(partCodeOf(old, 'zh'), d1, '老词包 B 卷期望码走派生')
 })
 
 t('每日判题折叠：同一词听音+看中文都过才算过；罚写取较大、不翻倍', (x: T) => {

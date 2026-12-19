@@ -4,9 +4,12 @@
  *
  * 验：① 周末 10 词学习页（没听满 2 遍/没到时间不能开始听写）
  *     ② 进入听写后词表隐藏 + 听音必须播完才解锁拍照
- *     ③ 拍照交卷 → 两向都过 8/10；本机进度写入（对 S/due，错 S=1/due=明天/lapses+1/spellMiss）
+ *     ③ 分卷防抄：A 卷（听音写）提交后不公布任何对错/拼写、#zhCard 全程藏着；
+ *        家长收走 A 卷后点「开始 B 卷」→ B 卷（看中文写）才出现；B 卷提交合并判分
+ *        两向都过 8/10；本机进度写入（对 S/due，错 S=1/due=明天/lapses+1/spellMiss）
  *     ④ 第 2 轮（下午）→ 完成卡
- *     ⑤ 家长端打印：练习纸 10 词×5 行、两轮听写纸各 20 行 + 今日码，打印 3 页
+ *     ⑤ 家长端打印：练习纸 10 词×5 行；每轮 A 卷（10 行只有题号，A 码 AB12/CD34）
+ *        与 B 卷（10 行带中文，B 码 WXYZ/HJKL）分开两张；全部打印 6 页
  */
 import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
@@ -34,8 +37,8 @@ const W = words.map((w, i) => ({
 }))
 const sh = (a, k) => { const r = a.slice(); const n = r.length; let s = k; for (let i = n - 1; i > 0; i--) { s = (s * 9301 + 49297) % 233280; const j = Math.floor((s / 233280) * (i + 1)); [r[i], r[j]] = [r[j], r[i]] } return r }
 const rounds = [
-  { round: 0, code: 'AB12', listen: sh([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 7), zh: sh([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 19), official: false, officialAt: null, attempts: 0 },
-  { round: 1, code: 'CD34', listen: sh([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 31), zh: sh([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 43), official: false, officialAt: null, attempts: 0 },
+  { round: 0, code: 'AB12', zhCode: 'WXYZ', listen: sh([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 7), zh: sh([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 19), listenIn: false, official: false, officialAt: null, attempts: 0 },
+  { round: 1, code: 'CD34', zhCode: 'HJKL', listen: sh([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 31), zh: sh([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 43), listenIn: false, official: false, officialAt: null, attempts: 0 },
 ]
 const fails = []
 const ok = (cond, msg) => { if (!cond) fails.push(msg); else console.log('  ok   ' + msg) }
@@ -93,6 +96,13 @@ try {
       try { b = JSON.parse(req.postData() || '{}') } catch (e) {}
       gradeBodies.push(b)
       const r = Number(b.round)
+      if (b.part === 'listen') {
+        // A 卷：只回执，绝不含对错/拼写/成绩（防 B 卷照抄）
+        rounds[r].listenIn = true
+        return reply({ ok: true, mode: 'daily', part: 'listen', received: true, already: false, round: r, n: 10 })
+      }
+      if (b.part !== 'zh') return reply({ ok: false, error: '缺少 part' }, 400)
+      if (!rounds[r].listenIn) return reply({ ok: false, error: '还没交 A 卷（听音写）：先把 A 卷拍照提交，再回来做 B 卷' }, 409)
       const full = r === 1
       const st = mkStatus(r, full)
       const wrong = st.filter(x => !x.bothOk)
@@ -100,7 +110,7 @@ try {
       if (full) { rounds[1].official = true; rounds[1].officialAt = Date.now() }
       const complete = full
       return reply({
-        ok: true, mode: 'daily', day: DAY, round: r, code: rounds[r].code,
+        ok: true, mode: 'daily', part: 'zh', day: DAY, round: r, code: rounds[r].code,
         official: true, alreadyOfficial: false, n: 10,
         bothOkN: st.filter(x => x.bothOk).length,
         listenOkN: st.filter(x => x.listenOk).length, zhOkN: st.filter(x => x.zhOk).length,
@@ -167,50 +177,96 @@ try {
   ok(ready.done === 10, `10 个词都听满 2 遍（${ready.done}/10）`)
   ok(!ready.dis, '听满且时间够后「开始听写」可点')
 
-  /* ② 进听写：词表隐藏，听完才解锁拍照 */
+  /* ② 进听写（A 卷 听音写）：词表隐藏，听完才解锁拍 A 卷；B 卷（看中文）整块藏着 */
   await page.click('#goDictate')
   await wait(500)
   const dictOn = await page.evaluate(() => ({
     studyHidden: document.getElementById('studyStep').hidden,
     dictShown: !document.getElementById('dictateStep').hidden,
     step2: document.getElementById('st2').className,
+    stage: document.getElementById('stageName').textContent,
+    listenShown: !document.getElementById('listenCard').hidden,
+    zhHidden: document.getElementById('zhCard').hidden,
     text: document.getElementById('dictateStep').innerText,
   }))
   ok(dictOn.studyHidden && dictOn.dictShown && dictOn.step2 === 'on', '进入「② 听写」')
-  ok(!dictOn.text.includes('bathroom') && !dictOn.text.toLowerCase().includes('nod'), '听写界面不显英文词')
-  ok(await page.evaluate(() => document.getElementById('toPhoto').disabled), '没播完前「去拍照」是灰的')
+  ok(/A 卷/.test(dictOn.stage) && dictOn.listenShown && dictOn.zhHidden, '先做 A 卷（听音写），B 卷（看中文写）整块藏着')
+  ok(!/bathroom|nod|invite/.test(dictOn.text.toLowerCase()) && !/浴室|点头|邀请/.test(dictOn.text), '听写界面不显英文词、也不提前露 B 卷的中文')
+  ok(await page.evaluate(() => document.getElementById('toPhotoA').disabled), '没播完前「去拍 A 卷」是灰的')
+  ok(await page.evaluate(() => document.getElementById('roundCode').textContent === 'AB12' && document.getElementById('roundCodeB').textContent === 'WXYZ'), '页头显示 A 码 AB12 / B 码 WXYZ')
 
   await page.click('#playAll')
   await wait(1600)
   const played = await page.evaluate(() => ({
-    dis: document.getElementById('toPhoto').disabled,
+    dis: document.getElementById('toPhotoA').disabled,
     no: document.getElementById('playNo').textContent,
-    zhRows: [...document.querySelectorAll('#zhList .zhRow')].map(x => x.innerText.replace(/\s+/g, ' ').trim()),
   }))
-  ok(!played.dis && played.no === '✓', `听音全部播完才解锁拍照（${played.no}）`)
-  ok(played.zhRows.length === 10 && played.zhRows.some(x => /^11\b/.test(x) || x.startsWith('11')) && played.zhRows.some(x => x.includes('浴室')), `看中文列表 10 行、题号 11 起（首行 ${played.zhRows[0]}）`)
+  ok(!played.dis && played.no === '✓', `听音全部播完才解锁拍 A 卷（${played.no}）`)
 
-  /* ③ 拍照交卷 */
-  await page.click('#toPhoto')
+  /* ③ 拍 A 卷交卷：只回执，不公布任何对错/拼写（防做 B 卷时照抄） */
+  await page.click('#toPhotoA')
   await wait(300)
-  ok(await page.evaluate(() => !document.getElementById('photoStep').hidden && document.getElementById('photoStep').innerText.includes('第 1 轮')), '进入「③ 拍照交卷」第 1 轮')
-  const input = await page.$('#fileInput')
-  await input.uploadFile(OUT + '/_shots/u6v3-listen.png')
+  ok(await page.evaluate(() => !document.getElementById('photoStep').hidden
+    && /A 卷 · 听音写/.test(document.getElementById('phPart').textContent)
+    && /AB12/.test(document.getElementById('phNote').innerText)), '进入拍照 · A 卷（听音写），提示要看清 A 码 AB12')
+  const inputA = await page.$('#fileInput')
+  await inputA.uploadFile(OUT + '/_shots/u6v3-listen.png')
   await wait(500)
-  ok(await page.evaluate(() => !document.getElementById('submitPhoto').disabled), '选图后可以提交')
+  ok(await page.evaluate(() => !document.getElementById('submitPhoto').disabled), '选图后可以提交 A 卷')
   await page.click('#submitPhoto')
   await wait(900)
 
-  ok(gradeBodies.length === 1, `判题请求发出 1 次（${gradeBodies.length}）`)
+  ok(gradeBodies.length === 1, `A 卷判题请求 1 次（${gradeBodies.length}）`)
   const g0 = gradeBodies[0]
-  ok(g0.kind === 'daily' && g0.studentId === 'p1' && g0.day === DAY && g0.round === 0 && g0.code === 'AB12', '请求带 kind/studentId/day/round/code')
-  ok(/^data:image\/jpeg;base64,/.test(g0.image || ''), '照片压成 jpeg dataURL')
+  ok(g0.kind === 'daily' && g0.part === 'listen' && g0.studentId === 'p1' && g0.day === DAY && g0.round === 0, 'A 卷请求 part=listen + studentId/day/round')
+  ok(/^data:image\/jpeg;base64,/.test(g0.image || ''), 'A 卷照片压成 jpeg dataURL')
+  const afterA = await page.evaluate(() => ({
+    html: document.getElementById('resultBox').innerText,
+    cardHidden: document.getElementById('photoCard').hidden,
+    toZh: !!document.getElementById('toZhBtn'),
+    zhHidden: document.getElementById('zhCard').hidden,
+    storage: JSON.parse(localStorage.getItem('eng-dict-v1:p1')),
+  }))
+  ok(/A 卷（听音写）已收到/.test(afterA.html) && afterA.toZh && afterA.cardHidden, 'A 卷交完只回执 + 提示交给家长 → 开始 B 卷')
+  const receipt = afterA.html.replace('✓ A 卷（听音写）已收到', '')
+  ok(!/两向都过|罚写|本轮成绩|工整分|✓ 听|✗/.test(receipt) && !words.some(w => receipt.toLowerCase().includes(w)), 'A 卷回执不露任何对错/正确拼写/成绩')
+  ok(!afterA.storage.wordState.bathroom && !afterA.storage.wordState.nod, 'A 卷交完还没动本机词状态（等 B 卷合并判）')
+  ok(afterA.zhHidden, 'A 卷交完 B 卷仍藏着（要点「开始 B 卷」）')
+
+  /* 点「开始 B 卷」（家长收走 A 卷后）→ 看中文写 */
+  await page.click('#toZhBtn')
+  await wait(350)
+  const stageB = await page.evaluate(() => ({
+    dictated: !document.getElementById('dictateStep').hidden,
+    listenHidden: document.getElementById('listenCard').hidden,
+    zhShown: !document.getElementById('zhCard').hidden,
+    stage: document.getElementById('stageName').textContent,
+    zhRows: [...document.querySelectorAll('#zhList .zhRow')].map(x => x.innerText.replace(/\s+/g, ' ').trim()),
+    toPhotoDisabled: document.getElementById('toPhoto').disabled,
+    toPhotoText: document.getElementById('toPhoto').textContent,
+  }))
+  ok(stageB.dictated && stageB.listenHidden && stageB.zhShown && /B 卷/.test(stageB.stage), '切到 B 卷（看中文写）：A 卷界面藏起来')
+  ok(stageB.zhRows.length === 10 && stageB.zhRows.some(x => /^11\b/.test(x) || x.startsWith('11')) && stageB.zhRows.some(x => x.includes('浴室')), `看中文列表 10 行、题号 11 起（首行 ${stageB.zhRows[0]}）`)
+  ok(!stageB.toPhotoDisabled && /B 卷/.test(stageB.toPhotoText), 'B 卷不用再等播放，写完即可去拍 B 卷')
+
+  /* 拍 B 卷 → 合并判分 */
+  await page.click('#toPhoto')
+  await wait(300)
+  ok(await page.evaluate(() => /B 卷 · 看中文写/.test(document.getElementById('phPart').textContent)
+    && /WXYZ/.test(document.getElementById('phNote').innerText)), '进入拍照 · B 卷（看中文写），提示 B 码 WXYZ')
+  const inputB = await page.$('#fileInput')
+  await inputB.uploadFile(OUT + '/_shots/u6v3-listen.png')
+  await wait(500)
+  await page.click('#submitPhoto')
+  await wait(900)
+
+  ok(gradeBodies.length === 2 && gradeBodies[1].part === 'zh' && gradeBodies[1].round === 0, `B 卷提交 part=zh（实到 ${gradeBodies.map(b => b.part).join(',')}）`)
   const res1 = await page.evaluate(() => ({
     html: document.getElementById('resultBox').innerText,
     msg: document.getElementById('photoMsg').textContent,
     storage: JSON.parse(localStorage.getItem('eng-dict-v1:p1')),
   }))
-  ok(/本轮成绩：第 1 轮/.test(res1.html) && /两向都过/.test(res1.html), '结果卡显示第 1 轮/两向都过')
+  ok(/本轮成绩：第 1 轮/.test(res1.html) && /两向都过/.test(res1.html), 'B 卷交完才出结果卡（第 1 轮 / 两向都过）')
   ok(/8/.test(res1.html) && /10/.test(res1.html) && /听音写/.test(res1.html) && /看中文写/.test(res1.html), '显示 8/10 与听音写/看中文写分列')
   ok(/已记录/.test(res1.msg) && /2 个错词已进错词本/.test(res1.msg), `提示本轮已记录 + 错词入库：${res1.msg}`)
   const ws = res1.storage.wordState
@@ -220,27 +276,39 @@ try {
   ok(!res1.storage.spellMiss.bathroom, '对的词不写 spellMiss')
   ok(ws.keepme && ws.keepme.S === 12, '本机已有词状态没被破坏')
 
-  /* ④ 第 2 轮 → 完成 */
+  /* ④ 第 2 轮 → 完成（同样是 A 卷 → B 卷 两张卷） */
   ok(await page.evaluate(() => !!document.getElementById('nextRoundBtn')), '第 1 轮拿到「开始第 2 轮」按钮')
   await page.click('#nextRoundBtn')
   await wait(400)
   const r2 = await page.evaluate(() => ({
     shown: !document.getElementById('dictateStep').hidden,
     no: document.getElementById('roundNo').textContent,
-    code: document.getElementById('roundCode').textContent,
-    dis: document.getElementById('toPhoto').disabled,
+    codeA: document.getElementById('roundCode').textContent,
+    codeB: document.getElementById('roundCodeB').textContent,
+    dis: document.getElementById('toPhotoA').disabled,
+    listenShown: !document.getElementById('listenCard').hidden,
+    zhHidden: document.getElementById('zhCard').hidden,
   }))
-  ok(r2.shown && r2.no === '2' && r2.code === 'CD34' && r2.dis, `第 2 轮：题号 2、码 CD34、重新锁住（${r2.no}/${r2.code}）`)
+  ok(r2.shown && r2.no === '2' && r2.codeA === 'CD34' && r2.codeB === 'HJKL' && r2.dis, `第 2 轮：题号 2、A 码 CD34 / B 码 HJKL、重新锁住（${r2.no}/${r2.codeA}/${r2.codeB}）`)
+  ok(r2.listenShown && r2.zhHidden, '第 2 轮也先做 A 卷（听音写）')
   await page.click('#playAll')
   await wait(1600)
-  await page.click('#toPhoto')
-  await wait(300)
-  const input2 = await page.$('#fileInput')
-  await input2.uploadFile(OUT + '/_shots/u6v3-listen.png')
-  await wait(500)
+  await page.click('#toPhotoA')
+  await wait(250)
+  await (await page.$('#fileInput')).uploadFile(OUT + '/_shots/u6v3-listen.png')
+  await wait(450)
   await page.click('#submitPhoto')
-  await wait(900)
-  ok(gradeBodies.length === 2 && gradeBodies[1].round === 1 && gradeBodies[1].code === 'CD34', `第 2 轮提交带 round=1 / CD34（实到 ${gradeBodies.map(b => b.round + '/' + b.code).join(',')}）`)
+  await wait(850)
+  ok(gradeBodies.length === 3 && gradeBodies[2].part === 'listen' && gradeBodies[2].round === 1, `第 2 轮 A 卷带 round=1 / listen（实到 ${gradeBodies[2]?.round}/${gradeBodies[2]?.part}）`)
+  await page.click('#toZhBtn')
+  await wait(300)
+  await page.click('#toPhoto')
+  await wait(250)
+  await (await page.$('#fileInput')).uploadFile(OUT + '/_shots/u6v3-listen.png')
+  await wait(450)
+  await page.click('#submitPhoto')
+  await wait(850)
+  ok(gradeBodies.length === 4 && gradeBodies[3].part === 'zh' && gradeBodies[3].round === 1, `第 2 轮 B 卷带 round=1 / zh（实到 ${gradeBodies[3]?.round}/${gradeBodies[3]?.part}）`)
   const res2 = await page.evaluate(() => ({ html: document.getElementById('resultBox').innerText, msg: document.getElementById('photoMsg').textContent }))
   ok(/本轮成绩：第 2 轮/.test(res2.html) && /今天已完成/.test(res2.html), '第 2 轮结果给「今天已完成」')
   await page.evaluate(() => {
@@ -251,7 +319,7 @@ try {
   const done = await page.evaluate(() => ({ shown: !document.getElementById('doneStep').hidden, t: document.getElementById('doneTitle').textContent }))
   ok(done.shown && /今天.*完成了/.test(done.t), `完成卡：${done.t}`)
 
-  /* ⑤ 家长端打印 */
+  /* ⑤ 家长端打印：A/B 两张卷分开打 */
   await page.click('#parentEntry')
   await wait(250)
   ok(await page.evaluate(() => !document.getElementById('pinModal').hidden), '家长入口弹解锁框')
@@ -271,16 +339,24 @@ try {
     words: document.getElementById('pWords').innerText,
   }))
   ok(par.panel, '解锁后显示家长面板')
-  ok(par.btns.length === 5 && /练习纸/.test(par.btns[0]) && /第 1 轮/.test(par.btns[1]) && /第 2 轮/.test(par.btns[2]) && /句子填空/.test(par.btns[3]) && /全部/.test(par.btns[4]), `打印按钮 5 个（${par.btns.join(' | ')}）`)
+  ok(par.btns.length === 7 && /练习纸/.test(par.btns[0]) && /第 1 轮 · A 卷/.test(par.btns[1]) && /第 1 轮 · B 卷/.test(par.btns[2])
+    && /第 2 轮 · A 卷/.test(par.btns[3]) && /第 2 轮 · B 卷/.test(par.btns[4]) && /句子填空/.test(par.btns[5]) && /全部/.test(par.btns[6]),
+    `打印按钮 7 个（${par.btns.join(' | ')}）`)
+  ok(/AB12/.test(par.btns[1]) && /WXYZ/.test(par.btns[2]) && /CD34/.test(par.btns[3]) && /HJKL/.test(par.btns[4]), '按钮上标出每轮 A 码 / B 码')
   const learn = par.sheets.find(s => s.kind === 'learn')
-  const d0 = par.sheets.find(s => s.kind === 'dict' && s.round === '0')
-  const d1 = par.sheets.find(s => s.kind === 'dict' && s.round === '1')
+  const a0 = par.sheets.find(s => s.kind === 'dictA' && s.round === '0')
+  const b0 = par.sheets.find(s => s.kind === 'dictB' && s.round === '0')
+  const a1 = par.sheets.find(s => s.kind === 'dictA' && s.round === '1')
+  const b1 = par.sheets.find(s => s.kind === 'dictB' && s.round === '1')
   const sent = par.sheets.find(s => s.kind === 'sent')
-  ok(!!learn && par.sheets.length === 4, `打印区 4 张纸（${par.sheets.map(s => s.kind + s.round).join(',')}）`)
+  ok(!!learn && par.sheets.length === 6, `打印区 6 张纸：练习纸 + 每轮 A/B 各一张 + 句子（${par.sheets.map(s => s.kind + s.round).join(',')}）`)
   ok(learn && learn.plines === 50 && words.every(w => learn.text.includes(w)), `练习纸每词 5 行（英3中2）×10=50，且 10 词全在（${learn?.plines}）`)
-  ok(d0 && d0.rows === 20 && /今日码：AB12/.test(d0.text), `第 1 轮听写纸 20 行 + 今日码 AB12（${d0?.rows}）`)
-  ok(d1 && d1.rows === 20 && /今日码：CD34/.test(d1.text), `第 2 轮听写纸 20 行 + 今日码 CD34（${d1?.rows}）`)
-  ok(d0 && !new RegExp('\\b' + words[0] + '\\b').test(d0.text), '听写纸上不出现英文答案')
+  ok(a0 && a0.rows === 10 && /今日码：AB12/.test(a0.text) && /A 卷（听音写）/.test(a0.text), `第 1 轮 A 卷：10 行 + 今日码 AB12（${a0?.rows}）`)
+  ok(a1 && a1.rows === 10 && /今日码：CD34/.test(a1.text), `第 2 轮 A 卷：10 行 + 今日码 CD34（${a1?.rows}）`)
+  ok(b0 && b0.rows === 10 && /今日码：WXYZ/.test(b0.text) && /B 卷（看中文写）/.test(b0.text) && b0.text.includes(cns[0]), `第 1 轮 B 卷：10 行 + 中文 + 今日码 WXYZ（${b0?.rows}）`)
+  ok(b1 && b1.rows === 10 && /今日码：HJKL/.test(b1.text), `第 2 轮 B 卷：10 行 + 今日码 HJKL（${b1?.rows}）`)
+  ok(!words.some(w => new RegExp('\\b' + w + '\\b', 'i').test(a0.text)) && !words.some(w => new RegExp('\\b' + w + '\\b', 'i').test(b0.text)), 'A 卷 / B 卷纸上都不出现英文答案')
+  ok(/交给家长收走/.test(a0.text) && /A 卷/.test(b0.text) && /收走/.test(b0.text), 'A 卷印「交给家长收走」，B 卷印「A 卷收走后再拿」')
   ok(par.words.includes(words[0]) && par.words.includes(cns[0]), '家长面板显示今日词与中文')
   ok(sent && sent.items === 5 && /选词/.test(sent.text) && /bathroom/.test(sent.text) && /________/.test(sent.text), `周末句子填空（选词）5 句 + 挖空 + 选词框（${sent?.items}）`)
   const pSent = await page.evaluate(() => (document.getElementById('pSents') || {}).innerText || '')
@@ -290,7 +366,7 @@ try {
   await page.evaluate(() => { document.body.className = '' })
   const pdf = fs.readFileSync(OUT + '/_shots/daily-print-all.pdf')
   const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length
-  ok(pages === 4, `全部打印 4 页（实到 ${pages}）`)
+  ok(pages === 6, `全部打印 6 页（练习纸 1 + 每轮 A/B 各一页 ×2 轮 + 句子 1；实到 ${pages}）`)
   await page.screenshot({ path: OUT + '/_shots/daily-parent.png' })
 } catch (e) {
   console.log('  [脚本中断]', String(e && e.stack || e).slice(0, 800))

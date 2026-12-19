@@ -1,29 +1,48 @@
 /**
  * POST /api/paper-grade —— 纸面听写拍照判题（2026-12-19）。
  *
- * 家长：写完 → 拍照 → 要「对错 + 评分 + 罚写多少」，字潦草认不出也要罚。
+ * 两种模式：
+ *  1. 每日词包（kind='daily'）：5/10 词一轮，每轮 2n 行（听音写 1..n + 看中文写 n+1..2n），
+ *     纸上有 4 位当日码。第一次有效交卷 = 正式成绩（official=true）→ 写 daily_rounds /
+ *     daily_grades / word_state（全部词；双向都过才算过，错的明天占位）/ spellMiss；
+ *     重拍只订正不改分。
+ *  2. 旧 U6 54 词页（缺省 / kind='dict'|'zh'）：保持原行为（persistPaperGrade）。
  *
- * 做法：
- *   1. 视觉模型**只做转写**（prompt 里不给正确答案），避免它把拼错的词改成对的；
- *   2. 服务端用 _gradeCore 逐题精确比对（大小写/空格不计），工整分与罚写遍数也在
- *      服务端算，规则写在 _gradeCore 里、有单测；
- *   3. 看不清/空白按错算（看不清 4 遍、写错 3 遍、整卷工整分 < 70 再各 +1 遍）。
+ * 流程：视觉模型**只转写原样**（不给正确答案，避免把拼错的词改对），服务端用 _gradeCore
+ * 精确比对；当日码由模型照纸面读出、服务端核对；照片看不清过多直接判「重拍」不计分。
  *
- * 环境变量（Cloudflare Pages 的 secrets，不给前端）：
- *   VISION_API_KEY   必填。DashScope（通义）或任意 OpenAI 兼容视觉模型的 key
- *   VISION_API_URL   可选。默认 https://dashscope.aliyuncs.com/compatible-mode/v1
- *   VISION_MODEL     可选。默认 qwen-vl-max-latest
- *
- * 没配 key → 503 + 明确文案（页面提示先人工对照；不影响其他功能）。
+ * 环境变量（Cloudflare Pages secrets）：VISION_API_KEY / VISION_API_URL / VISION_MODEL
  */
-import { type Env, ok, fail, preflight } from './_utils'
-import { gradePaper, type GradeItem, type VisionResult } from './_gradeCore'
-import { persistPaperGrade } from './_paperStore'
+import { type Env, ok, fail, preflight, uid } from './_utils'
+import { gradePaper, type GradeItem, type GradeResult, type VisionResult } from './_gradeCore'
+import { persistPaperGrade, persistDailyMemory } from './_paperStore'
+import { buildRowItems, mapDailyGrade, type CoreWord, type DailyRound } from './_dailyCore'
 
 const DEFAULT_URL = 'https://dashscope.aliyuncs.com/compatible-mode/v1'
 const DEFAULT_MODEL = 'qwen-vl-max-latest'
 const MAX_IMAGE_CHARS = 8_000_000
 const MAX_ITEMS = 80
+const ID_RE = /^[a-zA-Z0-9_-]{1,32}$/
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
+
+/* 超过这个比例「看不清」→ 判照片不合格，重拍不计分（不冤枉他） */
+const BAD_PHOTO_RATIO = 0.34
+
+interface DailyPackRow {
+  student_id: string
+  day_key: string
+  kind: string
+  n: number
+  words_json: string
+  rounds_json: string
+  phase: string
+  study_at: number
+  dictation_at: number | null
+}
+
+function parseJson<T>(s: string, fallback: T): T {
+  try { const v = JSON.parse(s) as T; return v ?? fallback } catch { return fallback }
+}
 
 function contentText(msg: unknown): string {
   if (typeof msg === 'string') return msg
@@ -49,7 +68,7 @@ function extractJson(s: string): VisionResult | null {
   return null
 }
 
-function promptOf(items: GradeItem[]): string {
+function promptOf(items: GradeItem[], extra = ''): string {
   return `这是一张手写的英语单词听写纸照片，共 ${items.length} 题，题号 1 到 ${items.length}。请逐题转写答题线上手写的英文。
 逐题先在心里从左到右数出每个字母，再写进 text。拼写错误、少字母、多字母、连写都要原样保留，不许纠正成正确单词。
 题号旁边可能有印刷体的中文释义，不要转写中文，只转写手写的英文。
@@ -57,7 +76,85 @@ function promptOf(items: GradeItem[]): string {
 neat 填这一题的工整度 0-100：字母在四线格内、大小匀称、不连笔、不涂改给高分；出格、涂黑、连笔、潦草给低分。
 只输出一个 JSON 对象，不要解释或 markdown：
 {"neat": 整卷工整分0到100, "items": [{"no":1,"text":"转写内容","legible":true,"neat":80}, ...]}
-必须为每一个题号都输出一条。`
+必须为每一个题号都输出一条。${extra}`
+}
+
+function validateImage(image: unknown): string | null {
+  const s = typeof image === 'string' ? image : ''
+  if (!/^data:image\/(?:png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/.test(s.slice(0, 80)) || s.length < 200) {
+    return '照片格式不对（需要 jpg/png 的 dataURL）'
+  }
+  if (s.length > MAX_IMAGE_CHARS) return '照片太大（超过约 6MB），请压缩后再传'
+  return null
+}
+
+/** 调视觉模型：只转写，不判对错 */
+async function callVision(env: Env, prompt: string, image: string): Promise<
+  { ok: true; vr: VisionResult } | { ok: false; status: number; error: string }
+> {
+  if (!env.VISION_API_KEY) {
+    return { ok: false, status: 503, error: '判题模型还没开通（服务器没配 VISION_API_KEY），先人工对照答案批改' }
+  }
+  const base = (env.VISION_API_URL || DEFAULT_URL).replace(/\/+$/, '')
+  const model = env.VISION_MODEL || DEFAULT_MODEL
+  const isDeepSeek = /deepseek/i.test(base) || /deepseek/i.test(model)
+
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 55000)
+  let resp: Response
+  try {
+    resp = await fetch(base + '/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Authorization': 'Bearer ' + env.VISION_API_KEY,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0,
+        max_tokens: 8000,
+        // DeepSeek V4.1 Flash 默认 high 会想很久（实测 30 秒）；低推理档 7–17 秒、准确度一样
+        ...(isDeepSeek ? { reasoning_effort: 'low' } : {}),
+        messages: [
+          {
+            role: 'system',
+            content: '你是一个逐字照抄的英语听写转写员。你的唯一工作是看着纸面一个字母一个字母地抄下来。'
+              + '绝对不能按你认识的单词去纠正、补全或改写：纸上写的是 bedrom，你就必须输出 bedrom，不能输出 bedroom；'
+              + '纸上写的是 go shoppping，就必须保留三个 p。纸上印的日期 / 号码 / 题号也照原样读。安静转录，只输出 JSON。',
+          },
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: prompt },
+              { type: 'image_url', image_url: { url: image } },
+            ],
+          },
+        ],
+      }),
+      signal: ctrl.signal,
+    })
+  } catch (e) {
+    const err = e as Error
+    const aborted = err && err.name === 'AbortError'
+    return {
+      ok: false, status: aborted ? 504 : 502,
+      error: aborted ? '判题模型超时（55 秒），请重拍或稍后再试' : '判题模型连不上：' + (err.message || '网络错误'),
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+  if (!resp.ok) {
+    const t = await resp.text().catch(() => '')
+    return { ok: false, status: 502, error: '判题模型返回错误 ' + resp.status + '：' + t.slice(0, 200) }
+  }
+  const data = await resp.json().catch(() => null) as {
+    choices?: { message?: { content?: unknown } }[]
+  } | null
+  const text = contentText(data && data.choices && data.choices[0] && data.choices[0].message
+    ? data.choices[0].message!.content : '')
+  const vr = extractJson(text)
+  if (!vr) return { ok: false, status: 502, error: '模型没按格式返回，请重拍一张整页、清晰的照片再试' }
+  return { ok: true, vr }
 }
 
 export const onRequestGet: PagesFunction<Env> = async ({ env }) => {
@@ -69,17 +166,16 @@ export const onRequestGet: PagesFunction<Env> = async ({ env }) => {
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   try {
-    if (!env.VISION_API_KEY) {
-      return fail('判题模型还没开通（服务器没配 VISION_API_KEY），先人工对照答案批改', 503)
-    }
-    const b = await request.json() as { image?: string; items?: GradeItem[]; kind?: string; studentId?: string }
-    const image = typeof b.image === 'string' ? b.image : ''
-    if (!/^data:image\/(?:png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/.test(image.slice(0, 80)) || image.length < 200) {
-      return fail('照片格式不对（需要 jpg/png 的 dataURL）')
-    }
-    if (image.length > MAX_IMAGE_CHARS) return fail('照片太大（超过约 6MB），请压缩后再传')
+    const b = await request.json() as Record<string, unknown>
+    if (b.kind === 'daily') return await handleDaily(env, b)
 
-    const rawItems = Array.isArray(b.items) ? b.items : []
+    // ── 旧 U6 54 词页 ──
+    if (!env.VISION_API_KEY) return fail('判题模型还没开通（服务器没配 VISION_API_KEY），先人工对照答案批改', 503)
+    const image = typeof b.image === 'string' ? b.image : ''
+    const imgErr = validateImage(image)
+    if (imgErr) return fail(imgErr)
+
+    const rawItems = Array.isArray(b.items) ? b.items as GradeItem[] : []
     const items: GradeItem[] = rawItems
       .map((it, i) => ({
         no: Number(it && it.no != null ? it.no : i + 1),
@@ -87,68 +183,11 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       }))
       .filter(it => Number.isFinite(it.no) && it.no > 0 && it.word.length > 0 && it.word.length <= 80)
     if (!items.length || items.length > MAX_ITEMS) return fail('题目数量不对（1–80 题）')
-
-    const base = (env.VISION_API_URL || DEFAULT_URL).replace(/\/+$/, '')
-    const model = env.VISION_MODEL || DEFAULT_MODEL
-    const isDeepSeek = /deepseek/i.test(base) || /deepseek/i.test(model)
     const isZh = b.kind === 'zh'
     const prompt = promptOf(items) + (isZh ? '\n这张纸是「看中文写词」：中文是印好的，英文才是手写的。' : '')
-
-    const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), 55000)
-    let resp: Response
-    try {
-      resp = await fetch(base + '/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Authorization': 'Bearer ' + env.VISION_API_KEY,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model,
-          temperature: 0,
-          max_tokens: 8000,
-          // DeepSeek V4.1 Flash 默认 high 会想很久（实测 30 秒）；低推理档 7–10 秒、准确度一样
-          ...(isDeepSeek ? { reasoning_effort: 'low' } : {}),
-          messages: [
-            {
-              role: 'system',
-              content: '你是一个逐字照抄的英语听写转写员。你的唯一工作是看着纸面一个字母一个字母地抄下来。'
-                + '绝对不能按你认识的单词去纠正、补全或改写：纸上写的是 bedrom，你就必须输出 bedrom，不能输出 bedroom；'
-                + '纸上写的是 go shoppping，就必须保留三个 p。安静转录，只输出 JSON。',
-            },
-            {
-              role: 'user',
-              content: [
-                { type: 'text', text: prompt },
-                { type: 'image_url', image_url: { url: image } },
-              ],
-            },
-          ],
-        }),
-        signal: ctrl.signal,
-      })
-    } catch (e) {
-      const err = e as Error
-      const aborted = err && err.name === 'AbortError'
-      return fail(aborted ? '判题模型超时（55 秒），请重拍或稍后再试' : '判题模型连不上：' + (err.message || '网络错误'), 502)
-    } finally {
-      clearTimeout(timer)
-    }
-
-    if (!resp.ok) {
-      const t = await resp.text().catch(() => '')
-      return fail('判题模型返回错误 ' + resp.status + '：' + t.slice(0, 200), 502)
-    }
-    const data = await resp.json().catch(() => null) as {
-      choices?: { message?: { content?: unknown } }[]
-    } | null
-    const text = contentText(data && data.choices && data.choices[0] && data.choices[0].message
-      ? data.choices[0].message!.content : '')
-    const vr = extractJson(text)
-    if (!vr) return fail('模型没按格式返回，请重拍一张整页、清晰的照片再试', 502)
-
-    const grade = gradePaper(items, vr)
+    const r = await callVision(env, prompt, image)
+    if (!r.ok) return fail(r.error, r.status)
+    const grade = gradePaper(items, r.vr)
     /*
      * 判完直接落库（2026-12-19）：错词写进 word_state 与进度快照（明天到期、
      * 进 spellMiss），孩子下次打开 /today 就会先考今天纸上写错的词。
@@ -162,6 +201,120 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   } catch (e) {
     return fail('判题失败: ' + (e as Error).message, 500)
   }
+}
+
+async function handleDaily(env: Env, b: Record<string, unknown>) {
+  const sid = String(b.studentId || '').trim()
+  const day = String(b.day || '').trim()
+  const roundNo = Number(b.round)
+  if (!env.DB) return fail('未绑定 D1', 500)
+  if (!ID_RE.test(sid)) return fail('studentId 不对')
+  if (!DAY_RE.test(day)) return fail('日期格式不对')
+  if (!Number.isInteger(roundNo) || roundNo < 0 || roundNo > 3) return fail('轮次不对')
+  const image = typeof b.image === 'string' ? b.image : ''
+  const imgErr = validateImage(image)
+  if (imgErr) return fail(imgErr)
+
+  const pack = await env.DB.prepare(
+    `SELECT student_id, day_key, kind, n, words_json, rounds_json, phase, study_at, dictation_at
+       FROM daily_packs WHERE student_id = ? AND day_key = ?`
+  ).bind(sid, day).first<DailyPackRow>()
+  if (!pack) return fail('今天还没有词包，先打开今天的练习页', 404)
+  if (pack.phase !== 'dictate') return fail('先完成学习步骤，点「开始听写」之后再拍照交卷', 409)
+
+  const words = parseJson<CoreWord[]>(pack.words_json, [])
+  const rounds = parseJson<DailyRound[]>(pack.rounds_json, [])
+  const round = rounds.find(r => Number(r.round) === roundNo)
+  if (!round) return fail('今天没有这一轮', 404)
+  if (!words.length) return fail('词包是空的', 500)
+  const n = words.length
+  const rowItems = buildRowItems(words, round)
+  const items: GradeItem[] = rowItems.map(r => ({ no: r.no, word: r.word }))
+
+  const dailyExtra = `\n\n这张纸是一个每天 ${n} 个词的听写练习，共 ${2 * n} 行：第 1–${n} 题是「听音写」（只有题号，没有中文），第 ${n + 1}–${2 * n} 题是「看中文写」（题号旁印着中文）。
+纸张上方印着日期和「4 位今日码」（如 码 7K3P）。请把你从纸上看到的 4 位码写进 JSON 顶层的 "code" 字段（只写 4 位字母数字；看不清写 "?"，不要猜）。
+输出形如：{"code":"XXXX","neat":80,"items":[{"no":1,"text":"...","legible":true,"neat":80}, ...]}`
+  const r = await callVision(env, promptOf(items, dailyExtra), image)
+  if (!r.ok) return fail(r.error, r.status)
+  const vr = r.vr
+
+  // 当日码核对：防旧纸/别人的纸/白纸
+  const gotCode = String(vr.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+  if (gotCode !== round.code) {
+    return fail('纸角上的今日码没认出来或不对——请把今天这张听写纸四角拍全、拍正再重拍', 422)
+  }
+
+  const grade: GradeResult = gradePaper(items, vr)
+  // 照片质量闸：看不清/涂改太多 → 判照片不合格，重拍不计分（不冤枉）
+  const illegible = grade.items.filter(x => !x.legible && !!x.got).length
+  if (items.length && illegible / items.length > BAD_PHOTO_RATIO) {
+    return fail('看不清的太多（照片糊/反光/太暗），重拍一张清晰整页的，这次不计分', 422)
+  }
+
+  const mapped = mapDailyGrade(words, round, grade.items)
+  const now = Date.now()
+  const gradeId = uid('dg_')
+
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO daily_rounds (student_id, day_key, round, code, attempts) VALUES (?,?,?,?,0)`
+  ).bind(sid, day, roundNo, round.code).run()
+  const before = await env.DB.prepare(
+    `SELECT official_at FROM daily_rounds WHERE student_id = ? AND day_key = ? AND round = ?`
+  ).bind(sid, day, roundNo).first<{ official_at: number | null }>()
+
+  let official = false
+  const alreadyOfficial = !!(before && before.official_at)
+  if (!alreadyOfficial) {
+    const upd = await env.DB.prepare(
+      `UPDATE daily_rounds SET official_at = ?, grade_id = ?, attempts = attempts + 1, official_json = ?
+         WHERE student_id = ? AND day_key = ? AND round = ? AND official_at IS NULL`
+    ).bind(now, gradeId, JSON.stringify(mapped.wordStatus), sid, day, roundNo).run()
+    official = ((upd.meta?.changes) || 0) > 0
+  }
+  if (!official) {
+    await env.DB.prepare(
+      `UPDATE daily_rounds SET attempts = attempts + 1 WHERE student_id = ? AND day_key = ? AND round = ?`
+    ).bind(sid, day, roundNo).run()
+  }
+
+  await env.DB.prepare(
+    `INSERT INTO daily_grades
+       (id, student_id, day_key, round, code, official, total_n, both_ok_n, listen_ok_n, zh_ok_n,
+        neat_score, neat_low, penalty_total, items_json, created_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+  ).bind(
+    gradeId, sid, day, roundNo, round.code, official ? 1 : 0, n,
+    mapped.bothOkN, mapped.listenOkN, mapped.zhOkN,
+    grade.neatScore, grade.neatLow ? 1 : 0, mapped.penaltyTotal,
+    JSON.stringify({ wordStatus: mapped.wordStatus, rows: grade.items }),
+    now,
+  ).run()
+
+  let memory: { saved: boolean; savedN: number; nextDue: string; snapshot?: boolean; err?: string } =
+    { saved: false, savedN: 0, nextDue: '' }
+  if (official) memory = await persistDailyMemory(env, sid, day, mapped.wordStatus, now)
+
+  const { results: rr } = await env.DB.prepare(
+    `SELECT round, official_at FROM daily_rounds WHERE student_id = ? AND day_key = ?`
+  ).bind(sid, day).all<{ round: number; official_at: number | null }>()
+  const doneRounds = (rr || []).filter(x => x.official_at).length
+
+  return ok({
+    mode: 'daily',
+    day, round: roundNo, code: round.code,
+    official, alreadyOfficial,
+    n,
+    bothOkN: mapped.bothOkN, listenOkN: mapped.listenOkN, zhOkN: mapped.zhOkN,
+    score: n ? Math.round((mapped.bothOkN / n) * 100) : 0,
+    neatScore: grade.neatScore, neatLow: grade.neatLow,
+    penaltyTotal: mapped.penaltyTotal,
+    wordStatus: mapped.wordStatus,
+    penalties: mapped.penalties,
+    saved: memory.saved, savedN: memory.savedN, nextDue: memory.nextDue || '',
+    saveErr: memory.err || '',
+    complete: rounds.length > 0 && doneRounds >= rounds.length,
+    doneRounds, totalRounds: rounds.length,
+  })
 }
 
 export const onRequestOptions: PagesFunction = async () => preflight()

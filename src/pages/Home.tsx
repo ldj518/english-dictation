@@ -267,13 +267,13 @@ export default function Home() {
       {/* ── Unit 6 练习纸入口（2026-12-19）：家长说首页看不到它 ── */}
       <a
         className="card pad"
-        href="/paper/u6.html"
+        href="/paper/daily.html"
         style={{ display: 'block', textDecoration: 'none', color: 'inherit', marginBottom: 14 }}
       >
         <div className="between">
           <div>
-            <div style={{ fontWeight: 800, fontSize: 16 }}>📄 Unit 6 听写练习纸</div>
-            <div className="sub small" style={{ marginTop: 3 }}>先抄后听 · 54 词乱序 · 手机报听写 · 拍照判题</div>
+            <div style={{ fontWeight: 800, fontSize: 16 }}>📝 今日听写练习（5 词 / 周末 10 词）</div>
+            <div className="sub small" style={{ marginTop: 3 }}>先学后抄 · 乱序听音/看中文 · 拍照交卷才算完成</div>
           </div>
           <span className="btn sm" style={{ width: 'auto', flex: 'none', padding: '8px 14px' }}>打开 ›</span>
         </div>

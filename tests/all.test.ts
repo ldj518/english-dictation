@@ -43,6 +43,8 @@ import { composeToday, fillMissingAudio, NAIL_CAP } from '../src/lib/todayPlan'
 import { breaksOf, type BreakRow } from '../src/lib/breaks'
 import { BASE_WORDS_ORDER } from '../src/lib/data'
 import { gradePaper as gradeSheet, normAns, PENALTY_WRONG, PENALTY_ILLEGIBLE, NEAT_LOW } from '../functions/api/_gradeCore'
+import { pickDailyWords, makeRounds, buildRowItems, mapDailyGrade, isWeekendDay, addDays, shuffleIdx, type CoreWord, type DailyRound } from '../functions/api/_dailyCore'
+import type { GradeRow } from '../functions/api/_gradeCore'
 import type { Progress } from '../src/types'
 import wordsJson from '../src/data/words.json'
 
@@ -2829,4 +2831,113 @@ t('纸面判题：模型漏掉某题按没写算，多出题号忽略', (x: T) =
   x.eq(g.items[1].got, '', '第 2 题没转写 → 空')
   x.eq(g.items[1].penalty, PENALTY_WRONG, '没写按错 5 遍')
   x.eq(g.items[2].ok, false, '漏掉的第 3 题算错')
+})
+
+// ==== 每日 5/10 词包（_dailyCore） ====
+t('每日词包：平日 5 词、周末 10 词；昨天错词先占位，没交卷的整批先补', (x: T) => {
+  const mk = (word: string, unit: string): Omit<CoreWord, 'word'> => ({ cn: '中' + word, unit, sy: word })
+  const meta: Record<string, Omit<CoreWord, 'word'>> = {}
+  for (let i = 1; i <= 20; i++) meta['u6w' + i] = mk('u6w' + i, 'unit06')
+  for (let i = 1; i <= 8; i++) meta['u5w' + i] = mk('u5w' + i, 'unit05')
+  for (let i = 1; i <= 6; i++) meta['u5old' + i] = mk('u5old' + i, 'unit05')
+  const state: Record<string, { S: number; due: string; lapses: number; master: number }> = {
+    u5old1: { S: 2, due: '2026-12-18', lapses: 3, master: 0 },
+    u5old2: { S: 4, due: '2026-12-01', lapses: 1, master: 0 },
+    u5old3: { S: 4, due: '2026-12-18', lapses: 0, master: 0 },
+  }
+  x.eq(isWeekendDay('2026-12-18'), false, '12-18 周五不是周末')
+  x.eq(isWeekendDay('2026-12-19'), true, '12-19 周六是周末')
+  x.eq(isWeekendDay('2026-12-20'), true, '12-20 周日是周末')
+
+  // 平日：5 词；extraCarry 第一顺位；昨天错词（due=今天 & lapses>0）接着；再 U6 新词
+  let seq = 0
+  const rng = () => { seq++; return ((seq * 9301 + 49297) % 233280) / 233280 }
+  const wd = pickDailyWords(meta, state, '2026-12-18', false, ['u6w9'], rng)
+  x.eq(wd.length, 5, '平日 5 词')
+  x.eq(wd[0].word, 'u6w9', 'extraCarry（昨天没交卷）排第一')
+  x.eq(wd[1].word, 'u5old1', '昨天写错 due=今天 的词占位')
+  x.ck(!wd.some(w => w.word === 'u5old2'), '没到期（due 过期但不是今天）不抢每日名额')
+  x.ck(wd.slice(2).every(w => w.unit === 'unit06' && !Object.keys(state).includes(w.word)), '剩下的补 U6 没学过的新词')
+
+  // 周末：10 词；从旧单元(lapses>0)抽 2 个回炉；剩余 U6 新词
+  const we = pickDailyWords(meta, state, '2026-12-20', true, [], rng)
+  x.eq(we.length, 10, '周末 10 词')
+  const oldN = we.filter(w => w.unit === 'unit05' && (state[w.word]?.lapses || 0) > 0).length
+  x.eq(oldN, 2, `周末旧单元错词回炉 2 个（实到 ${oldN}）`)
+  x.eq(we.filter(w => w.unit === 'unit06').length, 8, '其余 8 个是 U6 新词')
+
+  // 新词用完后兜底补弱词（仍不超出范围）
+  const meta2: Record<string, Omit<CoreWord, 'word'>> = { x1: mk('x1', 'unit06'), x2: mk('x2', 'unit06') }
+  const st2 = { x1: { S: 1, due: '2026-12-18', lapses: 2, master: 0 }, x2: { S: 8, due: '2026-12-18', lapses: 0, master: 0 } }
+  const fb = pickDailyWords(meta2, st2, '2026-12-18', false, [], rng)
+  x.eq(fb.length, 2, '不够 5 个也不凑范围外的词')
+  x.eq(fb[0].word, 'x1', '兜底时弱词（S 低/lapses 高）先补')
+})
+
+t('每日词包：每轮独立乱序 + 4 位码；周末两轮顺序/码都不同', (x: T) => {
+  let seq = 0
+  const rng = () => { seq++; return ((seq * 7919 + 1337) % 65536) / 65536 }
+  const rounds = makeRounds(10, true, rng)
+  x.eq(rounds.length, 2, '周末 2 轮')
+  const all = [...rounds[0].listen, ...rounds[0].zh, ...rounds[1].listen, ...rounds[1].zh].length
+  for (const r of rounds) {
+    x.eq(r.code.length, 4, '码 4 位')
+    x.ck(/^[A-Z2-9]+$/.test(r.code), `码只含大写字母数字：${r.code}`)
+    x.eq([...r.listen].sort((a, b) => a - b).join(','), '0,1,2,3,4,5,6,7,8,9', '听音顺序是 0..9 的排列')
+    x.eq([...r.zh].sort((a, b) => a - b).join(','), '0,1,2,3,4,5,6,7,8,9', '看中文顺序是 0..9 的排列')
+    x.ck(r.listen.join(',') !== r.zh.join(','), '同轮听音与看中文顺序不同')
+  }
+  x.ck(rounds[0].listen.join(',') !== rounds[1].listen.join(','), '两轮听音顺序不同')
+  x.ck(rounds[0].zh.join(',') !== rounds[1].zh.join(','), '两轮看中文顺序不同')
+  x.ck(rounds[0].code !== rounds[1].code, '两轮码不同')
+  x.eq(makeRounds(5, false, rng).length, 1, '平日 1 轮')
+
+  // 题号：听音 1..n，看中文 n+1..2n
+  const words: CoreWord[] = ['a', 'b', 'c', 'd', 'e'].map(w => ({ word: w, cn: '中' + w, unit: 'unit06', sy: w }))
+  const rd: DailyRound = { round: 0, code: 'AB12', listen: [2, 0, 4, 1, 3], zh: [4, 3, 2, 1, 0] }
+  const rows = buildRowItems(words, rd)
+  x.eq(rows.length, 10, '2n 行')
+  x.eq(rows[0].no, 1, '听音从 1 开始'); x.eq(rows[0].word, 'c', '第 1 题 = listen[0] 的词')
+  x.eq(rows[4].no, 5, '听音最后 5'); x.eq(rows[5].no, 6, '看中文从 n+1 开始')
+  x.eq(rows[5].word, 'e', '第 6 题 = zh[0] 的词')
+  x.eq(rows[9].no, 10, '到 2n')
+  x.eq(shuffleIdx(5, rng).length, 5, 'shuffleIdx')
+  x.eq(addDays('2026-12-31', 1), '2027-01-01', '跨年日期加一天')
+})
+
+t('每日判题折叠：同一词听音+看中文都过才算过；罚写取较大、不翻倍', (x: T) => {
+  const words: CoreWord[] = [
+    { word: 'nod', cn: '点头', unit: 'unit06', sy: 'nod' },
+    { word: 'plan', cn: '计划', unit: 'unit06', sy: 'plan' },
+    { word: 'wise', cn: '明智的', unit: 'unit06', sy: 'wise' },
+  ]
+  const round: DailyRound = { round: 0, code: 'AB12', listen: [2, 0, 1], zh: [1, 2, 0] }
+  // 行：listen[k] -> no k+1；zh[k] -> no n+k+1
+  // listen: 1=wise, 2=nod, 3=plan；zh: 4=plan, 5=wise, 6=nod
+  const row = (no: number, ok: boolean, got: string, penalty = 0, legible = true): GradeRow => ({
+    no, word: '', got, ok, legible, neat: 80, penalty, reason: ok ? '' : '写错',
+  })
+  const rows: GradeRow[] = [
+    row(1, true, 'wise'), row(2, true, 'nod'), row(3, false, 'planed', 5),   // plan 听音错
+    row(4, true, 'plan'), row(5, false, 'wize', 5), row(6, true, 'nod'),     // wise 看中文错
+  ]
+  const m = mapDailyGrade(words, round, rows)
+  x.eq(m.bothOkN, 1, '只有 nod 两向都对')
+  x.eq(m.listenOkN, 2, '听音对 2（wise/nod）')
+  x.eq(m.zhOkN, 2, '看中文对 2（nod/plan）')
+  x.eq(m.wordStatus.find(w => w.word === 'nod')!.bothOk, true, 'nod 两向过')
+  x.eq(m.wordStatus.find(w => w.word === 'plan')!.bothOk, false, 'plan 看中文对但听音错 → 不过')
+  x.eq(m.wordStatus.find(w => w.word === 'wise')!.bothOk, false, 'wise 听音对但看中文错 → 不过')
+  x.eq(m.wordStatus.find(w => w.word === 'wise')!.penalty, 5, '单方向错的罚写 5 遍')
+  x.eq(m.penaltyTotal, 10, '2 个错词各罚 5 遍，不叠加成 20')
+
+  // 同一词两个方向都错：取 max（不把 5+6 叠成 11）
+  const rows2: GradeRow[] = [
+    row(1, false, 'wize', 5), row(2, true, 'nod'), row(3, false, '?', 6, false),
+    row(4, false, '?', 6, false), row(5, false, 'wize', 5), row(6, true, 'nod'),
+  ]
+  const m2 = mapDailyGrade(words, round, rows2)
+  const pl = m2.wordStatus.find(w => w.word === 'plan')!
+  x.eq(pl.penalty, 6, '同一词两个方向都错，罚写取较大 6 遍（不叠成 11）')
+  x.eq(pl.reason.includes('看不清'), true, `原因里标看不清：${pl.reason}`)
 })

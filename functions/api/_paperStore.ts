@@ -13,6 +13,7 @@
  */
 import { type Env, dayKey, uid } from './_utils'
 import type { GradeResult } from './_gradeCore'
+import type { DailyWordStatus } from './_dailyCore'
 
 const ID_RE = /^[a-zA-Z0-9_-]{1,32}$/
 
@@ -151,5 +152,152 @@ export async function persistPaperGrade(
     return { saved: true, savedN: fresh.length, nextDue: tomorrow, snapshot }
   } catch (e) {
     return { saved: false, savedN: 0, nextDue: tomorrow, err: (e as Error).message.slice(0, 160) }
+  }
+}
+
+
+/* ── 每日词包：正式交卷后写所有词（双向都过才算对；错的明天占位）── */
+export interface DailyMemoryOut {
+  saved: boolean
+  savedN: number
+  nextDue: string
+  snapshot?: boolean
+  err?: string
+}
+
+export async function persistDailyMemory(
+  env: Env,
+  studentId: string,
+  day: string,
+  wordStatus: DailyWordStatus[],
+  now: number,
+): Promise<DailyMemoryOut> {
+  const sid = String(studentId || '').trim()
+  const nextDay = (() => {
+    const d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)
+    return d.toISOString().slice(0, 10)
+  })()
+  const dueOk = (() => {
+    const d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 3)
+    return d.toISOString().slice(0, 10)
+  })()
+  const wrong = wordStatus.filter(x => !x.bothOk)
+  if (!env.DB || !ID_RE.test(sid) || !wordStatus.length) {
+    return { saved: false, savedN: 0, nextDue: nextDay, err: '参数不对/未绑定 D1' }
+  }
+  try {
+    /* 读已有状态（保留 rt 与老计数） */
+    const { results: existing } = await env.DB.prepare(
+      `SELECT word, s, due_day, lapses, streak, master, ok_n, all_n, rt FROM word_state WHERE student_id = ?`
+    ).bind(sid).all<{
+      word: string; s: number; due_day: string | null; lapses: number; streak: number
+      master: number; ok_n: number; all_n: number; rt: string | null
+    }>()
+    const prevMap = new Map((existing || []).map(r => [r.word, r]))
+
+    const stmts: D1PreparedStatement[] = []
+    const missStmts: D1PreparedStatement[] = []
+    for (const st of wordStatus) {
+      const p = prevMap.get(st.word)
+      const prev = {
+        s: Number(p?.s) || 1, lapses: Number(p?.lapses) || 0, streak: Number(p?.streak) || 0,
+        master: Number(p?.master) || 0, ok: Number(p?.ok_n) || 0, n: Number(p?.all_n) || 0,
+      }
+      const next = st.bothOk
+        ? {
+            s: Math.min(60, Math.max(prev.s, 8)),
+            due: dueOk,
+            lapses: prev.lapses,
+            streak: prev.streak + 1,
+            master: prev.master,
+            ok: prev.ok + 1,
+            n: prev.n + 1,
+          }
+        : {
+            s: 1, due: nextDay, lapses: prev.lapses + 1, streak: 0, master: 0, ok: prev.ok, n: prev.n + 1,
+          }
+      stmts.push(env.DB.prepare(
+        `INSERT INTO word_state
+           (student_id, word, s, due_day, lapses, streak, master, ok_n, all_n, rt, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(student_id, word) DO UPDATE SET
+           s = excluded.s, due_day = excluded.due_day, lapses = excluded.lapses,
+           streak = excluded.streak, master = excluded.master,
+           ok_n = excluded.ok_n, all_n = excluded.all_n,
+           rt = COALESCE(excluded.rt, word_state.rt), updated_at = excluded.updated_at`
+      ).bind(sid, st.word, next.s, next.due, next.lapses, next.streak, next.master, next.ok, next.n, p?.rt || null, now))
+      if (!st.bothOk) {
+        missStmts.push(env.DB.prepare(
+          `INSERT INTO paper_misses (student_id, day_key, word, got, reason, times, created_at)
+           VALUES (?,?,?,?,?,?,?)
+           ON CONFLICT(student_id, day_key, word) DO UPDATE SET
+             got = excluded.got, reason = excluded.reason, times = excluded.times, created_at = excluded.created_at`
+        ).bind(sid, day, st.word, `听:${st.listenGot || '∅'}/中:${st.zhGot || '∅'}`, st.reason || '', st.penalty || 0, now))
+      }
+    }
+    for (let i = 0; i < stmts.length; i += 80) await env.DB.batch(stmts.slice(i, i + 80))
+    for (let i = 0; i < missStmts.length; i += 80) await env.DB.batch(missStmts.slice(i, i + 80))
+
+    /* 进度快照：SPA 按 at 取新；双向都过删 spellMiss，错的写 spellMiss=今天 */
+    let snapshot = false
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const row = await env.DB.prepare(
+        `SELECT data, updated_at FROM progress_snapshots WHERE student_id = ?`
+      ).bind(sid).first<{ data: string; updated_at: number }>()
+      if (!row) break
+      let data: Record<string, unknown>
+      try {
+        const parsed = JSON.parse(row.data) as unknown
+        if (!parsed || typeof parsed !== 'object') break
+        data = parsed as Record<string, unknown>
+      } catch { break }
+      const wordState = (data.wordState && typeof data.wordState === 'object'
+        ? data.wordState : {}) as Record<string, Record<string, unknown>>
+      const spellMiss = (data.spellMiss && typeof data.spellMiss === 'object'
+        ? data.spellMiss : {}) as Record<string, string>
+      for (const st of wordStatus) {
+        const prev = (wordState[st.word] && typeof wordState[st.word] === 'object'
+          ? wordState[st.word] : {}) as Record<string, unknown>
+        if (st.bothOk) {
+          wordState[st.word] = {
+            ...prev,
+            S: Math.min(60, Math.max(Number(prev.S) || 1, 8)),
+            due: dueOk,
+            streak: (Number(prev.streak) || 0) + 1,
+            at: now,
+            ok: Math.max(0, Number(prev.ok) || 0) + 1,
+            n: Math.max(0, Number(prev.n) || 0) + 1,
+            d: day,
+          }
+          delete spellMiss[st.word]
+        } else {
+          const next: Record<string, unknown> = {
+            ...prev,
+            S: 1,
+            due: nextDay,
+            lapses: (Number(prev.lapses) || 0) + 1,
+            streak: 0,
+            master: 0,
+            ss: 0,
+            at: now,
+            ok: Math.max(0, Number(prev.ok) || 0),
+            n: Math.max(0, Number(prev.n) || 0) + 1,
+            d: day,
+          }
+          delete next.watch
+          wordState[st.word] = next
+          spellMiss[st.word] = day
+        }
+      }
+      data.wordState = wordState
+      data.spellMiss = spellMiss
+      const r = await env.DB.prepare(
+        `UPDATE progress_snapshots SET data = ?, updated_at = ? WHERE student_id = ? AND updated_at = ?`
+      ).bind(JSON.stringify(data), now, sid, row.updated_at).run()
+      if ((r.meta?.changes || 0) > 0) { snapshot = true; break }
+    }
+    return { saved: true, savedN: wrong.length, nextDue: nextDay, snapshot }
+  } catch (e) {
+    return { saved: false, savedN: 0, nextDue: nextDay, err: (e as Error).message.slice(0, 160) }
   }
 }

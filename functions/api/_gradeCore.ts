@@ -28,6 +28,8 @@ export interface VisionItem {
 export interface VisionResult {
   neat?: number
   items?: VisionItem[]
+  /** 每日听写纸上的 4 位当日码（模型照纸面读出，服务端核对） */
+  code?: string
 }
 
 export interface GradeRow {

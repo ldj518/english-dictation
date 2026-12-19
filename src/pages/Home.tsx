@@ -264,6 +264,21 @@ export default function Home() {
       {/* ── 主区（v4）：今天这一场。必做题 + 看答案比例判定完成 ── */}
       <TodayCard />
 
+      {/* ── Unit 6 练习纸入口（2026-12-19）：家长说首页看不到它 ── */}
+      <a
+        className="card pad"
+        href="/paper/u6.html"
+        style={{ display: 'block', textDecoration: 'none', color: 'inherit', marginBottom: 14 }}
+      >
+        <div className="between">
+          <div>
+            <div style={{ fontWeight: 800, fontSize: 16 }}>📄 Unit 6 听写练习纸</div>
+            <div className="sub small" style={{ marginTop: 3 }}>先抄后听 · 54 词乱序 · 手机报听写 · 拍照判题</div>
+          </div>
+          <span className="btn sm" style={{ width: 'auto', flex: 'none', padding: '8px 14px' }}>打开 ›</span>
+        </div>
+      </a>
+
       {/* ── 单元闸门入口（v5）：四条件满足才出现 ── */}
       <GateCard />
 

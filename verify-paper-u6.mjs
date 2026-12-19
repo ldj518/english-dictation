@@ -1,11 +1,17 @@
 /**
- * 验收：/paper/u6.html（Unit 6 周末听写练习，2026-12-18）。
+ * 验收：/paper/u6.html（Unit 6 周末听写练习，2026-12-19 第二版）。
  *
- * 验四件事：
- *  1. 练习纸：5 张纸、听写纸 54 行、填空 23 句、词表 54 行；打印 PDF 正好 5 页不溢出
- *  2. 听音写词：点开始后真去拉 /audio/words/*.mp3，屏幕只出题号不出英文
- *  3. 看中文写词：屏幕出中文、题号对得上
- *  4. 词表点读与答案
+ * 验六件事：
+ *  1. 乱序 + 先抄后听：抄写纸 3 页（54 个词，英文抄 2 遍、中文抄 1 遍）、
+ *     听写纸 1 页（只有题号 + 四线格，不出英文/中文）、看中文写词纸 2 页、
+ *     句子填空 2 页；打印各步的页数（copy=3 / listen=1 / zh=2 / fill=2 / all=8）
+ *  2. 听音写词：点开始真拉 mp3，屏幕只出题号不出英文
+ *  3. 看中文写词：出中文、题号对得上，不露英文
+ *  4. 答案门禁：未解锁时点「答案」弹家长码、#key 里没有答案；输错不放行；
+ *     输对 → 解锁后才渲染 54 词 + 填空答案；打印答案按钮也要解锁
+ *  5. 拍照判题：选图 → POST /api/paper-grade（54 题、题号与页面对齐）→
+ *     出得分/工整分/逐题对错/罚写清单（mock 模型返回）
+ *  6. 词表点读 54 行、能播音频
  *
  * 本地跑：npx vite preview --port 4173，然后 node verify-paper-u6.mjs
  */
@@ -16,6 +22,7 @@ const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 const BASE = process.env.BASE || 'http://127.0.0.1:4173'
 const OUT = 'C:/Users/51183/WorkBuddy/2026-10-01-15-56-41'
 const wait = ms => new Promise(r => setTimeout(r, ms))
+const PIN = '123456'
 
 const fails = []
 const ok = (cond, msg) => { if (!cond) fails.push(msg); else console.log('  ok   ' + msg) }
@@ -27,73 +34,173 @@ const browser = await puppeteer.launch({
 })
 
 const audioReqs = []
+let gradeBodies = []
+let gradeOffline = false
+
+async function pdfPages(page, part, name) {
+  await page.evaluate(p => { document.body.className = 'printing print-' + p }, part)
+  const path = OUT + '/_shots/' + name
+  await page.pdf({ path, format: 'A4', printBackground: false })
+  await page.evaluate(() => { document.body.className = '' })
+  const buf = fs.readFileSync(path)
+  return (buf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length
+}
 
 try {
   const page = await browser.newPage()
   await page.setViewport({ width: 430, height: 900, deviceScaleFactor: 2 })
   page.on('pageerror', e => console.log('  [pageerror]', String(e).slice(0, 200)))
   page.on('request', r => { if (r.url().includes('/audio/')) audioReqs.push(r.url()) })
+  await page.setRequestInterception(true)
+  page.on('request', req => {
+    const u = req.url()
+    if (u.includes('/api/parent-pin')) {
+      let pin = ''
+      try { pin = JSON.parse(req.postData() || '{}').pin || '' } catch { /* ignore */ }
+      const yes = pin === PIN
+      req.respond({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify(yes ? { ok: true, unlocked: true } : { ok: false, error: '密码不对，还能试 2 次' }),
+      })
+      return
+    }
+    if (u.includes('/api/paper-grade')) {
+      let body = {}
+      try { body = JSON.parse(req.postData() || '{}') } catch { /* ignore */ }
+      gradeBodies.push(body)
+      if (gradeOffline) {
+        req.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, error: '判题模型还没开通（服务器没配 VISION_API_KEY），先人工对照答案批改' }) })
+        return
+      }
+      const items = (body.items || []).map((it, i) => {
+        if (i === 1) return { no: it.no, word: it.word, got: 'zzz', ok: false, legible: true, neat: 50, penalty: 4, reason: '写错，潦草加罚 1 遍' }
+        if (i === 2) return { no: it.no, word: it.word, got: '?', ok: false, legible: false, neat: 40, penalty: 5, reason: '看不清，按错算，潦草加罚 1 遍' }
+        return { no: it.no, word: it.word, got: it.word, ok: true, legible: true, neat: 64, penalty: 0, reason: '' }
+      })
+      const rightN = items.filter(x => x.ok).length
+      const penalties = items.filter(x => x.penalty > 0).map(x => ({ no: x.no, word: x.word, got: x.got, times: x.penalty, reason: x.reason }))
+      req.respond({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({
+          ok: true, total: items.length, rightN, score: Math.round((rightN / items.length) * 100),
+          neatScore: 64, neatLow: true, items, penalties,
+          penaltyTotal: penalties.reduce((a, p) => a + p.times, 0),
+        }),
+      })
+      return
+    }
+    req.continue()
+  })
 
   await page.goto(BASE + '/paper/u6.html', { waitUntil: 'domcontentloaded', timeout: 30000 })
-  await wait(1200)
+  await wait(1000)
 
   const nTabs = await page.evaluate(() => document.querySelectorAll('nav button').length)
-  ok(nTabs === 5, `5 个页签（实到 ${nTabs}）`)
+  ok(nTabs === 6, `6 个页签（实到 ${nTabs}）`)
 
-  /* 1. 练习纸 */
-  const sheets = await page.evaluate(() => [...document.querySelectorAll('#paper .sheet')].map(s => ({
-    t: s.querySelector('.stitle')?.textContent || '',
-    it: s.querySelectorAll('.it').length,
-    fill: s.querySelectorAll('.fill').length,
-    tr: s.querySelectorAll('table.g tr').length,
-  })))
-  console.log('     ' + sheets.map(s => `${s.t}（行${s.it}/句${s.fill}/表${s.tr}）`).join('\n     '))
-  ok(sheets.length === 5, `5 张纸（实到 ${sheets.length}）`)
-  ok(sheets[0].it === 54, `听写纸 54 行（实到 ${sheets[0].it}）`)
-  ok(sheets[1].fill === 12 && sheets[2].fill === 11, `填空 12+11=23 句（实到 ${sheets[1].fill}+${sheets[2].fill}）`)
-  ok(sheets[3].tr === 28 && sheets[4].tr === 28, `词表 27+27 行 + 表头（实到 ${sheets[3].tr - 1}+${sheets[4].tr - 1}）`)
+  const DATA = await page.evaluate(() => window.__U6)
+  const items = DATA.items
+  ok(items.length === 54, `乱序词表 54 个（实到 ${items.length}）`)
+  const words = items.map(x => x.w)
+  const sorted = [...words].sort((a, b) => a.localeCompare(b))
+  ok(words.join('|') !== sorted.join('|'), '词序不是字母序（已乱序）')
+  ok(words.join('|') !== words.slice().reverse().join('|'), '也不是倒序')
+  const w0 = words[0], w1 = words[1], c0 = items[0].cn, c1 = items[1].cn
 
-  const paperText = await page.evaluate(() => document.getElementById('paper').innerText)
-  ok(/Sorry, I have to clean the/.test(paperText), '填空句在纸上')
-  ok(!/Sorry, I have to clean the bathroom now/.test(paperText), '填空句没有把答案印出来')
-  ok(/明智的/.test(paperText) && /bathroom/.test(paperText), '词表有 wise/bathroom 的中英文')
-
-  await page.pdf({ path: OUT + '/_shots/paper-u6.pdf', format: 'A4', printBackground: false })
-  const pdf = fs.readFileSync(OUT + '/_shots/paper-u6.pdf')
-  const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length
-  ok(pages === 5, `打印出来正好 5 页（实到 ${pages}）`)
-
-  /* 2. 听音写词 */
-  await page.evaluate(() => [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'listen').click())
-  await wait(200)
-  const t0 = await page.evaluate(() => ({
-    no: document.getElementById('lsNo').textContent,
-    head: document.getElementById('lsHead').textContent,
-    dots: document.querySelectorAll('#lsDots .dot').length,
+  /* 1. 练习纸结构 */
+  const sh = await page.evaluate(() => ({
+    copy: [...document.querySelectorAll('#paper .sheet[data-sheet="copy"]')].map(s => s.querySelectorAll('.cp').length),
+    listen: [...document.querySelectorAll('#paper .sheet[data-sheet="listen"]')].map(s => s.querySelectorAll('.it').length),
+    zh: [...document.querySelectorAll('#paper .sheet[data-sheet="zh"]')].map(s => s.querySelectorAll('.zi').length),
+    fill: [...document.querySelectorAll('#paper .sheet[data-sheet="fill"]')].map(s => s.querySelectorAll('.fill').length),
+    g4: document.querySelectorAll('#paper .g4').length,
+    total: document.querySelectorAll('#paper .sheet').length,
   }))
-  ok(t0.no === '1', `一开始题号是 1（实到 ${t0.no}）`)
-  ok(t0.dots === 18, `进度点 18 个（实到 ${t0.dots}）`)
-  ok(/第 1 轮/.test(t0.head), '显示第 1 轮')
+  ok(sh.total === 8, `练习纸共 8 张（实到 ${sh.total}）`)
+  ok(sh.copy.length === 3 && sh.copy.every(n => n === 18), `抄写纸 3 张、每张 18 词（${sh.copy.join('/')}）`)
+  ok(sh.listen.length === 1 && sh.listen[0] === 54, `听写纸 1 张、54 题（${sh.listen.join('/')}）`)
+  ok(sh.zh.length === 2 && sh.zh[0] === 27 && sh.zh[1] === 27, `看中文写词 2 张、27+27（${sh.zh.join('/')}）`)
+  ok(sh.fill.length === 2 && sh.fill[0] === 12 && sh.fill[1] === 11, `句子填空 12+11（${sh.fill.join('/')}）`)
+  ok(sh.g4 === 108, `四线格 54+54=108 行（实到 ${sh.g4}）`)
 
-  await page.evaluate(() => document.getElementById('lsStart').click())
-  await wait(2500)
-  const t1 = await page.evaluate(() => ({
-    no: document.getElementById('lsNo').textContent,
-    body: document.getElementById('listen').innerText,
+  const sheetText = await page.evaluate(() => {
+    const g = k => JSON.stringify([...document.querySelectorAll(`#paper .sheet[data-sheet="${k}"]`)].map(s => s.innerText))
+    return { copy: g('copy'), listen: g('listen'), zh: g('zh'), fill: g('fill') }
+  })
+  ok(sheetText.copy.includes(w0) && sheetText.copy.includes(c0), '抄写纸有英文 + 中文')
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  ok(!new RegExp('\\b' + esc(w0) + '\\b', 'i').test(JSON.parse(sheetText.listen)), `听写纸不出现英文（${w0} 不在）`)
+  ok(!JSON.parse(sheetText.zh).includes(w0), `看中文写词纸不出现英文（${w0} 不在）`)
+  ok(JSON.parse(sheetText.zh).join('\n').includes(c0), '看中文写词纸有中文')
+  ok(!JSON.parse(sheetText.fill).includes('Sorry, I have to clean the bathroom now'), '填空纸没有把完整答案印出来')
+  ok(sheetText.fill.includes('Sorry, I have to clean the'), '填空句在纸上')
+  ok(/字迹规则/.test(sheetText.listen) && /罚写 4 遍/.test(sheetText.listen), '听写纸写了字迹规则')
+
+  /* 分步打印页数 */
+  const pCopy = await pdfPages(page, 'copy', 'paper-u6-copy.pdf')
+  const pListen = await pdfPages(page, 'listen', 'paper-u6-listen-sheet.pdf')
+  const pZh = await pdfPages(page, 'zh', 'paper-u6-zh-sheet.pdf')
+  const pFill = await pdfPages(page, 'fill', 'paper-u6-fill.pdf')
+  const pAll = await pdfPages(page, 'all', 'paper-u6-all.pdf')
+  ok(pCopy === 3, `只打印抄写纸 = 3 页（实到 ${pCopy}）`)
+  ok(pListen === 1, `只打印听写纸 = 1 页（实到 ${pListen}）`)
+  ok(pZh === 2, `只打印看中文写词纸 = 2 页（实到 ${pZh}）`)
+  ok(pFill === 2, `只打印句子填空 = 2 页（实到 ${pFill}）`)
+  ok(pAll === 8, `全部 = 8 页（实到 ${pAll}）`)
+
+  /* 答案门禁：未解锁 */
+  const keyLocked = await page.evaluate(() => ({
+    kw: document.querySelectorAll('#key .kw').length,
+    text: document.getElementById('key').innerText,
   }))
-  ok(audioReqs.length >= 1, `点了开始真去拉音频（${audioReqs.length} 条）`)
-  ok(/\.mp3/.test(audioReqs[0] || ''), `拉的是 mp3：${(audioReqs[0] || '').split('/').slice(-2).join('/')}`)
-  ok(!/\bwise\b/.test(t1.body), '听音界面不露英文答案')
-  ok(t1.no === '1', `题号还停在第 1 题（实到 ${t1.no}）`)
+  ok(keyLocked.kw === 0 && !keyLocked.text.includes(w0), '未解锁时 #key 里没有答案')
 
-  await page.evaluate(() => document.getElementById('lsNext').click())
-  await wait(300)
-  const t2 = await page.evaluate(() => document.getElementById('lsNo').textContent)
-  ok(t2 === '2', `下一题到 2（实到 ${t2}）`)
-  const n0 = audioReqs.length
-  await page.evaluate(() => document.getElementById('lsReplay').click())
-  await wait(1200)
-  ok(audioReqs.length > n0, '重播本题也拉音频')
+  await page.evaluate(() => [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'key').click())
+  await wait(250)
+  const modal1 = await page.evaluate(() => ({
+    open: !document.getElementById('pinModal').hidden,
+    keyOn: [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'key').classList.contains('on'),
+  }))
+  ok(modal1.open, '点「答案」先弹家长解锁框')
+  ok(!modal1.keyOn, '没解锁不切到答案页签')
+
+  // 输错
+  await page.type('#pinInput', '000000')
+  await page.click('#pinOk')
+  await wait(350)
+  const wrong = await page.evaluate(() => ({
+    msg: document.getElementById('pinMsg').textContent,
+    open: !document.getElementById('pinModal').hidden,
+    kw: document.querySelectorAll('#key .kw').length,
+  }))
+  ok(wrong.open && /密码不对/.test(wrong.msg), `输错提示且不放行：${wrong.msg}`)
+  ok(wrong.kw === 0, '输错后仍看不到答案')
+
+  // 输对
+  await page.click('#pinInput', { clickCount: 3 })
+  await page.type('#pinInput', PIN)
+  await page.click('#pinOk')
+  await wait(400)
+  const unlocked = await page.evaluate(() => ({
+    open: !document.getElementById('pinModal').hidden,
+    on: [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'key').classList.contains('on'),
+    kw: document.querySelectorAll('#key .kw').length,
+    text: document.getElementById('key').innerText,
+  }))
+  ok(!unlocked.open && unlocked.on, '输对解锁并切到答案页签')
+  ok(unlocked.kw === 54, `解锁后渲染 54 词（实到 ${unlocked.kw}）`)
+  ok(unlocked.text.includes(w0) && unlocked.text.includes('Sorry, I have to clean the bathroom now.'), '答案有词 + 完整填空句')
+
+  const pKey = await (async () => {
+    await page.evaluate(() => { document.body.className = 'printing print-key' })
+    const path = OUT + '/_shots/paper-u6-key.pdf'
+    await page.pdf({ path, format: 'A4', printBackground: false })
+    await page.evaluate(() => { document.body.className = '' })
+    const buf = fs.readFileSync(path)
+    return (buf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length
+  })()
+  ok(pKey === 1, `只打印答案 = 1 页（实到 ${pKey}）`)
+  await page.screenshot({ path: OUT + '/_shots/paper-u6-key.png' })
 
   /* 3. 看中文写词 */
   await page.evaluate(() => [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'zh').click())
@@ -103,46 +210,118 @@ try {
     no: document.getElementById('zhNo').textContent,
     body: document.getElementById('zh').innerText,
   }))
-  ok(/明智/.test(z1.cn), `中文出的是第 1 个词：${z1.cn}`)
-  ok(/第 1 题/.test(z1.no), `题号对得上：${z1.no}`)
-  ok(!/wise/i.test(z1.body), '看中文界面不露英文')
+  ok(z1.cn === c0, `看中文第 1 题 = ${c0}（实到 ${z1.cn}）`)
+  ok(/第 1 题/.test(z1.no), `题号 1（${z1.no}）`)
+  ok(!new RegExp('\\b' + esc(w0) + '\\b', 'i').test(z1.body), '看中文界面不露英文')
   await page.evaluate(() => document.getElementById('zhNext').click())
   await wait(150)
   const z2 = await page.evaluate(() => document.getElementById('zhCn').textContent)
-  ok(/浴室/.test(z2), `下一个是 bathroom：${z2}`)
+  ok(z2 === c1, `下一题是 ${c1}（实到 ${z2}）`)
 
-  /* 4. 词表与答案 */
+  /* 2. 听音写词 */
+  await page.evaluate(() => [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'listen').click())
+  await wait(200)
+  const t0 = await page.evaluate(() => ({
+    no: document.getElementById('lsNo').textContent,
+    head: document.getElementById('lsHead').textContent,
+    dots: document.querySelectorAll('#lsDots .dot').length,
+  }))
+  ok(t0.no === '1', `听音一开始题号 1（实到 ${t0.no}）`)
+  ok(t0.dots === 18, `进度点 18（实到 ${t0.dots}）`)
+
+  await page.evaluate(() => document.getElementById('lsStart').click())
+  await wait(2500)
+  const t1 = await page.evaluate(() => ({
+    no: document.getElementById('lsNo').textContent,
+    body: document.getElementById('listen').innerText,
+  }))
+  ok(audioReqs.length >= 1 && /\.mp3/.test(audioReqs[0] || ''), `点了开始真拉 mp3（${audioReqs.length} 条）`)
+  ok(!new RegExp('\\b' + esc(w0) + '\\b', 'i').test(t1.body), '听音界面不露英文答案')
+  ok(t1.no === '1', `题号还停在第 1 题（实到 ${t1.no}）`)
+  await page.evaluate(() => document.getElementById('lsNext').click())
+  await wait(300)
+  const t2 = await page.evaluate(() => document.getElementById('lsNo').textContent)
+  ok(t2 === '2', `下一题到 2（实到 ${t2}）`)
+  await page.evaluate(() => document.getElementById('lsPause').click())
+  await wait(150)
+
+  /* 4. 词表点读 */
   await page.evaluate(() => [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'wordlist').click())
   await wait(200)
-  const wlN = await page.evaluate(() => document.querySelectorAll('#wl .lrow').length)
-  ok(wlN === 54, `词表点读 54 行（实到 ${wlN}）`)
-  /* 第 2 个词的音频在听音那步已经拉过（缓存命中不再发请求）→ 点第 9 个词 */
+  const wl = await page.evaluate(() => ({
+    n: document.querySelectorAll('#wl .lrow').length,
+    w: document.querySelector('#wl .lrow .w').textContent,
+  }))
+  ok(wl.n === 54, `词表 54 行（实到 ${wl.n}）`)
+  ok(wl.w === w0, `词表第 1 个与乱序词表一致（${wl.w}）`)
   const n1 = audioReqs.length
   await page.evaluate(() => document.querySelectorAll('#wl .play')[8].click())
   await wait(1200)
-  ok(audioReqs.length > n1, '词表点读会播音频（点第 9 个词）')
+  ok(audioReqs.length > n1, '词表点读会播音频')
 
-  await page.evaluate(() => [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'key').click())
+  /* 5. 拍照判题 */
+  await page.evaluate(() => [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'grade').click())
   await wait(200)
-  const key = await page.evaluate(() => document.getElementById('key').innerText)
-  ok(/\bwise\b/.test(key) && /scissors/.test(key) && /poster/.test(key), '答案页有 54 词（抽查 wise/scissors/poster）')
-  ok(/Sorry, I have to clean the bathroom now\./.test(key), '答案页有完整填空句')
+  const gradeOn = await page.evaluate(() => ({
+    on: [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'grade').classList.contains('on'),
+    pick: !!document.getElementById('phPick'),
+  }))
+  ok(gradeOn.on && gradeOn.pick, '解锁后能进「拍照判题」页签')
 
+  // 用一张真实 png 当照片（只要文件选择流程跑通）
+  const shotPath = OUT + '/_shots/paper-u6-listen.png'
+  const input = await page.$('#phFile')
+  await input.uploadFile(shotPath)
+  await wait(600)
+  const beforeGo = await page.evaluate(() => ({ dis: document.getElementById('phGo').disabled, prev: !!document.querySelector('#phPrev img') }))
+  ok(!beforeGo.dis && beforeGo.prev, '选图后出现预览、可点判题')
+
+  await page.evaluate(() => document.getElementById('phGo').click())
+  await wait(900)
+  const res = await page.evaluate(() => ({
+    html: document.getElementById('phRes').innerText,
+    pens: document.querySelectorAll('#penaltyBody .pn').length,
+  }))
+  ok(gradeBodies.length === 1, `判题请求发出 1 次（${gradeBodies.length}）`)
+  const gb = gradeBodies[0]
+  ok(gb.items && gb.items.length === 54 && gb.items[0].no === 1 && gb.items[0].word === w0, '请求带 54 题、题号与页面乱序一致')
+  ok(/data:image\/jpeg;base64,/.test(gb.image || ''), '照片压缩成 jpeg dataURL 上传')
+  ok(/答对/.test(res.html) && /得分/.test(res.html) && /工整分/.test(res.html), '结果有答对/得分/工整分')
+  ok(/字迹偏潦草/.test(res.html), '工整分 <70 显示潦草警告')
+  ok(/要罚写/.test(res.html) && /打印罚写清单/.test(res.html), '显示罚写清单入口')
+  ok(res.pens === 2, `罚写清单 2 个词（实到 ${res.pens}）`)
+  await page.screenshot({ path: OUT + '/_shots/paper-u6-grade.png' })
+  const pPen = await (async () => {
+    await page.evaluate(() => { document.body.className = 'printing print-penalty' })
+    const path = OUT + '/_shots/paper-u6-penalty.pdf'
+    await page.pdf({ path, format: 'A4', printBackground: false })
+    await page.evaluate(() => { document.body.className = '' })
+    const buf = fs.readFileSync(path)
+    return (buf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length
+  })()
+  ok(pPen >= 1, `罚写清单能打印（${pPen} 页）`)
+
+  // 模型未配置的 503 提示
+  gradeOffline = true
+  await page.evaluate(() => document.getElementById('phGo').click())
+  await wait(700)
+  const offline = await page.evaluate(() => document.getElementById('phMsg').textContent)
+  ok(/没开通|VISION_API_KEY/.test(offline), `模型未配置有明确提示：${offline}`)
+  gradeOffline = false
+
+  /* 截图 */
   await page.evaluate(() => [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'paper').click())
   await wait(300)
   await page.screenshot({ path: OUT + '/_shots/paper-u6-paper.png' })
   await page.evaluate(() => [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'listen').click())
-  await wait(300)
+  await wait(200)
   await page.screenshot({ path: OUT + '/_shots/paper-u6-listen.png' })
   await page.evaluate(() => [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'zh').click())
-  await wait(300)
+  await wait(200)
   await page.screenshot({ path: OUT + '/_shots/paper-u6-zh.png' })
-  await page.evaluate(() => [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'key').click())
-  await wait(300)
-  await page.screenshot({ path: OUT + '/_shots/paper-u6-key.png' })
 } catch (e) {
-  console.log('  [脚本中断]', String(e && e.stack || e).slice(0, 600))
-  fails.push('脚本中断：' + String(e).slice(0, 160))
+  console.log('  [脚本中断]', String(e && e.stack || e).slice(0, 800))
+  fails.push('脚本中断：' + String(e).slice(0, 200))
 } finally {
   await browser.close()
 }

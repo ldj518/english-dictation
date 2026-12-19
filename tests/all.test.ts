@@ -42,6 +42,7 @@ import { judge, freezeBaseWords, type DayStash } from '../src/lib/storage'
 import { composeToday, fillMissingAudio, NAIL_CAP } from '../src/lib/todayPlan'
 import { breaksOf, type BreakRow } from '../src/lib/breaks'
 import { BASE_WORDS_ORDER } from '../src/lib/data'
+import { gradePaper as gradeSheet, normAns, PENALTY_WRONG, PENALTY_ILLEGIBLE, NEAT_LOW } from '../functions/api/_gradeCore'
 import type { Progress } from '../src/types'
 import wordsJson from '../src/data/words.json'
 
@@ -2733,4 +2734,83 @@ t('中断：老数据 5 条同一时刻写入，不能凭空算出走开', (x: T
   x.eq(r.breaks[0].before.word, 'w5', '走之前是前一批的最后一题')
   x.eq(r.breaks[0].after.word, 'w6', '回来第一题是后一批的第一题')
   x.ck(r.breaks[0].awayMin === 2, `走开 2 分钟：${r.breaks[0].awayMin}`)
+})
+
+// ==== 纸面判题 ====
+
+/* ── 2026-12-19 纸面判题纯逻辑（_gradeCore）── */
+t('纸面判题：写对不罚、写错 3 遍、看不清 4 遍、工整分看模型', (x: T) => {
+  x.eq(normAns('  Living   Room '), 'living room', '比对：大小写/多空格归一')
+  x.eq(normAns('it\u2019s'), "it's", '弯引号拉直')
+
+  const items = [
+    { no: 1, word: 'bathroom' },
+    { no: 2, word: 'bedroom' },
+    { no: 3, word: 'living room' },
+    { no: 4, word: 'wise' },
+  ]
+  const g = gradeSheet(items, {
+    neat: 80,
+    items: [
+      { no: 1, text: 'bathroom', legible: true, neat: 88 },
+      { no: 2, text: 'bedrom', legible: true, neat: 70 },   // 拼错
+      { no: 3, text: '?', legible: false, neat: 40 },       // 看不清
+      { no: 4, text: 'WISE', legible: true, neat: 90 },     // 大小写不算错
+    ],
+  })
+  x.eq(g.total, 4, '4 题')
+  x.eq(g.rightN, 2, '答对 2 题')
+  x.eq(g.score, 50, '得分 50')
+  x.eq(g.neatScore, 80, '工整分取整卷')
+  x.eq(g.neatLow, false, '80 不算潦草')
+  x.eq(g.items[0].ok, true, '1 对')
+  x.eq(g.items[1].ok, false, '2 错')
+  x.eq(g.items[1].penalty, PENALTY_WRONG, '写错罚 3 遍')
+  x.eq(g.items[1].got, 'bedrom', '原样保留他写的 bedrom')
+  x.eq(g.items[2].ok, false, '看不清不算对')
+  x.eq(g.items[2].legible, false, '标了 legible=false')
+  x.eq(g.items[2].penalty, PENALTY_ILLEGIBLE, '看不清罚 4 遍')
+  x.eq(g.items[3].ok, true, '大小写不计错')
+  x.eq(g.penalties.length, 2, '两个要罚写')
+  x.eq(g.penaltyTotal, 7, '共罚 7 遍')
+})
+
+t('纸面判题：工整分 < 70 错词各加罚 1 遍；模型没给分就不乱罚', (x: T) => {
+  const items = [{ no: 1, word: 'wise' }, { no: 2, word: 'poster' }]
+  const low = gradeSheet(items, {
+    neat: 55,
+    items: [
+      { no: 1, text: 'wise', legible: true, neat: 60 },
+      { no: 2, text: 'postr', legible: true, neat: 50 },
+    ],
+  })
+  x.eq(low.neatLow, true, `55 < ${NEAT_LOW} 算潦草`)
+  x.eq(low.items[0].penalty, 0, '写对的词潦草不加罚')
+  x.eq(low.items[1].penalty, PENALTY_WRONG + 1, '写错 + 潦草 = 4 遍')
+
+  const noNeat = gradeSheet(items, {
+    items: [{ no: 1, text: 'wise', legible: true }, { no: 2, text: '', legible: false }],
+  })
+  x.eq(noNeat.neatScore, null, '没给工整分 → null')
+  x.eq(noNeat.neatLow, false, '没证据不按潦草罚')
+  x.eq(noNeat.items[1].penalty, PENALTY_WRONG, '空白按错算 3 遍（不按看不清 4 遍）')
+  x.eq(noNeat.items[1].legible, false, '空白标成 legible=false')
+
+  // 整卷没给 neat，但每题给了 → 取平均
+  const avg = gradeSheet([{ no: 1, word: 'wise' }, { no: 2, word: 'poster' }], {
+    items: [{ no: 1, text: 'wise', neat: 90 }, { no: 2, text: 'poster', neat: 60 }],
+  })
+  x.eq(avg.neatScore, 75, '逐题平均 75')
+  x.eq(avg.neatLow, false, '75 不算潦草')
+})
+
+t('纸面判题：模型漏掉某题按没写算，多出题号忽略', (x: T) => {
+  const g = gradeSheet(
+    [{ no: 1, word: 'wise' }, { no: 2, word: 'poster' }, { no: 3, word: 'joke' }],
+    { neat: 90, items: [{ no: 1, text: 'wise' }, { no: 9, text: 'joke' }] },
+  )
+  x.eq(g.rightN, 1, '只对第 1 题')
+  x.eq(g.items[1].got, '', '第 2 题没转写 → 空')
+  x.eq(g.items[1].penalty, PENALTY_WRONG, '没写按错 3 遍')
+  x.eq(g.items[2].ok, false, '漏掉的第 3 题算错')
 })

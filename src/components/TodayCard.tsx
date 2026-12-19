@@ -20,6 +20,7 @@ import { composeToday, peekEnterOf } from '../lib/todayPlan'
 import { loadSessDone } from '../lib/storage'
 import { schoolUnitOf } from '../lib/school'
 import { dayScopeOf } from '../lib/dayScope'
+import { TEACH_UNITS } from '../lib/dayScope'
 
 export default function TodayCard() {
   const nav = useNavigate()
@@ -81,7 +82,7 @@ export default function TodayCard() {
                 : (done ? '✓ 今天已完成' : started ? '继续今天这一场' : '今天这一场')}
           </div>
           <div className="sub small" style={{ marginTop: 2 }}>
-            周{wd} · 只练第 1–4 单元（学校教过的）
+            周{wd} · 只练第 1–{TEACH_UNITS.length} 单元（学校教过的）
           </div>
         </div>
         <div className="v4homeTag">{plan.weekend ? '周末' : '工作日'} · 约 {plan.estMin}′</div>
@@ -122,7 +123,7 @@ export default function TodayCard() {
         </div>
       ) : !done ? (
         <div className="v4homeWarn">
-          只出学校教过的第 1–4 单元。今天 <b>{kvDueN}</b> 个到期词
+          只出学校教过的第 1–{TEACH_UNITS.length} 单元。今天 <b>{kvDueN}</b> 个到期词
           {baseN > 0 ? <> + <b>{baseN}</b> 个小学基础词</> : null}，做完这一场就是今天该做的。
         </div>
       ) : null}

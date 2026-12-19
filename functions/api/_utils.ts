@@ -19,6 +19,10 @@ export interface Env {
   BUCKET?: R2Bucket
   /** 家长查看令牌（可选，配了才校验） */
   PARENT_TOKEN?: string
+  /** 拍照判题：OpenAI 兼容视觉模型（2026-12-19，见 paper-grade.ts） */
+  VISION_API_KEY?: string
+  VISION_API_URL?: string
+  VISION_MODEL?: string
 }
 
 /** CORS：允许同源 + 本地开发 */

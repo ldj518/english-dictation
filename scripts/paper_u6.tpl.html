@@ -10,12 +10,12 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0}
 body{background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-.wrap{max-width:820px;margin:0 auto;padding:0 12px 80px}
+.wrap{max-width:860px;margin:0 auto;padding:0 12px 80px}
 header{position:sticky;top:0;z-index:30;background:rgba(255,255,255,.94);backdrop-filter:saturate(180%) blur(12px);border-bottom:1px solid var(--line)}
-.hd{max-width:820px;margin:0 auto;display:flex;align-items:center;gap:10px;padding:12px 14px}
+.hd{max-width:860px;margin:0 auto;display:flex;align-items:center;gap:10px;padding:12px 14px}
 .hd h1{margin:0;font-size:16px;font-weight:700;flex:1}
 .hd a{font-size:13px;color:var(--blue);font-weight:600;text-decoration:none}
-nav{display:flex;gap:6px;overflow:auto;padding:10px 12px 0;max-width:820px;margin:0 auto}
+nav{display:flex;gap:6px;overflow:auto;padding:10px 12px 0;max-width:860px;margin:0 auto}
 nav button{white-space:nowrap;padding:8px 12px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--sub);font-size:14px;font-weight:600}
 nav button.on{background:var(--blue);border-color:var(--blue);color:#fff}
 .tab{display:none;margin-top:12px}
@@ -23,7 +23,7 @@ nav button.on{background:var(--blue);border-color:var(--blue);color:#fff}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
 .note{font-size:13.5px;color:var(--sub);line-height:1.75}
 .note b{color:var(--ink)}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:12px 16px;border-radius:12px;background:var(--blue);color:#fff;font-size:16px;font-weight:700;border:0;min-height:46px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:12px 16px;border-radius:12px;background:var(--blue);color:#fff;font-size:15px;font-weight:700;border:0;min-height:46px;cursor:pointer}
 .btn.ghost{background:#fff;border:1px solid var(--line);color:var(--ink)}
 .btn.soft{background:var(--blue-soft);color:var(--blue);border:0}
 .btn:disabled{opacity:.45}
@@ -43,22 +43,33 @@ nav button.on{background:var(--blue);border-color:var(--blue);color:#fff}
 .stitle{font-size:15px;font-weight:800}
 .smeta{font-size:12.5px;color:#333}
 .snote{font-size:12px;color:#555;margin-bottom:10px;line-height:1.6}
+.rule{font-size:11.5px;color:#222;background:#fffaf0;border:1px solid #e8d9b5;border-radius:6px;padding:5px 8px;margin-bottom:9px;line-height:1.55}
 .cols{display:flex;gap:14px}
-.col{flex:1}
-.it{display:flex;align-items:flex-end;gap:6px;height:8.4mm}
+.col{flex:1;min-width:0}
+.it{display:flex;align-items:center;gap:6px;height:8.4mm}
 .no{font-size:11.5px;color:#555;min-width:17px;text-align:right;font-variant-numeric:tabular-nums}
-.ln{flex:1;border-bottom:1px solid #8f97a8;height:6mm}
+/* 四线三格：上下边框 + 中间两条线 */
+.g4{flex:1;height:7mm;border-top:1px solid #b9c0cc;border-bottom:1px solid #b9c0cc;
+  background-image:linear-gradient(to bottom,transparent calc(33.3% - .5px),#cdd3de calc(33.3% - .5px),#cdd3de calc(33.3% + .5px),transparent calc(33.3% + .5px)),
+  linear-gradient(to bottom,transparent calc(66.6% - .5px),#cdd3de calc(66.6% - .5px),#cdd3de calc(66.6% + .5px),transparent calc(66.6% + .5px))}
+/* 抄写纸 */
+.cp{margin-bottom:2.8mm;break-inside:avoid}
+.cph{display:flex;gap:5px;align-items:baseline;font-size:12.5px;line-height:1.45}
+.cno{color:#777;min-width:16px;text-align:right;font-variant-numeric:tabular-nums}
+.cph b{font-size:13px;letter-spacing:.2px}
+.ccn{color:#333;font-size:12px;margin-left:auto;padding-left:6px}
+.cpl{display:flex;align-items:flex-end;gap:6px;margin-top:3.4mm}
+.cpl em{font-style:normal;font-size:9.5px;color:#9aa3b2;width:24px;flex:none;text-align:right}
+.cpl span{flex:1;border-bottom:1px solid #9aa3b2;height:4.6mm}
+/* 看中文写词 */
+.zi{display:flex;align-items:center;gap:6px;height:8.6mm}
+.zc{width:32%;font-size:12px;line-height:1.25;color:#222}
+/* 句子填空 */
 .fill{margin-bottom:5.4mm;break-inside:avoid}
 .fen{font-size:13.5px;line-height:1.9}
 .fill .no{display:inline-block;min-width:20px;text-align:left;color:#333;font-weight:700;font-size:12.5px}
 .bl{display:inline-block;min-width:88px;border-bottom:1.2px solid #333;margin:0 3px;height:1em;vertical-align:-2px}
 .fcn{font-size:11.5px;color:#6b7280;margin-left:22px;line-height:1.5}
-table.g{width:100%;border-collapse:collapse;font-size:12.5px;table-layout:fixed}
-table.g td{border-bottom:1px solid #dfe3ea;padding:4.6px 4px;vertical-align:middle;overflow:hidden}
-.gno{width:26px;color:#777;text-align:right;font-variant-numeric:tabular-nums}
-.gw{font-weight:700;width:28%}
-.gc{color:#333;width:46%}
-.gcp{border-bottom:1px solid #c8cedb}
 .kw{display:inline-block;margin:0 12px 6px 0;font-size:13.5px}
 .kw b{color:#777;font-weight:500;margin-right:3px}
 .ks{font-size:13px;margin-bottom:4px;line-height:1.6}
@@ -72,18 +83,55 @@ table.g td{border-bottom:1px solid #dfe3ea;padding:4.6px 4px;vertical-align:midd
 .play{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font-size:13px;color:var(--blue);font-weight:700}
 .pbar{height:5px;background:#e7ebf3;border-radius:99px;overflow:hidden;margin-top:10px}
 .pbar i{display:block;height:100%;background:var(--blue);border-radius:99px;transition:width .25s}
+/* 拍照判题 */
+.phPrev img{max-width:100%;border-radius:10px;border:1px solid var(--line)}
+.srOnly{position:absolute;left:-9999px;top:0;width:1px;height:1px;opacity:0}
+.gsum{display:flex;gap:10px;justify-content:center;margin:4px 0 10px}
+.gs{flex:1;text-align:center;background:#f7f9fd;border-radius:12px;padding:10px 4px}
+.gs b{font-size:26px;font-weight:800;display:block;line-height:1.2}
+.gs i{font-style:normal;font-size:12px;color:var(--sub)}
+.gs span{display:block;font-size:12px;color:var(--sub);margin-top:2px}
+.warnbox{background:#fff4f2;border:1px solid #f2c4bc;color:#a12a1d;border-radius:10px;padding:8px 10px;font-size:13px;line-height:1.6;margin:6px 0}
+table.gt{width:100%;border-collapse:collapse;font-size:13px}
+table.gt th{text-align:left;color:var(--sub);font-weight:600;font-size:12px;border-bottom:1px solid var(--line);padding:5px 4px}
+table.gt td{border-bottom:1px solid #eef1f6;padding:5px 4px;vertical-align:top;word-break:break-word}
+table.gt .gw2{font-weight:700}
+.okc{color:var(--ok);font-weight:700}
+.badc{color:var(--bad);font-weight:700}
+/* 罚写清单（屏幕不显示，打印时按需显示） */
+.print-only{display:none}
+.pn{break-inside:avoid;margin-bottom:7mm}
+.pnh{display:flex;justify-content:space-between;font-size:13px;line-height:1.5;margin-bottom:1mm}
+.pnh span{color:#555;font-size:11.5px}
+/* 家长解锁弹层 */
+.modal{position:fixed;inset:0;background:rgba(15,20,30,.48);z-index:200;display:flex;align-items:flex-start;justify-content:center;padding:14vh 16px 0}
+.modal[hidden]{display:none!important}
+.modal .card{width:100%;max-width:380px;background:#fff;border-radius:14px;padding:16px;box-shadow:0 12px 40px rgba(0,0,0,.2);margin:0}
+.pinIn{width:100%;font-size:22px;letter-spacing:8px;text-align:center;padding:10px;border:1px solid var(--line);border-radius:10px;margin-top:8px}
 @media print{
-  @page{size:A4;margin:13mm 12mm}
+  @page{size:A4;margin:12mm 11mm}
   body{background:#fff}
   header,nav,.no-print{display:none!important}
   .wrap{max-width:none;padding:0}
   .tab{display:none!important;margin:0}
-  #paper{display:block!important}
-  body.print-key #paper{display:none!important}
-  body.print-key #key{display:block!important}
+  body.printing.print-copy #paper,
+  body.printing.print-listen #paper,
+  body.printing.print-zh #paper,
+  body.printing.print-fill #paper,
+  body.printing.print-all #paper{display:block!important}
+  body.printing #paper .sheet{display:none!important}
+  body.printing.print-copy #paper .sheet[data-sheet="copy"],
+  body.printing.print-listen #paper .sheet[data-sheet="listen"],
+  body.printing.print-zh #paper .sheet[data-sheet="zh"],
+  body.printing.print-fill #paper .sheet[data-sheet="fill"],
+  body.printing.print-all #paper .sheet{display:block!important}
+  body.printing.print-key #key{display:block!important}
+  body.printing.print-penalty #penalty{display:block!important}
+  body.printing.print-key #paper{display:none!important}
+  body.printing.print-key #grade{display:none!important}
   .sheet{border:0;border-radius:0;padding:0;margin:0;break-after:page;page-break-after:always}
   .sheet:last-child{break-after:auto;page-break-after:auto}
-  #key .card{border:0;padding:0}
+  #key .card{border:0;padding:0;margin:0}
   .keywrap{column-count:2;column-gap:14mm}
 }
 </style>
@@ -91,7 +139,7 @@ table.g td{border-bottom:1px solid #dfe3ea;padding:4.6px 4px;vertical-align:midd
 <body>
 <header><div class="hd">
   <h1>Unit 6 周末听写练习</h1>
-  <a href="/today">去今天 ›</a>
+  <a href="/">回首页 ›</a>
 </div></header>
 
 <nav class="no-print">
@@ -99,6 +147,7 @@ table.g td{border-bottom:1px solid #dfe3ea;padding:4.6px 4px;vertical-align:midd
   <button data-t="listen">听音写词</button>
   <button data-t="zh">看中文写词</button>
   <button data-t="wordlist">词表点读</button>
+  <button data-t="grade">拍照判题</button>
   <button data-t="key">答案</button>
 </nav>
 
@@ -108,58 +157,31 @@ table.g td{border-bottom:1px solid #dfe3ea;padding:4.6px 4px;vertical-align:midd
   <section id="paper" class="tab on">
     <div class="card no-print">
       <div class="note">
-        一共 <b>54 个词、23 个句子</b>（Unit 6 Home Sweet Home）。这周末这样用：
-        <b>①先认</b>：词表点读听一遍、跟读一遍、抄一遍（第 3 张纸）
-        → <b>②听音写词</b>：手机点「听音写词」，在听写纸上按题号写
-        → <b>③看中文写词</b>：换一张听写纸，手机点「看中文写词」
-        → <b>④句子填空</b>：第 2 张纸（课文原句挖空）。
-        <br>练习纸在电脑上打开这页点「打印」；手机上也能直接做，只是字小。
+        一共 <b>54 个词、23 个句子</b>（Unit 6），顺序已<b>打乱</b>；抄写纸、听写纸、手机报听写、看中文、答案共用同一套题号。
+        <br><b>步骤：① 先抄</b>（抄写纸 3 张：听「词表点读」→ 每个英文抄 2 遍、中文抄 1 遍）
+        → <b>② 再听</b>（收走抄写纸，拿听写纸 1 张，手机「听音写词」按题号播；只出题号，屏幕不出英文）
+        → <b>②′ 换张纸看中文写</b>（看中文写词纸 2 张，手机「看中文写词」）
+        → <b>③ 句子填空</b>（2 张）。
+        <br>答案和「拍照判题」都要<b>家长解锁</b>；字迹太潦草会加罚。
+        <b>打印哪一步就只打哪几张，别把抄写纸和听写纸一起给他。</b>
       </div>
       <div class="btnrow">
-        <button class="btn" onclick="window.print()">打印三张练习纸</button>
-        <button class="btn ghost" onclick="printKey()">只打印答案</button>
+        <button class="btn" onclick="printWith('copy')">① 打印抄写纸（3 张·带词）</button>
+        <button class="btn" onclick="printWith('listen')">② 打印听写纸 · 只听（1 张）</button>
+        <button class="btn" onclick="printWith('zh')">②′ 打印看中文写词纸（2 张）</button>
+        <button class="btn ghost" onclick="printWith('fill')">③ 打印句子填空（2 张）</button>
+        <button class="btn soft" onclick="printKeyGated()">🔒 打印答案（家长解锁）</button>
+        <button class="btn ghost" onclick="printWith('all')">全部 8 张一起打（小心别混着给）</button>
       </div>
     </div>
 
-    <div class="sheet">
-      <div class="shead"><span class="stitle">Unit 6 听写纸（54 词）</span><span class="smeta">日期 ______　第 ____ 遍　对 ____ / 54</span></div>
-      <div class="snote">第 1 遍用「听音写词」：手机只出题号、播两遍英文；第 2 遍另取一张，用「看中文写词」。</div>
-      <div class="cols">
-        <div class="col">
-__LISTEN_A__
-        </div>
-        <div class="col">
-__LISTEN_B__
-        </div>
-      </div>
-    </div>
+    __COPY_SHEETS__
 
-    <div class="sheet">
-      <div class="shead"><span class="stitle">Unit 6 句子填空（1–12）</span><span class="smeta">对 ____ / 12</span></div>
-      <div class="snote">把横线换成正确的单词（<b>词形要变的一起写对</b>）。句子就是课文里的原句。</div>
-__FILL_A__
-    </div>
+    __LISTEN_SHEET__
 
-    <div class="sheet">
-      <div class="shead"><span class="stitle">Unit 6 句子填空（13–23）</span><span class="smeta">对 ____ / 11</span></div>
-__FILL_B__
-    </div>
+    __ZH_SHEETS__
 
-    <div class="sheet">
-      <div class="shead"><span class="stitle">Unit 6 词表 · 先认（1–27）</span><span class="smeta">读两遍 · 每个抄一遍</span></div>
-      <table class="g">
-        <tr><td class="gno">#</td><td class="gw">英文</td><td class="gc">中文</td><td class="gcp">抄写</td></tr>
-__WORD_A__
-      </table>
-    </div>
-
-    <div class="sheet">
-      <div class="shead"><span class="stitle">Unit 6 词表 · 先认（28–54）</span><span class="smeta">读两遍 · 每个抄一遍</span></div>
-      <table class="g">
-        <tr><td class="gno">#</td><td class="gw">英文</td><td class="gc">中文</td><td class="gcp">抄写</td></tr>
-__WORD_B__
-      </table>
-    </div>
+    __FILL_SHEETS__
   </section>
 
   <!-- ── 听音写词 ── -->
@@ -182,14 +204,14 @@ __WORD_B__
       </div>
     </div>
     <div class="card">
-      <div class="note">写完一轮，用「看中文写词」再验一遍：两遍都对的词才算真会写。</div>
+      <div class="note">写完一轮，用「看中文写词」再验一遍：两遍都对的词才算真会写。写错的收进罚写清单。</div>
     </div>
   </section>
 
   <!-- ── 看中文写词 ── -->
   <section id="zh" class="tab">
     <div class="card">
-      <div class="note">手机出<b>中文</b>，他在纸上写英文。自己掌握节奏：写完点「下一个」。</div>
+      <div class="note">手机出<b>中文</b>，他在纸上写英文。自己掌握节奏：写完点「下一个」。题号和听写纸/答案一致。</div>
       <div class="btnrow" id="zhBtns"></div>
       <div class="stage">
         <div class="sub" id="zhHead">选一轮开始</div>
@@ -206,47 +228,163 @@ __WORD_B__
   <!-- ── 词表点读 ── -->
   <section id="wordlist" class="tab">
     <div class="card">
-      <div class="note">点「▶」听一遍。先认词用这个：<b>听 → 跟读一遍 → 抄一遍</b>，抄在词表纸的「抄写」格里。</div>
+      <div class="note">点「▶」听一遍。<b>先认词用这个：听 → 跟读一遍 → 抄一遍</b>，抄在抄写纸的横线上（英文抄 2 遍、中文抄 1 遍）。这里的题号就是听写题号。</div>
     </div>
     <div class="card list" id="wl"></div>
   </section>
 
-  <!-- ── 答案 ── -->
-  <section id="key" class="tab">
+  <!-- ── 拍照判题 ── -->
+  <section id="grade" class="tab">
     <div class="card">
-      <div class="shead"><span class="stitle">答案 · 听写 54 词</span><span class="smeta">家长核对用</span></div>
-      <div class="keywrap">
-__KEY_WORDS__
+      <div class="note">
+        写完<b>听写纸</b>后，整页拍正、光线均匀、四个角都入镜 → 选图 → 自动判分。
+        <b>只转写、不猜</b>：拼错的照原样转写，看不清的按错算。
+        判题结果只给家长看（需要先解锁）。
       </div>
-      <div style="height:12px"></div>
-      <div class="shead"><span class="stitle">答案 · 句子填空</span><span class="smeta">括号里是挖掉的词</span></div>
-__KEY_SENTS__
+      <div class="btnrow">
+        <input type="file" id="phFile" accept="image/*" capture="environment" class="srOnly">
+        <button class="btn" id="phPick">📷 拍照 / 选图</button>
+        <button class="btn ghost" id="phGo" disabled>开始判题</button>
+      </div>
+      <div id="phPrev" class="phPrev" style="margin-top:10px"></div>
+      <div id="phMsg" class="sub small" style="margin-top:8px;text-align:left"></div>
+    </div>
+    <div id="phRes"></div>
+  </section>
+
+  <!-- ── 答案（解锁后才渲染）── -->
+  <section id="key" class="tab">
+    <div class="card no-print" id="keyLock">
+      <div class="note">🔒 答案只给家长看。点「答案」页签时会要求输入<b>家长解锁码</b>。</div>
     </div>
   </section>
 
+  <!-- 罚写清单（屏幕隐藏，打印时单独出） -->
+  <div id="penalty" class="print-only sheet">
+    <div class="shead"><span class="stitle">Unit 6 罚写清单</span><span class="smeta">错的抄 3 遍 · 看不清 4 遍 · 潦草加罚 1 遍</span></div>
+    <div id="penaltyBody"></div>
+  </div>
+
+</div>
+
+<div id="pinModal" class="modal no-print" hidden>
+  <div class="card">
+    <div id="pinTitle" style="font-weight:800;font-size:16px">家长解锁</div>
+    <div class="note" style="margin:6px 0 4px">答案 / 判题结果只给家长看。输入 4–6 位家长解锁码（30 分钟内不用重复输）。</div>
+    <input id="pinInput" class="pinIn" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="····">
+    <div id="pinMsg" class="sub small" style="color:#d93025;min-height:20px;margin-top:6px;text-align:left"></div>
+    <div class="btnrow">
+      <button class="btn" id="pinOk">解锁</button>
+      <button class="btn ghost" id="pinCancel">取消</button>
+    </div>
+  </div>
 </div>
 
 <script>
 const DATA = __DATA__;
 const ITEMS = DATA.items, SENTS = DATA.sents;
+const KEY_B64 = '__KEY_B64__';
 const PER = 18, ROUNDS = 3;
+window.__U6 = DATA;
 
-const tabs = [].slice.call(document.querySelectorAll('nav button'));
-const panels = [].slice.call(document.querySelectorAll('.tab'));
+function el(id) { return document.getElementById(id); }
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
+/* ── 家长解锁（与 SPA 共用 /api/parent-pin 与 30 分钟窗口）── */
+var UNTIL_KEY = 'eng-dict-parent-until';
+function unlocked() {
+  try { return Number(localStorage.getItem(UNTIL_KEY) || 0) > Date.now(); } catch (e) { return false; }
+}
+var pinResolve = null;
+function askPin(title) {
+  return new Promise(function (resolve) {
+    if (unlocked()) return resolve(true);
+    pinResolve = resolve;
+    el('pinTitle').textContent = title || '家长解锁';
+    el('pinInput').value = ''; el('pinMsg').textContent = '';
+    el('pinModal').hidden = false;
+    setTimeout(function () { el('pinInput').focus(); }, 60);
+  });
+}
+function closePin(ok) {
+  el('pinModal').hidden = true;
+  var r = pinResolve; pinResolve = null;
+  if (r) r(ok);
+}
+el('pinOk').addEventListener('click', async function () {
+  var pin = el('pinInput').value.replace(/\D/g, '').slice(0, 6);
+  if (!/^\d{4,6}$/.test(pin)) { el('pinMsg').textContent = '解锁码是 4–6 位数字'; return; }
+  el('pinMsg').textContent = '校验中…';
+  try {
+    var r = await fetch('/api/parent-pin', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'verify', pin: pin })
+    });
+    var j = await r.json();
+    if (j && j.ok) {
+      try { localStorage.setItem(UNTIL_KEY, String(Date.now() + 30 * 60 * 1000)); } catch (e) {}
+      closePin(true); return;
+    }
+    el('pinMsg').textContent = (j && (j.error || j.msg)) || '密码不对';
+  } catch (e) { el('pinMsg').textContent = '网络不通，稍后再试'; }
+  el('pinInput').value = '';
+});
+el('pinCancel').addEventListener('click', function () { closePin(false); });
+el('pinInput').addEventListener('keydown', function (e) {
+  if (e.key === 'Enter') { e.preventDefault(); el('pinOk').click(); }
+});
+
+/* ── 答案渲染（解锁后才把 base64 解成 DOM）── */
+function renderKey() {
+  var box = el('key');
+  if (box.getAttribute('data-done')) return;
+  var bin = atob(KEY_B64), bytes = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  box.innerHTML = new TextDecoder('utf-8').decode(bytes);
+  box.setAttribute('data-done', '1');
+}
+
+/* ── 页签 ── */
+var tabs = [].slice.call(document.querySelectorAll('nav button'));
+var panels = [].slice.call(document.querySelectorAll('.tab'));
 tabs.forEach(function (b) {
-  b.addEventListener('click', function () {
+  b.addEventListener('click', async function () {
+    var t = b.dataset.t;
+    if (t === 'key' || t === 'grade') {
+      if (!unlocked()) {
+        var ok = await askPin((t === 'key' ? '答案' : '拍照判题') + ' · 家长解锁');
+        if (!ok) return;
+      }
+      if (t === 'key') renderKey();
+    }
     tabs.forEach(function (x) { x.classList.toggle('on', x === b); });
-    panels.forEach(function (p) { p.classList.toggle('on', p.id === b.dataset.t); });
+    panels.forEach(function (p) { p.classList.toggle('on', p.id === t); });
     window.scrollTo(0, 0);
   });
 });
-function printKey() {
-  document.body.classList.add('print-key');
-  window.print();
-  setTimeout(function () { document.body.classList.remove('print-key'); }, 600);
+
+/* ── 分步打印 ── */
+var PRINT_CLS = ['print-copy', 'print-listen', 'print-zh', 'print-fill', 'print-all', 'print-key', 'print-penalty'];
+function printWith(part) {
+  PRINT_CLS.forEach(function (c) { document.body.classList.remove(c); });
+  document.body.classList.add('printing', 'print-' + part);
+  setTimeout(function () {
+    window.print();
+    setTimeout(function () { document.body.classList.remove('printing', 'print-' + part); }, 800);
+  }, 60);
 }
-function roundItems(r) { return ITEMS.slice(r * PER, (r + 1) * PER); }
-function el(id) { return document.getElementById(id); }
+async function printKeyGated() {
+  if (!unlocked()) {
+    var ok = await askPin('打印答案 · 家长解锁');
+    if (!ok) return;
+  }
+  renderKey();
+  printWith('key');
+}
 
 /* ── 听音写词 ── */
 var au = new Audio();
@@ -290,6 +428,7 @@ function playOnce(a, token) {
   });
 }
 
+function roundItems(r) { return ITEMS.slice(r * PER, (r + 1) * PER); }
 function curItem() { return roundItems(ls.round)[ls.idx] || null; }
 
 function drawDots() {
@@ -344,7 +483,7 @@ async function runListen() {
   if (token !== ls.token) return;
   ls.playing = false; ls.finished = true;
   el('lsHead').textContent = '第 ' + (ls.round + 1) + ' 轮结束';
-  el('lsTip').textContent = '18 个都播完了。对答案看「答案」页。';
+  el('lsTip').textContent = '18 个都播完了。写完拿给家长拍照判题。';
   el('lsBar').style.width = '100%';
   el('lsNo').textContent = '✓';
   el('lsStart').textContent = '重新播这一轮';
@@ -413,6 +552,110 @@ ITEMS.forEach(function (it) {
   });
   wl.appendChild(row);
 });
+
+/* ── 拍照判题 ── */
+var phData = null;
+el('phPick').addEventListener('click', function () { el('phFile').click(); });
+el('phFile').addEventListener('change', function (ev) {
+  var f = ev.target.files && ev.target.files[0];
+  if (!f) return;
+  el('phMsg').textContent = '正在处理照片…';
+  compressImage(f, 1500, 0.82).then(function (d) {
+    phData = d;
+    el('phPrev').innerHTML = '<img src="' + d + '" alt="听写纸照片">';
+    el('phGo').disabled = false;
+    el('phMsg').textContent = '';
+  }).catch(function () {
+    el('phMsg').textContent = '读图失败，换一张再试';
+  });
+});
+function compressImage(file, maxW, q) {
+  return new Promise(function (resolve, reject) {
+    var img = new Image();
+    var url = URL.createObjectURL(file);
+    img.onload = function () {
+      try {
+        var sc = Math.min(1, maxW / img.naturalWidth);
+        var c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * sc);
+        c.height = Math.round(img.naturalHeight * sc);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        resolve(c.toDataURL('image/jpeg', q));
+      } catch (e) { reject(e); }
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('decode')); };
+    img.src = url;
+  });
+}
+el('phGo').addEventListener('click', async function () {
+  if (!phData) return;
+  if (!unlocked()) {
+    var ok = await askPin('拍照判题 · 家长解锁');
+    if (!ok) return;
+  }
+  el('phGo').disabled = true;
+  el('phMsg').textContent = '判题中，约 10–25 秒…';
+  try {
+    var r = await fetch('/api/paper-grade', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'dict', image: phData,
+        items: ITEMS.map(function (it) { return { no: it.i, word: it.w }; })
+      })
+    });
+    var j = await r.json();
+    if (!j || !j.ok) {
+      el('phMsg').textContent = (j && j.error) || '判题失败，请重拍或稍后再试';
+      el('phGo').disabled = false;
+      return;
+    }
+    renderGrade(j);
+    el('phMsg').textContent = '';
+  } catch (e) {
+    el('phMsg').textContent = '网络不通，照片没传上去';
+  }
+  el('phGo').disabled = false;
+});
+
+function renderGrade(g) {
+  var items = g.items || [];
+  var rows = items.map(function (x) {
+    var st = x.ok ? '<span class="okc">✓</span>' : (x.legible ? '<span class="badc">✗ 写错</span>' : '<span class="badc">看不清</span>');
+    return '<tr><td>' + x.no + '</td><td class="gw2">' + esc(x.word) + '</td><td>' + esc(x.got || '—') + '</td><td>' + st + '</td><td>' + (x.penalty ? x.penalty + ' 遍' : '') + '</td></tr>';
+  }).join('');
+  var pen = g.penalties || [];
+  var html = '<div class="card"><div class="gsum">'
+    + '<div class="gs"><b>' + g.rightN + '</b><i>/ ' + g.total + '</i><span>答对</span></div>'
+    + '<div class="gs"><b>' + g.score + '</b><i>分</i><span>得分</span></div>'
+    + '<div class="gs"><b>' + (g.neatScore == null ? '—' : g.neatScore) + '</b><i>分</i><span>工整分</span></div>'
+    + '</div>';
+  if (g.neatLow) {
+    html += '<div class="warnbox">⚠ 字迹偏潦草（工整分 ' + g.neatScore + ' &lt; 70）：错词/看不清的每题再加罚 1 遍。下次字母写进四线格、别连笔。</div>';
+  }
+  if (pen.length) {
+    html += '<div class="sub small" style="text-align:left;margin:8px 0;line-height:1.7">要罚写 <b>' + g.penaltyTotal + '</b> 遍（' + pen.length + ' 个词）：'
+      + pen.map(function (p) { return esc(p.word) + ' ×' + p.times; }).join('、')
+      + '</div><div class="btnrow"><button class="btn" id="phPenPrint">🖨 打印罚写清单</button></div>';
+  } else {
+    html += '<div class="sub small" style="margin:8px 0">全对，不用罚写。</div>';
+  }
+  html += '<div style="overflow:auto;margin-top:10px"><table class="gt"><tr><th>#</th><th>正确</th><th>你写的</th><th>结果</th><th>罚写</th></tr>' + rows + '</table></div></div>';
+  el('phRes').innerHTML = html;
+  var pb = el('phPenPrint');
+  if (pb) pb.addEventListener('click', function () { printWith('penalty'); });
+  buildPenalty(pen);
+}
+
+function buildPenalty(pen) {
+  var box = el('penaltyBody');
+  if (!pen || !pen.length) { box.innerHTML = ''; return; }
+  box.innerHTML = pen.map(function (p, i) {
+    var lines = '';
+    for (var k = 0; k < p.times; k++) lines += '<div class="g4" style="margin-top:2.8mm"></div>';
+    return '<div class="pn"><div class="pnh"><b>' + (i + 1) + '. ' + esc(p.word) + '</b><span>× ' + p.times + ' 遍 · ' + esc(p.reason || '') + '</span></div>' + lines + '</div>';
+  }).join('');
+}
 
 paintRound();
 paintZh();

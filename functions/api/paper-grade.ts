@@ -18,6 +18,7 @@
  */
 import { type Env, ok, fail, preflight } from './_utils'
 import { gradePaper, type GradeItem, type VisionResult } from './_gradeCore'
+import { persistPaperGrade } from './_paperStore'
 
 const DEFAULT_URL = 'https://dashscope.aliyuncs.com/compatible-mode/v1'
 const DEFAULT_MODEL = 'qwen-vl-max-latest'
@@ -71,7 +72,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     if (!env.VISION_API_KEY) {
       return fail('判题模型还没开通（服务器没配 VISION_API_KEY），先人工对照答案批改', 503)
     }
-    const b = await request.json() as { image?: string; items?: GradeItem[]; kind?: string }
+    const b = await request.json() as { image?: string; items?: GradeItem[]; kind?: string; studentId?: string }
     const image = typeof b.image === 'string' ? b.image : ''
     if (!/^data:image\/(?:png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/.test(image.slice(0, 80)) || image.length < 200) {
       return fail('照片格式不对（需要 jpg/png 的 dataURL）')
@@ -147,7 +148,17 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     const vr = extractJson(text)
     if (!vr) return fail('模型没按格式返回，请重拍一张整页、清晰的照片再试', 502)
 
-    return ok(gradePaper(items, vr))
+    const grade = gradePaper(items, vr)
+    /*
+     * 判完直接落库（2026-12-19）：错词写进 word_state 与进度快照（明天到期、
+     * 进 spellMiss），孩子下次打开 /today 就会先考今天纸上写错的词。
+     * 没带 studentId（老调用）或表未建时不写，但仍返回分数。
+     */
+    const sid = typeof b.studentId === 'string' ? b.studentId.trim() : ''
+    const saved = sid
+      ? await persistPaperGrade(env, sid, grade, Date.now())
+      : { saved: false, savedN: 0, nextDue: '' }
+    return ok({ ...grade, ...saved, studentId: sid })
   } catch (e) {
     return fail('判题失败: ' + (e as Error).message, 500)
   }

@@ -90,6 +90,7 @@ try {
           ok: true, total: items.length, rightN, score: Math.round((rightN / items.length) * 100),
           neatScore: 64, neatLow: true, items, penalties,
           penaltyTotal: penalties.reduce((a, p) => a + p.times, 0),
+          saved: true, savedN: 2, nextDue: '2026-12-20', snapshot: true,
         }),
       })
       return
@@ -97,6 +98,16 @@ try {
     req.continue()
   })
 
+  // 同设备本机进度：判完要把错词写回这个 localStorage（SPA 读它排课）
+  await page.evaluateOnNewDocument(() => {
+    localStorage.setItem('eng-dict-active-profile', 'p1')
+    localStorage.setItem('eng-dict-profiles', JSON.stringify([{ id: 'p1', name: '测试', emoji: '🦁', color: '#e8590c' }]))
+    localStorage.setItem('eng-dict-v1:p1', JSON.stringify({
+      wordState: { keepme: { S: 12, due: '2026-12-01', lapses: 2, streak: 1, master: 1, at: 1, ok: 3, n: 5 } },
+      spellMiss: {},
+      settings: {},
+    }))
+  })
   await page.goto(BASE + '/paper/u6.html', { waitUntil: 'domcontentloaded', timeout: 30000 })
   await wait(1000)
 
@@ -104,7 +115,7 @@ try {
   const totalTabs = await page.evaluate(() => document.querySelectorAll('nav button').length)
   ok(totalTabs === 6, `共 6 个页签（实到 ${totalTabs}）`)
   const vis0 = await visibleTabs(page)
-  ok(vis0.length === 2 && vis0.includes('listen') && vis0.includes('zh'), `孩子端只看到 2 个页签：${vis0.join('/')}`)
+  ok(vis0.length === 3 && vis0.includes('listen') && vis0.includes('zh') && vis0.includes('grade'), `孩子端看到 3 个页签：${vis0.join('/')}`)
   const kid0 = await page.evaluate(() => ({
     paperDisplay: getComputedStyle(document.getElementById('paper')).display,
     active: (document.querySelector('nav button.on') || {}).dataset?.t,
@@ -114,6 +125,18 @@ try {
   }))
   ok(kid0.paperDisplay === 'none' && kid0.active === 'listen', '孩子端默认停在听音写词，练习纸不可见')
   ok(kid0.entry && kid0.lockHidden && !kid0.hasPaperBtn, '右上角只有「家长 ›」入口，看不到锁定按钮/打印页签')
+
+  /* 孩子端可以直接进「拍照判题」（不用家长码） */
+  await page.evaluate(() => [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'grade').click())
+  await wait(200)
+  const kidGrade = await page.evaluate(() => ({
+    on: [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'grade').classList.contains('on'),
+    modal: !document.getElementById('pinModal').hidden,
+    section: document.getElementById('grade').offsetParent !== null,
+  }))
+  ok(kidGrade.on && kidGrade.section && !kidGrade.modal, '孩子端点「拍照判题」直接可用，不弹家长码')
+  await page.evaluate(() => [...document.querySelectorAll('nav button')].find(b => b.dataset.t === 'listen').click())
+  await wait(150)
 
   const DATA = await page.evaluate(() => window.__U6)
   const items = DATA.items
@@ -180,7 +203,7 @@ try {
   }))
   ok(modal1.open && /家长入口/.test(modal1.title), '点「家长 ›」先弹解锁框')
   const vis1 = await visibleTabs(page)
-  ok(vis1.length === 2, '没输码时仍只有孩子端 2 个页签')
+  ok(vis1.length === 3, '没输码时仍只有孩子端 3 个页签')
 
   // 输错
   await page.type('#pinInput', '000000')
@@ -323,6 +346,20 @@ try {
   ok(/字迹不合格/.test(res.html) && /再加罚 2 遍/.test(res.html), '工整分 <78 显示字迹不合格与加罚 2 遍')
   ok(/要罚写/.test(res.html) && /15/.test(res.html) && /打印罚写清单/.test(res.html), '显示罚写清单入口与 15 遍合计')
   ok(res.pens === 2, `罚写清单 2 个词（实到 ${res.pens}）`)
+  ok(gb.studentId === 'p1', `判题请求带 studentId=p1（实到 ${gb.studentId}）`)
+  const savedMsg = await page.evaluate(() => document.getElementById('phMsg').textContent)
+  ok(/已记入错词本/.test(savedMsg) && /下次听写先考/.test(savedMsg), `判完提示错词已入库：${savedMsg}`)
+  const local = await page.evaluate(() => JSON.parse(localStorage.getItem('eng-dict-v1:p1')))
+  const wrongWords = [items[1].w, items[2].w]
+  const expToday = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10)
+  const expDue = new Date(Date.parse(expToday + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10)
+  const wsOk = wrongWords.every(w => local.wordState && local.wordState[w]
+    && local.wordState[w].due === expDue && local.wordState[w].S === 1
+    && local.wordState[w].lapses === 1 && local.wordState[w].master === 0
+    && local.wordState[w].d === expToday && local.wordState[w].ss === 0)
+  const smOk = wrongWords.every(w => local.spellMiss && local.spellMiss[w] === expToday)
+  ok(wsOk && smOk, `本机进度写入错词：due=明天 S=1 lapses+1 ss=0 + spellMiss（${wrongWords.join('/')}）`)
+  ok(local.wordState && local.wordState.keepme && local.wordState.keepme.S === 12, '本机已有词状态没被破坏')
   await page.screenshot({ path: OUT + '/_shots/paper-u6-grade.png' })
   const pPen = await (async () => {
     await page.evaluate(() => { document.body.className = 'printing print-penalty' })
@@ -353,7 +390,7 @@ try {
     gradeHtml: document.getElementById('phRes').innerHTML,
     entryShown: !document.getElementById('parentEntry').hidden,
   }))
-  ok(back.vis.length === 2 && back.active === 'listen', `锁回孩子端：页签 ${back.vis.join('/')}，停在听音`)
+  ok(back.vis.length === 3 && back.active === 'listen', `锁回孩子端：页签 ${back.vis.join('/')}，停在听音`)
   ok(back.kw === 0 && back.pen === 0 && back.gradeHtml === '', '锁回后答案/判题/罚写清单都清空')
   ok(back.entryShown, '「家长 ›」入口重新出现')
   await page.screenshot({ path: OUT + '/_shots/paper-u6-kid.png' })

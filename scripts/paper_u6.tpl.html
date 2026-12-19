@@ -152,9 +152,9 @@ table.gt .gw2{font-weight:700}
 <nav class="no-print">
   <button data-t="listen" class="on">听音写词</button>
   <button data-t="zh">看中文写词</button>
+  <button data-t="grade">拍照判题</button>
   <button data-t="paper" data-parent="1" hidden>练习纸</button>
   <button data-t="wordlist" data-parent="1" hidden>词表点读</button>
-  <button data-t="grade" data-parent="1" hidden>拍照判题</button>
   <button data-t="key" data-parent="1" hidden>答案</button>
 </nav>
 
@@ -250,8 +250,9 @@ table.gt .gw2{font-weight:700}
     <div class="card">
       <div class="note">
         写完<b>听写纸</b>后，整页拍正、光线均匀、四个角都入镜 → 选图 → 自动判分。
+        <b>孩子自己就能拍</b>，判完马上看分数、错哪几题、要罚写几遍。
         <b>只转写、不猜</b>：拼错的照原样转写，看不清的按错算。
-        判题结果只给家长看（需要先解锁）。
+        <b>写错的词自动记进错词本，下次听写先考。</b>
       </div>
       <div class="btnrow">
         <input type="file" id="phFile" accept="image/*" capture="environment" class="srOnly">
@@ -361,8 +362,8 @@ function renderKey() {
 }
 
 /* ── 页签 + 孩子端/家长端（2026-12-19）──
- * 默认孩子端：只有「听音写词 / 看中文写词」（听写、播放、出中文）。
- * 练习纸（打印）、词表点读、拍照判题、答案只在家长模式出现。
+ * 默认孩子端：听音写词 / 看中文写词 / 拍照判题（听写、播放、出中文、判错）。
+ * 练习纸（打印）、词表点读、答案只在家长模式出现。
  * 家长入口每次都要输码；点「← 孩子端」清除解锁窗口并清空答案/判题结果。
  */
 var tabs = [].slice.call(document.querySelectorAll('nav button'));
@@ -400,6 +401,7 @@ function lockToKid() {
   el('penaltyBody').innerHTML = '';
   el('phMsg').textContent = '';
   setMode(false);
+  selectTab('listen');   // 锁回孩子端统一回到听音页签
 }
 
 el('parentEntry').addEventListener('click', async function () {
@@ -413,12 +415,12 @@ el('parentLock').addEventListener('click', lockToKid);
 tabs.forEach(function (b) {
   b.addEventListener('click', async function () {
     var t = b.dataset.t;
-    if (t === 'key' || t === 'grade') {
+    if (t === 'key') {
       if (!unlocked()) {
-        var ok = await askPin((t === 'key' ? '答案' : '拍照判题') + ' · 家长解锁', true);
+        var ok = await askPin('答案 · 家长解锁', true);
         if (!ok) return;
       }
-      if (t === 'key') renderKey();
+      renderKey();
     }
     selectTab(t);
   });
@@ -645,19 +647,74 @@ function compressImage(file, maxW, q) {
     img.src = url;
   });
 }
+/* ── 判题结果写进本机进度（2026-12-19）──
+ * 服务器已经把错词写进 word_state 与云端快照；同一台设备上的 SPA 读的是
+ * localStorage 的进度，所以这里把错词也写进去：due=明天、S=1、lapses+1、
+ * ss=0、d=今天，并写 spellMiss → 明天打开 /today 先考这些词。
+ * 云端同步后别的设备也会合并到（按 at 取新）。
+ */
+function todayBj() {
+  return new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+}
+function nextDayOf(day) {
+  var d = new Date(day + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+function activeProfileId() {
+  try {
+    var a = localStorage.getItem('eng-dict-active-profile');
+    if (a) return a;
+    var list = JSON.parse(localStorage.getItem('eng-dict-profiles') || '[]');
+    if (list && list.length && list[0].id) return list[0].id;
+  } catch (e) {}
+  var h = location.hostname || '';
+  return (h === 'localhost' || h === '127.0.0.1' || /^192\.168\.|^10\./.test(h)) ? 'dev' : 'p1';
+}
+function applyLocalWrongs(words) {
+  if (!words || !words.length) return false;
+  try {
+    var sid = activeProfileId();
+    var raw = localStorage.getItem('eng-dict-v1:' + sid);
+    if (!raw) return false;
+    var p = JSON.parse(raw);
+    if (!p || typeof p !== 'object') return false;
+    var today = todayBj(), tomorrow = nextDayOf(today), now = Date.now();
+    p.wordState = p.wordState || {};
+    p.spellMiss = p.spellMiss || {};
+    words.forEach(function (w) {
+      var prev = (p.wordState[w] && typeof p.wordState[w] === 'object') ? p.wordState[w] : {};
+      var already = prev.d === today && prev.due === tomorrow;
+      var next = Object.assign({}, prev, {
+        S: 1,
+        due: tomorrow,
+        lapses: Math.max(0, Number(prev.lapses) || 0) + (already ? 0 : 1),
+        streak: 0,
+        master: 0,
+        at: now,
+        ok: Math.max(0, Number(prev.ok) || 0),
+        n: Math.max(0, Number(prev.n) || 0) + (already ? 0 : 1),
+        ss: 0,
+        d: today
+      });
+      delete next.watch;
+      p.wordState[w] = next;
+      p.spellMiss[w] = today;
+    });
+    localStorage.setItem('eng-dict-v1:' + sid, JSON.stringify(p));
+    return true;
+  } catch (e) { return false; }
+}
+
 el('phGo').addEventListener('click', async function () {
   if (!phData) return;
-  if (!unlocked()) {
-    var ok = await askPin('拍照判题 · 家长解锁');
-    if (!ok) return;
-  }
   el('phGo').disabled = true;
   el('phMsg').textContent = '判题中，约 10–25 秒…';
   try {
     var r = await fetch('/api/paper-grade', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        kind: 'dict', image: phData,
+        kind: 'dict', image: phData, studentId: activeProfileId(),
         items: ITEMS.map(function (it) { return { no: it.i, word: it.w }; })
       })
     });
@@ -668,7 +725,14 @@ el('phGo').addEventListener('click', async function () {
       return;
     }
     renderGrade(j);
-    el('phMsg').textContent = '';
+    if (j.saved) {
+      var wrongWords = (j.items || []).filter(function (x) { return !x.ok; }).map(function (x) { return x.word; });
+      var localOk = applyLocalWrongs(wrongWords);
+      el('phMsg').textContent = '✓ 错词 ' + (j.savedN != null ? j.savedN : wrongWords.length) + ' 个已记入错词本，'
+        + (j.nextDue || '明天') + ' 下次听写先考' + (localOk ? '' : '（本机进度未找到，联网后会同步）');
+    } else {
+      el('phMsg').textContent = '判题完成' + (j.err ? '（错词未写入：' + j.err + '）' : '');
+    }
   } catch (e) {
     el('phMsg').textContent = '网络不通，照片没传上去';
   }
@@ -717,7 +781,7 @@ function buildPenalty(pen) {
 
 paintRound();
 paintZh();
-setMode(false);   // 每次打开都是孩子端；家长点右上角「家长 ›」输码才出现打印/词表/判题/答案
+setMode(false);   // 每次打开都是孩子端（听写+拍照判题）；家长点右上角「家长 ›」输码才出现打印/词表/答案
 </script>
 </body>
 </html>

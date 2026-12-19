@@ -45,7 +45,10 @@ nav button.on{background:var(--blue);border-color:var(--blue);color:#fff}
 .stitle{font-size:15px;font-weight:800}
 .smeta{font-size:12.5px;color:#333}
 .snote{font-size:12px;color:#555;margin-bottom:10px;line-height:1.6}
-.rule{font-size:11.5px;color:#222;background:#fffaf0;border:1px solid #e8d9b5;border-radius:6px;padding:5px 8px;margin-bottom:9px;line-height:1.55}
+.rule{font-size:12px;color:#7f1d12;background:#fff3f0;border:1.5px solid #e07a68;border-left:5px solid #d93025;border-radius:8px;padding:7px 9px;margin-bottom:10px;line-height:1.6}
+.rule b{color:#c0261a}
+.notice{margin-top:10px;background:#fff4f0;border:1.5px solid #e07a68;border-left:5px solid #d93025;color:#7f1d12;border-radius:10px;padding:9px 12px;font-size:13px;line-height:1.65}
+.notice b{color:#c0261a}
 .cols{display:flex;gap:14px}
 .col{flex:1;min-width:0}
 .it{display:flex;align-items:center;gap:6px;height:8.4mm}
@@ -55,14 +58,14 @@ nav button.on{background:var(--blue);border-color:var(--blue);color:#fff}
   background-image:linear-gradient(to bottom,transparent calc(33.3% - .5px),#cdd3de calc(33.3% - .5px),#cdd3de calc(33.3% + .5px),transparent calc(33.3% + .5px)),
   linear-gradient(to bottom,transparent calc(66.6% - .5px),#cdd3de calc(66.6% - .5px),#cdd3de calc(66.6% + .5px),transparent calc(66.6% + .5px))}
 /* 抄写纸 */
-.cp{margin-bottom:2.8mm;break-inside:avoid}
-.cph{display:flex;gap:5px;align-items:baseline;font-size:12.5px;line-height:1.45}
+.cp{margin-bottom:2.2mm;break-inside:avoid}
+.cph{display:flex;gap:5px;align-items:flex-start;font-size:12.5px;line-height:1.4}
 .cno{color:#777;min-width:16px;text-align:right;font-variant-numeric:tabular-nums}
-.cph b{font-size:13px;letter-spacing:.2px}
-.ccn{color:#333;font-size:12px;margin-left:auto;padding-left:6px}
-.cpl{display:flex;align-items:flex-end;gap:6px;margin-top:3.4mm}
+.cph b{font-size:13px;letter-spacing:.2px;flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
+.ccn{color:#333;font-size:12px;margin-left:auto;padding-left:6px;flex:0 1 auto;min-width:0;text-align:right;overflow-wrap:anywhere;line-height:1.3}
+.cpl{display:flex;align-items:flex-end;gap:6px;margin-top:2.4mm}
 .cpl em{font-style:normal;font-size:9.5px;color:#9aa3b2;width:24px;flex:none;text-align:right}
-.cpl span{flex:1;border-bottom:1px solid #9aa3b2;height:4.6mm}
+.cpl span{flex:1;border-bottom:1px solid #9aa3b2;height:4.2mm}
 /* 看中文写词 */
 .zi{display:flex;align-items:center;gap:6px;height:8.6mm}
 .zc{width:32%;font-size:12px;line-height:1.25;color:#222}
@@ -157,25 +160,30 @@ table.gt .gw2{font-weight:700}
 
 <div class="wrap">
 
+  <div class="notice no-print">
+    ✍ <b>写字要求</b>：字母写进四线格，不出格、不连笔、不涂改；写错划一道横线重写，不涂黑。
+    <b>写错罚写 5 遍，看不清罚写 6 遍；整卷工整分 &lt; 78 加罚 2 遍，&lt; 60 加罚 3 遍。</b>
+  </div>
+
   <!-- ── 练习纸 ── -->
   <section id="paper" class="tab">
     <div class="card no-print">
       <div class="note">
         一共 <b>54 个词、23 个句子</b>（Unit 6），顺序已<b>打乱</b>；抄写纸、听写纸、手机报听写、看中文、答案共用同一套题号。
-        <br><b>步骤：① 先抄</b>（抄写纸 3 张：听「词表点读」→ 每个英文抄 2 遍、中文抄 1 遍）
+        <br><b>步骤：① 先抄</b>（抄写纸 4 张：听「词表点读」→ 每个英文抄 3 遍、中文抄 2 遍）
         → <b>② 再听</b>（收走抄写纸，拿听写纸 1 张，手机「听音写词」按题号播；只出题号，屏幕不出英文）
         → <b>②′ 换张纸看中文写</b>（看中文写词纸 2 张，手机「看中文写词」）
         → <b>③ 句子填空</b>（2 张）。
-        <br>答案和「拍照判题」都要<b>家长解锁</b>；字迹太潦草会加罚。
+        <br>答案和「拍照判题」都要<b>家长解锁</b>；字迹不工整会重罚。
         <b>打印哪一步就只打哪几张，别把抄写纸和听写纸一起给他。</b>
       </div>
       <div class="btnrow">
-        <button class="btn" onclick="printWith('copy')">① 打印抄写纸（3 张·带词）</button>
+        <button class="btn" onclick="printWith('copy')">① 打印抄写纸（4 张·带词）</button>
         <button class="btn" onclick="printWith('listen')">② 打印听写纸 · 只听（1 张）</button>
         <button class="btn" onclick="printWith('zh')">②′ 打印看中文写词纸（2 张）</button>
         <button class="btn ghost" onclick="printWith('fill')">③ 打印句子填空（2 张）</button>
         <button class="btn soft" onclick="printKeyGated()">🔒 打印答案（家长解锁）</button>
-        <button class="btn ghost" onclick="printWith('all')">全部 8 张一起打（小心别混着给）</button>
+        <button class="btn ghost" onclick="printWith('all')">全部 9 张一起打（小心别混着给）</button>
       </div>
     </div>
 
@@ -232,7 +240,7 @@ table.gt .gw2{font-weight:700}
   <!-- ── 词表点读 ── -->
   <section id="wordlist" class="tab">
     <div class="card">
-      <div class="note">点「▶」听一遍。<b>先认词用这个：听 → 跟读一遍 → 抄一遍</b>，抄在抄写纸的横线上（英文抄 2 遍、中文抄 1 遍）。这里的题号就是听写题号。</div>
+      <div class="note">点「▶」听一遍。<b>先认词用这个：听 → 跟读一遍 → 抄一遍</b>，抄在抄写纸的横线上（英文抄 3 遍、中文抄 2 遍）。这里的题号就是听写题号。</div>
     </div>
     <div class="card list" id="wl"></div>
   </section>
@@ -680,7 +688,8 @@ function renderGrade(g) {
     + '<div class="gs"><b>' + (g.neatScore == null ? '—' : g.neatScore) + '</b><i>分</i><span>工整分</span></div>'
     + '</div>';
   if (g.neatLow) {
-    html += '<div class="warnbox">⚠ 字迹偏潦草（工整分 ' + g.neatScore + ' &lt; 70）：错词/看不清的每题再加罚 1 遍。下次字母写进四线格、别连笔。</div>';
+    var nx = g.neatScore < 60 ? 3 : 2;
+    html += '<div class="warnbox">⚠ 字迹不合格（工整分 ' + g.neatScore + '）：错词/看不清的每题再加罚 ' + nx + ' 遍。下次必须写进四线格、不出格、不连笔。</div>';
   }
   if (pen.length) {
     html += '<div class="sub small" style="text-align:left;margin:8px 0;line-height:1.7">要罚写 <b>' + g.penaltyTotal + '</b> 遍（' + pen.length + ' 个词）：'

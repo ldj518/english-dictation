@@ -10,7 +10,7 @@
   2. 答案直接摆着会抄 → 答案、拍照判题都要家长解锁（/api/parent-pin），
      答案 base64 存 JS，解锁后才写进 DOM；打印答案也要解锁
   3. 要先抄再听、不能照着抄写听写 → 拆成
-       · 抄写练习纸（带英文+中文，每个词：英文抄 2 遍、中文抄 1 遍，3 张）
+       · 抄写练习纸（带英文+中文，每个词：英文抄 3 遍、中文抄 2 遍，4 张）
        · 听写纸（只出题号 + 四线格，1 张）
        · 看中文写词纸（只出中文 + 四线格，2 张）
        · 句子填空（2 张）
@@ -77,18 +77,18 @@ for k, s in enumerate(sents_raw, 1):
 DATA = json.dumps({'items': items, 'sents': sents}, ensure_ascii=False).replace('</', '<\\/')
 
 
-# ── 抄写纸：每页 18 个词、两栏各 9 个；每个词英文抄 2 遍 + 中文抄 1 遍 ──
+# ── 抄写纸：每页 14 个词（末页 12）、两栏各 7/6 个；每个词英文抄 3 遍 + 中文抄 2 遍 ──
 def copy_block(it):
     return (
         '      <div class="cp">'
         '<div class="cph"><span class="cno">%d</span><b>%s</b><span class="ccn">%s</span></div>'
-        '<div class="cpl"><em>英×2</em><span></span><span></span></div>'
-        '<div class="cpl"><em>中×1</em><span></span></div>'
+        '<div class="cpl"><em>英×3</em><span></span><span></span><span></span></div>'
+        '<div class="cpl"><em>中×2</em><span></span><span></span></div>'
         '</div>' % (it['i'], esc(it['w']), esc(it['cn']))
     )
 
 
-COPY_PAGES = [(1, 18), (19, 36), (37, 54)]
+COPY_PAGES = [(1, 14), (15, 28), (29, 42), (43, 54)]
 copy_sheets = []
 for a, b in COPY_PAGES:
     rows = items[a - 1:b]
@@ -97,7 +97,7 @@ for a, b in COPY_PAGES:
     right = '\n'.join(copy_block(x) for x in rows[half:])
     copy_sheets.append(f'''<div class="sheet" data-sheet="copy">
       <div class="shead"><span class="stitle">Unit 6 抄写练习（{a}–{b}）</span><span class="smeta">日期 ______　姓名 ______</span></div>
-      <div class="snote">先在手机上「词表点读」听一遍、跟读一遍，再照抄：每个英文抄 <b>2</b> 遍、中文抄 <b>1</b> 遍。抄完收起来，再拿听写纸。</div>
+      <div class="snote">先在手机上「词表点读」听一遍、跟读一遍，再照抄：每个英文抄 <b>3</b> 遍、中文抄 <b>2</b> 遍。抄完收起来，再拿听写纸。</div>
       <div class="cols">
         <div class="col">
 {left}
@@ -110,9 +110,11 @@ for a, b in COPY_PAGES:
 COPY_SHEETS = '\n\n    '.join(copy_sheets)
 
 # ── 听写纸：只听（只有题号 + 四线格，没有中英文）──
-RULE = ('<div class="rule"><b>✍ 字迹规则（不按要求按错算）：</b>'
-        '字母写进四线格，不连笔、不出格；写错划一道横线重写，不涂黑；'
-        '看不清按错算，<b>罚写 4 遍</b>；整卷太潦草（工整分 &lt; 70）错词各加罚 1 遍。</div>')
+RULE = ('<div class="rule"><b>✍ 书写要求（不按要求写，按错算 + 重罚）</b><br>'
+        '① 字母写进四线格：不出格、不连笔、不涂改；写错划一道横线重写，不涂黑。'
+        '② 写错<b>罚写 5 遍</b>，看不清/涂改认不出<b>罚写 6 遍</b>。'
+        '③ 整卷工整分 &lt; 78：错词/看不清每题<b>再加罚 2 遍</b>；&lt; 60 <b>加罚 3 遍</b>。'
+        '④ 拍照认不出按错算。</div>')
 
 
 def listen_rows(a, b):

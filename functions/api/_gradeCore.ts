@@ -4,11 +4,12 @@
  * 输入：家长拍的听写纸 → 视觉模型「只转写」出的 JSON（不告诉它正确答案，
  * 避免它按正确答案把拼错的字改对）→ 这里做比对、工整分、罚写遍数。
  *
- * 规则（家长拍板：看不清/潦草要有处罚）：
+ * 规则（家长 2026-12-19 上午加严：错要多写、潦草严罚）：
  *   - 写对：不罚
- *   - 写错：罚写 3 遍
- *   - 看不清 / 涂改认不出 / 空白：按错算，罚写 4 遍（多 1 遍长记性）
- *   - 整卷工整分 < 70：每个错词/看不清再 +1 遍
+ *   - 写错：罚写 5 遍
+ *   - 看不清 / 涂改认不出：按错算，罚写 6 遍（比写错更重）
+ *   - 空白：按错算，罚写 5 遍
+ *   - 整卷工整分 < 78：每个错词/看不清再 +2 遍；< 60：再 +3 遍
  *   - 模型没给工整分：neatScore = null，不触发潦草加罚（没有证据不罚）
  */
 
@@ -51,9 +52,10 @@ export interface GradeResult {
   penaltyTotal: number
 }
 
-export const PENALTY_WRONG = 3
-export const PENALTY_ILLEGIBLE = 4
-export const NEAT_LOW = 70
+export const PENALTY_WRONG = 5
+export const PENALTY_ILLEGIBLE = 6
+export const NEAT_LOW = 78
+export const NEAT_SEVERE = 60
 
 /** 比对用归一化：小写、弯引号拉直、空白折叠、去首尾 */
 export function normAns(s: string): string {
@@ -101,6 +103,8 @@ export function gradePaper(items: GradeItem[], vr: VisionResult): GradeResult {
     ? overallNeat
     : (neatVals.length ? Math.round(neatVals.reduce((a, b) => a + b, 0) / neatVals.length) : null)
   const neatLow = neatScore != null && neatScore < NEAT_LOW
+  // 工整分越低加罚越重：<78 加 2 遍，<60 加 3 遍（家长 12-19 上午「不工整处罚严厉点」）
+  const neatExtra = !neatLow || neatScore == null ? 0 : (neatScore < NEAT_SEVERE ? 3 : 2)
 
   const rows: GradeRow[] = base.map(x => {
     let penalty = 0
@@ -116,9 +120,9 @@ export function gradePaper(items: GradeItem[], vr: VisionResult): GradeResult {
         penalty = PENALTY_WRONG
         reason = '写错'
       }
-      if (neatLow) {
-        penalty += 1
-        reason += '，潦草加罚 1 遍'
+      if (neatExtra > 0) {
+        penalty += neatExtra
+        reason += `，字迹不工整加罚 ${neatExtra} 遍`
       }
     }
     return { ...x, penalty, reason }

@@ -78,8 +78,8 @@ try {
         return
       }
       const items = (body.items || []).map((it, i) => {
-        if (i === 1) return { no: it.no, word: it.word, got: 'zzz', ok: false, legible: true, neat: 50, penalty: 4, reason: '写错，潦草加罚 1 遍' }
-        if (i === 2) return { no: it.no, word: it.word, got: '?', ok: false, legible: false, neat: 40, penalty: 5, reason: '看不清，按错算，潦草加罚 1 遍' }
+        if (i === 1) return { no: it.no, word: it.word, got: 'zzz', ok: false, legible: true, neat: 50, penalty: 7, reason: '写错，字迹不工整加罚 2 遍' }
+        if (i === 2) return { no: it.no, word: it.word, got: '?', ok: false, legible: false, neat: 40, penalty: 8, reason: '看不清，按错算，字迹不工整加罚 2 遍' }
         return { no: it.no, word: it.word, got: it.word, ok: true, legible: true, neat: 64, penalty: 0, reason: '' }
       })
       const rightN = items.filter(x => x.ok).length
@@ -126,31 +126,38 @@ try {
   /* 3. 练习纸结构（DOM 里能查，孩子端看不到） */
   const sh = await page.evaluate(() => ({
     copy: [...document.querySelectorAll('#paper .sheet[data-sheet="copy"]')].map(s => s.querySelectorAll('.cp').length),
+    copyFirstSpans: [...document.querySelectorAll('#paper .sheet[data-sheet="copy"] .cp')].slice(0, 1).map(cp =>
+      [...cp.querySelectorAll('.cpl')].map(l => ({ label: l.querySelector('em').textContent, spans: l.querySelectorAll('span').length }))),
     listen: [...document.querySelectorAll('#paper .sheet[data-sheet="listen"]')].map(s => s.querySelectorAll('.it').length),
     zh: [...document.querySelectorAll('#paper .sheet[data-sheet="zh"]')].map(s => s.querySelectorAll('.zi').length),
     fill: [...document.querySelectorAll('#paper .sheet[data-sheet="fill"]')].map(s => s.querySelectorAll('.fill').length),
     g4: document.querySelectorAll('#paper .g4').length,
     total: document.querySelectorAll('#paper .sheet').length,
+    notice: (document.querySelector('.notice') || {}).innerText || '',
   }))
-  ok(sh.total === 8, `练习纸共 8 张（实到 ${sh.total}）`)
-  ok(sh.copy.length === 3 && sh.copy.every(n => n === 18), `抄写纸 3 张、每张 18 词（${sh.copy.join('/')}）`)
+  ok(sh.total === 9, `练习纸共 9 张（实到 ${sh.total}）`)
+  ok(sh.copy.length === 4 && sh.copy.join('/') === '14/14/14/12', `抄写纸 4 张、14/14/14/12 词（${sh.copy.join('/')}）`)
+  const cpl = sh.copyFirstSpans[0] || []
+  ok(cpl.length === 2 && cpl[0].label === '英×3' && cpl[0].spans === 3 && cpl[1].label === '中×2' && cpl[1].spans === 2, `抄写纸每词：英×3 + 中×2（${cpl.map(x => x.label + ':' + x.spans).join(' ')}）`)
   ok(sh.listen.length === 1 && sh.listen[0] === 54, `听写纸 1 张、54 题（${sh.listen.join('/')}）`)
   ok(sh.zh.length === 2 && sh.zh[0] === 27 && sh.zh[1] === 27, `看中文写词 2 张、27+27（${sh.zh.join('/')}）`)
   ok(sh.fill.length === 2 && sh.fill[0] === 12 && sh.fill[1] === 11, `句子填空 12+11（${sh.fill.join('/')}）`)
   ok(sh.g4 === 108, `四线格 54+54=108 行（实到 ${sh.g4}）`)
+  ok(/写字要求/.test(sh.notice) && /罚写 6 遍/.test(sh.notice) && /加罚 2 遍/.test(sh.notice), `页面顶部醒目写了字迹要求：${sh.notice.slice(0, 40)}…`)
 
   const sheetText = await page.evaluate(() => {
     const g = k => [...document.querySelectorAll(`#paper .sheet[data-sheet="${k}"]`)].map(s => s.textContent).join('\n')
     return { copy: g('copy'), listen: g('listen'), zh: g('zh'), fill: g('fill') }
   })
   ok(sheetText.copy.includes(w0) && sheetText.copy.includes(c0), '抄写纸有英文 + 中文')
+  ok(sheetText.copy.includes('英×3') && sheetText.copy.includes('中×2'), '抄写纸标了英×3 / 中×2')
   const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   ok(!new RegExp('\\b' + esc(w0) + '\\b', 'i').test(sheetText.listen), `听写纸不出现英文（${w0} 不在）`)
   ok(!new RegExp('\\b' + esc(w0) + '\\b', 'i').test(sheetText.zh), `看中文写词纸不出现英文（${w0} 不在）`)
   ok(sheetText.zh.includes(c0), '看中文写词纸有中文')
   ok(!sheetText.fill.includes('Sorry, I have to clean the bathroom now'), '填空纸没有把完整答案印出来')
   ok(sheetText.fill.includes('Sorry, I have to clean the'), '填空句在纸上')
-  ok(/字迹规则/.test(sheetText.listen) && /罚写 4 遍/.test(sheetText.listen), '听写纸写了字迹规则')
+  ok(/书写要求/.test(sheetText.listen) && /罚写 6 遍/.test(sheetText.listen) && /加罚 2 遍/.test(sheetText.listen), '听写纸印了醒目书写要求（5/6 遍 + 3/2 遍加罚）')
 
   /* 分步打印页数 */
   const pCopy = await pdfPages(page, 'copy', 'paper-u6-copy.pdf')
@@ -158,11 +165,11 @@ try {
   const pZh = await pdfPages(page, 'zh', 'paper-u6-zh-sheet.pdf')
   const pFill = await pdfPages(page, 'fill', 'paper-u6-fill.pdf')
   const pAll = await pdfPages(page, 'all', 'paper-u6-all.pdf')
-  ok(pCopy === 3, `只打印抄写纸 = 3 页（实到 ${pCopy}）`)
+  ok(pCopy === 4, `只打印抄写纸 = 4 页（实到 ${pCopy}）`)
   ok(pListen === 1, `只打印听写纸 = 1 页（实到 ${pListen}）`)
   ok(pZh === 2, `只打印看中文写词纸 = 2 页（实到 ${pZh}）`)
   ok(pFill === 2, `只打印句子填空 = 2 页（实到 ${pFill}）`)
-  ok(pAll === 8, `全部 = 8 页（实到 ${pAll}）`)
+  ok(pAll === 9, `全部 = 9 页（实到 ${pAll}）`)
 
   /* 2. 家长入口门禁 */
   await page.click('#parentEntry')
@@ -313,8 +320,8 @@ try {
   ok(gb.items && gb.items.length === 54 && gb.items[0].no === 1 && gb.items[0].word === w0, '请求带 54 题、题号与页面乱序一致')
   ok(/data:image\/jpeg;base64,/.test(gb.image || ''), '照片压缩成 jpeg dataURL 上传')
   ok(/答对/.test(res.html) && /得分/.test(res.html) && /工整分/.test(res.html), '结果有答对/得分/工整分')
-  ok(/字迹偏潦草/.test(res.html), '工整分 <70 显示潦草警告')
-  ok(/要罚写/.test(res.html) && /打印罚写清单/.test(res.html), '显示罚写清单入口')
+  ok(/字迹不合格/.test(res.html) && /再加罚 2 遍/.test(res.html), '工整分 <78 显示字迹不合格与加罚 2 遍')
+  ok(/要罚写/.test(res.html) && /15/.test(res.html) && /打印罚写清单/.test(res.html), '显示罚写清单入口与 15 遍合计')
   ok(res.pens === 2, `罚写清单 2 个词（实到 ${res.pens}）`)
   await page.screenshot({ path: OUT + '/_shots/paper-u6-grade.png' })
   const pPen = await (async () => {

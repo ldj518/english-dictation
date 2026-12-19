@@ -98,6 +98,7 @@ for a, b in COPY_PAGES:
     copy_sheets.append(f'''<div class="sheet" data-sheet="copy">
       <div class="shead"><span class="stitle">Unit 6 抄写练习（{a}–{b}）</span><span class="smeta">日期 ______　姓名 ______</span></div>
       <div class="snote">先在手机上「词表点读」听一遍、跟读一遍，再照抄：每个英文抄 <b>3</b> 遍、中文抄 <b>2</b> 遍。抄完收起来，再拿听写纸。</div>
+      <div class="rule"><b>✍ 书写要求：</b>字写进格子里，不出格、不连笔、不涂改；写错划一道横线重写，不涂黑。写得不工整，听写时整卷会加罚。</div>
       <div class="cols">
         <div class="col">
 {left}

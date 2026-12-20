@@ -29,7 +29,7 @@ header{position:sticky;top:0;z-index:30;background:rgba(255,255,255,.95);backdro
 .btn.soft{background:var(--blue-soft);color:var(--blue);border:0}
 .btn:disabled{opacity:.4}
 .btn.sm{padding:8px 12px;font-size:13px;min-height:36px;border-radius:10px}
-.btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
 .notice{margin-top:10px;background:#fff4f0;border:1.5px solid #e07a68;border-left:5px solid #d93025;color:#7f1d12;border-radius:10px;padding:9px 12px;font-size:13px;line-height:1.65}
 .notice b{color:#c0261a}
 .steps{display:flex;gap:6px;margin:10px 0 12px}
@@ -63,7 +63,7 @@ header{position:sticky;top:0;z-index:30;background:rgba(255,255,255,.95);backdro
 .msg.ok{color:#0b7a45;font-weight:600}
 #photoPrev img{max-width:100%;border-radius:10px;border:1px solid var(--line);margin-top:10px}
 .gsum{display:flex;gap:8px;justify-content:center;margin:4px 0 10px;flex-wrap:wrap}
-.gs{flex:1;min-width:88px;text-align:center;background:#f7f9fd;border-radius:12px;padding:9px 4px}
+.gs{flex:1;min-width:78px;text-align:center;background:#f7f9fd;border-radius:12px;padding:9px 4px}
 .gs b{font-size:24px;font-weight:800;display:block;line-height:1.2}
 .gs i{font-style:normal;font-size:12px;color:var(--sub)}
 .gs span{display:block;font-size:12px;color:var(--sub);margin-top:2px}
@@ -78,8 +78,39 @@ table.gt td{border-bottom:1px solid #eef1f6;padding:6px 4px;vertical-align:top;w
 #camModal .card{max-width:560px;padding:12px;background:#111}
 #camVideo{width:100%;max-height:64vh;background:#000;border-radius:10px;object-fit:contain}
 .srOnly{position:absolute;left:-9999px;top:0;width:1px;height:1px;opacity:0}
+/* ② 读英文 */
+.rdRow{display:flex;align-items:center;gap:8px;padding:9px 2px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.rdCn{min-width:78px;font-weight:700;font-size:15px}
+.rdEn{flex:1;font-size:18px;font-weight:800;color:var(--blue);min-width:80px}
+.rdMask{color:var(--sub);letter-spacing:4px;font-weight:700}
+.rdPlay,.rdRec,.rdPlaySelf{flex:none;border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 12px;font-size:13px;font-weight:700;color:var(--blue);cursor:pointer}
+.rdRec.recording{background:#ffe8e3;color:#c0261a;border-color:#e07a68}
+.rdSt{font-size:12px;color:var(--sub);min-width:70px;text-align:right}
+/* ④ 自己判 */
+.sfRow{display:flex;align-items:center;gap:6px;padding:8px 2px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.sfNo{width:28px;text-align:right;color:var(--sub);font-size:12.5px;flex:none}
+.sfWord{font-weight:800;font-size:16px;min-width:88px}
+.sfCn{color:var(--sub);font-size:12.5px;flex:1;min-width:56px}
+.sfBtn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;font-size:14px;font-weight:800;color:var(--sub);cursor:pointer;min-width:46px}
+.sfBtn.ok.on{background:#e6f6ec;border-color:#8fd0ab;color:#0b7a45}
+.sfBtn.bad.on{background:#fdecea;border-color:#e8a39a;color:#c0261a}
+/* 家长回看 */
+.pvNav{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.pvDate{flex:1;min-width:130px;padding:8px;border:1px solid var(--line);border-radius:8px;font-size:14px}
+.pvT{font-weight:800;font-size:14px;margin:12px 0 4px}
+.pvImg{max-width:100%;max-height:220px;border:1px solid var(--line);border-radius:8px;margin:4px 6px 4px 0;background:#fff}
+.pvBlock{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:8px}
+.pvBadge{font-size:12px;font-weight:700;border-radius:999px;padding:2px 8px;margin-left:4px;white-space:nowrap}
+.pvBadge.wait{background:#fff4e5;color:#a15c00}
+.pvBadge.done{background:#e6f6ec;color:#0b7a45}
+.pvBadge.chg{background:#fdecea;color:#c0261a}
+.pvBtns{display:inline-flex;gap:4px}
+.pvBtn{border:1px solid var(--line);background:#fff;border-radius:7px;min-width:30px;height:28px;font-size:14px;font-weight:800;color:var(--sub);cursor:pointer;padding:0 6px}
+.pvBtn.ok.on{background:#e6f6ec;border-color:#8fd0ab;color:#0b7a45}
+.pvBtn.bad.on{background:#fdecea;border-color:#e8a39a;color:#c0261a}
+.rdPlayRow{display:flex;align-items:center;gap:6px;padding:6px 0;border-bottom:1px dashed var(--line);flex-wrap:wrap}
+.rdPlayRow audio{max-width:190px;height:30px;vertical-align:middle}
 .doneCard{text-align:center;padding:24px 14px}
-.doneCard .t{font-size:24px;font-weight:800;color:#0b7a45;margin-bottom:6px}
 .printArea{display:none}
 /* ── 打印纸样式 ── */
 .psheet{color:#111}
@@ -91,21 +122,34 @@ table.gt td{border-bottom:1px solid #eef1f6;padding:6px 4px;vertical-align:top;w
 .pgrid{display:grid;gap:3mm 6mm}
 .pgrid.cols2{grid-template-columns:1fr 1fr}
 .pgrid.cols1{grid-template-columns:1fr}
-.pblock{break-inside:avoid;margin-bottom:3.2mm}
+.pblock{break-inside:avoid;margin-bottom:2.4mm}
 .phead{display:flex;align-items:baseline;gap:2mm;border-bottom:1px solid #ddd;padding-bottom:1mm;margin-bottom:.8mm}
 .phead b{font-size:15px}
 .psy{font-size:11px;color:#2f5fd0;font-weight:700}
 .pcn{font-size:11.5px;color:#444;margin-left:auto}
 .pforms{font-size:10.5px;color:#8a5a00;margin:.4mm 0 .8mm}
-.pline{display:flex;align-items:flex-end;gap:2mm;height:5.2mm}
+.pline{display:flex;align-items:flex-end;gap:2mm;height:4.8mm}
 .pline i{font-style:normal;font-size:8.5px;color:#999;width:16px;text-align:right;flex:none}
-.pline span{flex:1;border-bottom:1px solid #9aa3b2;height:3.6mm}
-.prow{display:flex;align-items:center;gap:2mm;height:8mm}
+.pline span{flex:1;border-bottom:1px solid #9aa3b2;height:3.3mm}
+.prevRow{display:flex;align-items:center;gap:2mm;height:5.4mm;font-size:12px}
+.prevRow b{width:14px;text-align:right;color:#666;font-size:10px;flex:none}
+.prW{font-weight:700;min-width:33mm}
+.prSy{color:#2f5fd0;font-size:10.5px}
+.prC{color:#333;min-width:27mm}
+.prLine{flex:1;border-bottom:1px solid #9aa3b2;height:3.5mm}
+.prow{display:flex;align-items:center;gap:2mm;height:12.5mm}
 .pno{width:18px;font-size:11px;color:#555;text-align:right;flex:none}
-.pcn2{width:52mm;font-size:11.5px;color:#222;flex:none;overflow:hidden;white-space:nowrap}
-.pg4{flex:1;height:6.4mm;border-top:1px solid #b9c0cc;border-bottom:1px solid #b9c0cc;
+.pcn2{width:52mm;font-size:12px;color:#222;flex:none;overflow:hidden;white-space:nowrap}
+.pg4{flex:1;height:10.5mm;border-top:1px solid #b9c0cc;border-bottom:1px solid #b9c0cc;
   background-image:linear-gradient(to bottom,transparent calc(33.3% - .5px),#cdd3de calc(33.3% - .5px),#cdd3de calc(33.3% + .5px),transparent calc(33.3% + .5px)),
   linear-gradient(to bottom,transparent calc(66.6% - .5px),#cdd3de calc(66.6% - .5px),#cdd3de calc(66.6% + .5px),transparent calc(66.6% + .5px))}
+.prow.pw{height:10.5mm}
+.prow.pw .pg4{height:9mm}
+/* 工作日 5 词：题少 → 四线格放大铺满整页，罚写区 10 行 */
+.psheet.smalln .prow{height:17mm}
+.psheet.smalln .pg4{height:14.5mm}
+.psheet.smalln .prow.pw{height:12.5mm}
+.psheet.smalln .prow.pw .pg4{height:10.5mm}
 .psub{font-size:11.5px;font-weight:700;border-left:3px solid #222;padding-left:2mm;margin:1mm 0 1.2mm}
 .pbank{font-size:12px;border:1px dashed #9aa3b2;border-radius:5px;padding:2mm 2.5mm;margin-bottom:2.5mm;line-height:1.8}
 .pitem{display:flex;align-items:baseline;gap:2mm;font-size:12.5px;line-height:1.7;margin-bottom:3mm;break-inside:avoid}
@@ -115,15 +159,13 @@ table.gt td{border-bottom:1px solid #eef1f6;padding:6px 4px;vertical-align:top;w
 @media print{
   @page{size:A4;margin:10mm 9mm}
   body{background:#fff}
-  header,#notice,#app,#parentPanel,#camModal,#pinModal,#loading,#err,.no-print{display:none!important}
+  header,#app,#parentPanel,#camModal,#pinModal,#loading,#err,.no-print{display:none!important}
   .wrap{padding:0;max-width:none}
   #printArea{display:block!important}
   #printArea .psheet{display:none}
   body.print-learn #printArea .psheet[data-pkind="learn"]{display:block}
-  body.print-dictA0 #printArea .psheet[data-pkind="dictA"][data-round="0"]{display:block}
-  body.print-dictB0 #printArea .psheet[data-pkind="dictB"][data-round="0"]{display:block}
-  body.print-dictA1 #printArea .psheet[data-pkind="dictA"][data-round="1"]{display:block}
-  body.print-dictB1 #printArea .psheet[data-pkind="dictB"][data-round="1"]{display:block}
+  body.print-dictA #printArea .psheet[data-pkind="dictA"]{display:block}
+  body.print-dictB #printArea .psheet[data-pkind="dictB"]{display:block}
   body.print-sent #printArea .psheet[data-pkind="sent"]{display:block}
   body.print-all #printArea .psheet{display:block}
   .psheet{break-after:page;page-break-after:always}
@@ -142,7 +184,7 @@ table.gt td{border-bottom:1px solid #eef1f6;padding:6px 4px;vertical-align:top;w
 <div class="wrap">
   <div class="notice no-print">
     ✍ <b>写字要求</b>：字母写进四线格，不出格、不连笔、不涂改；写错划一道横线重写，不涂黑。
-    <b>写错罚写 5 遍，看不清罚写 6 遍；整卷工整分 &lt; 78 加罚 2 遍，&lt; 60 加罚 3 遍。</b>
+    <b>写错、看不清、空着都按错算，罚写 5 遍</b>（写进卷子底部「罚写区」）。
   </div>
 
   <div id="loading" class="card pad" style="margin-top:12px"><div class="note">正在准备今天的学习内容…</div></div>
@@ -155,8 +197,9 @@ table.gt td{border-bottom:1px solid #eef1f6;padding:6px 4px;vertical-align:top;w
   <main id="app" hidden>
     <div class="steps no-print">
       <div id="st1">① 学</div>
-      <div id="st2">② 听写</div>
-      <div id="st3">③ 拍照交卷</div>
+      <div id="st2">② 读英文</div>
+      <div id="st3">③ 听写</div>
+      <div id="st4">④ 判分</div>
     </div>
 
     <!-- ── ① 学 ── -->
@@ -168,25 +211,48 @@ table.gt td{border-bottom:1px solid #eef1f6;padding:6px 4px;vertical-align:top;w
         </div>
         <div class="note" style="margin-top:6px">
           先 <b>听两遍 → 跟读 → 看音节拆开读</b>；再在<b>练习纸</b>上抄：每个英文抄 <b>3</b> 遍、中文抄 <b>2</b> 遍。
-          每个词听完 2 遍、并且学习满 <b id="minLabel"></b> 分钟后，才能点最下面「抄完了，开始听写」。
+          每个词听完 2 遍、并且学习满 <b id="minLabel"></b> 分钟后，才能点最下面「抄完了，去读英文」。
         </div>
         <div id="wordCards" style="margin-top:8px"></div>
         <div class="btnrow">
           <button id="playAllWords" class="btn">▶ 逐词播放（全部，各两遍）</button>
-          <button id="goDictate" class="btn soft" disabled>抄完了，开始听写 ›</button>
+          <button id="goRead" class="btn soft" disabled>抄完了，去读英文 ›</button>
         </div>
         <div id="studyMsg" class="msg"></div>
+        <div class="btnrow">
+          <button id="restartStudy" class="btn ghost sm">🔄 换顺序重新开始</button>
+        </div>
         <div class="note small" style="margin-top:8px">
-          没印练习纸？点右上角「🔒 家长」，输解锁码后可以打印 <b>今日练习纸</b> 和 <b>听写纸</b>（含当日码）；词表只在家长端可打印。
+          没印练习纸？点右上角「🔒 家长」，输解锁码后可以打印 <b>今日练习纸</b>（含今日不考·认读区）和 <b>A / B 卷</b>；词表只在家长端可打印。
         </div>
       </div>
     </section>
 
-    <!-- ── ② 听写 ── -->
+    <!-- ── ② 看中文，读英文 ── -->
+    <section id="readStep" hidden>
+      <div class="card">
+        <div class="between">
+          <b>② 看中文，读英文</b>
+          <span class="sub small" id="readMode"></span>
+        </div>
+        <div class="note" style="margin-top:6px">
+          先看中文想英文，点 <b>🔊</b> 对答案；都会了就点「遮住英文，我来读」→ 遮住后每词点 🎤 录一段（可重录，也可以直接读出来）。
+          录音家长能在家长端按日期回放听到。
+        </div>
+        <div id="readList" style="margin-top:8px"></div>
+        <div class="btnrow">
+          <button id="hideEn" class="btn soft">我记住了，遮住英文，我来读 ›</button>
+          <button id="toDictate" class="btn" disabled>读完了，开始听写 ›</button>
+        </div>
+        <div id="readMsg" class="msg"></div>
+      </div>
+    </section>
+
+    <!-- ── ③ 听写 ── -->
     <section id="dictateStep" hidden>
       <div class="card">
         <div class="between">
-          <b>② 听写 · 第 <span id="roundNo">1</span> 轮 · <span id="stageName">A 卷</span></b>
+          <b>③ 听写 · <span id="attemptLabel">第 1 遍 · 正式</span> · <span id="stageName">A 卷</span></b>
           <span class="sub small">A 码 <b id="roundCode" style="font-size:15px;color:#c0261a;letter-spacing:1px">----</b> · B 码 <b id="roundCodeB" style="font-size:15px;color:#c0261a;letter-spacing:1px">----</b></span>
         </div>
         <div class="note" id="dictNote" style="margin-top:6px"></div>
@@ -217,7 +283,7 @@ table.gt td{border-bottom:1px solid #eef1f6;padding:6px 4px;vertical-align:top;w
         <b>B 卷 · 看中文写（<span class="nZL">6</span>–<span class="nZR">10</span>）</b>
         <div class="sub small" style="margin-top:4px">拿出 <b>B 卷（看中文写）</b> 那张纸（右上角 B 码 <b id="codeInline">----</b>）；只出中文，按这些题号写在 B 卷上（也是乱序）。</div>
         <div id="zhList" class="zhList"></div>
-        <div class="rule">只写英文；不会的也要写。写错罚 5 遍、看不清/涂改 6 遍、空白按错算；同一词两个方向都错只按一次罚写。</div>
+        <div class="rule">只写英文；不会的也要写。写错 / 看不清 / 空白都按错算、罚写 5 遍；同一词两个方向都错只按一次罚写。</div>
         <div class="btnrow">
           <button id="toPhoto" class="btn">B 卷写完了，去拍 B 卷 ›</button>
         </div>
@@ -225,46 +291,85 @@ table.gt td{border-bottom:1px solid #eef1f6;padding:6px 4px;vertical-align:top;w
       </div>
     </section>
 
-    <!-- ── ③ 拍照判题 ── -->
+    <!-- ── 拍照（A / B 共用） ── -->
     <section id="photoStep" hidden>
       <div class="card" id="photoCard">
-        <b>③ 拍照交卷 · <span id="phPart">A 卷</span>（第 <span id="phRound">1</span> 轮）</b>
+        <b>拍照交卷 · <span id="phPart">A 卷 · 听音写</span>（<span id="phAttempt">第 1 遍</span>）</b>
         <div class="note" id="phNote" style="margin-top:6px"></div>
         <div class="btnrow">
-          <button id="camBtn" class="btn">📷 用相机拍听写纸</button>
+          <button id="camBtn" class="btn">📷 用相机拍</button>
           <button id="fileBtn" class="btn ghost">从相册选</button>
           <input type="file" id="fileInput" accept="image/*" class="srOnly">
         </div>
         <div id="photoPrev"></div>
         <div class="btnrow">
-          <button id="submitPhoto" class="btn" disabled>提交判题</button>
+          <button id="submitPhoto" class="btn" disabled>交这张照片</button>
         </div>
         <div id="photoMsg" class="msg"></div>
       </div>
-      <div id="resultBox"></div>
+      <div id="receiptBox"></div>
     </section>
 
-    <section id="doneStep" hidden>
-      <div class="card doneCard">
-        <div class="t" id="doneTitle">✓ 今天完成了</div>
-        <div class="sub" id="doneSub"></div>
-        <div class="btnrow" style="justify-content:center">
-          <a class="btn ghost" href="/" style="text-decoration:none">回首页</a>
+    <!-- ── ④ 自己判 ── -->
+    <section id="selfStep" hidden>
+      <div class="card">
+        <div class="between">
+          <b>④ 自己判对错</b>
+          <span class="sub small" id="selfHint"></span>
         </div>
+        <div class="note" style="margin-top:6px">
+          对着你写的两张卷子，按题号看「正确写法」：写对了点 <b>✓ 对</b>；写错了、看不清、空着点 <b>✗ 错</b>（都按错算、罚写 5 遍）。
+          <b>每一格都要点；家长会看照片核对，改判以家长为准。</b>
+        </div>
+        <div id="selfMsg" class="msg"></div>
       </div>
+      <div class="card" id="selfACard">
+        <b>A 卷 · 听音写（题号 1–<span class="nL">5</span>）</b>
+        <div id="selfAList" class="selfList"></div>
+      </div>
+      <div class="card" id="selfBCard">
+        <b>B 卷 · 看中文写（题号 <span class="nZL">6</span>–<span class="nZR">10</span>）</b>
+        <div id="selfBList" class="selfList"></div>
+      </div>
+      <div class="card">
+        <div class="btnrow" style="margin-top:0">
+          <button id="submitSelf" class="btn" disabled>交判分结果 ›</button>
+        </div>
+        <div id="selfMsg2" class="msg"></div>
+      </div>
+    </section>
+
+    <!-- ── 结果 ── -->
+    <section id="resultStep" hidden>
+      <div id="resultBox"></div>
     </section>
   </main>
 
-  <!-- 家长打印区（仅解码后可见） -->
+  <!-- 家长面板（解锁后可见） -->
   <section id="parentPanel" class="card no-print" hidden>
     <div class="between">
-      <b>📄 家长打印 · 今天的词</b>
+      <b>👨‍👩‍👦 家长 · 回看 / 核对 / 打印</b>
       <span class="sub small" id="pInfo"></span>
     </div>
-    <div class="note small" style="margin-top:4px">打印纸带有日期和 4 位今日码；答案/词表只在本面板显示。孩子端只能听写、看中文和拍照判题。</div>
+    <div class="note small" style="margin-top:4px">孩子端只看到「学 / 读英文 / 听写 / 自己判」；改判、录音回放、打印都在这里，按日期都能查。</div>
+
+    <div class="pvNav">
+      <button id="pvPrev" class="btn ghost sm">◀ 前一天</button>
+      <input id="pvDate" type="date" class="pvDate">
+      <button id="pvNext" class="btn ghost sm">后一天 ▶</button>
+      <button id="pvToday" class="btn ghost sm">今天</button>
+    </div>
+    <div id="pvReadBox"></div>
+    <div id="pvGradeBox"></div>
+
+    <div class="between" style="margin-top:14px">
+      <b>🖨 打印（当前这一遍）</b>
+      <button id="pRestart" class="btn ghost sm">🔄 换顺序重新开始</button>
+    </div>
     <div id="pWords" class="note small" style="margin-top:6px;line-height:1.9"></div>
     <div class="btnrow" id="pBtns"></div>
-    <div class="note small" style="margin-top:8px">每轮两张卷分开打：<b>先给 A 卷（听音写）→ 他拍照提交 → 你把 A 卷收走 → 再给 B 卷（看中文写）</b>；练习纸有英文，抄完收走。</div>
+    <div id="pSentBox" class="note small" style="margin-top:6px"></div>
+    <div class="note small" style="margin-top:8px">每轮两张卷分开打：<b>先给 A 卷（听音写）→ 他拍照交卷 → 你把 A 卷收走 → 再给 B 卷（看中文写）</b>；练习纸有英文，抄完收走。</div>
   </section>
 
   <div id="printArea" class="printArea"></div>
@@ -273,7 +378,7 @@ table.gt td{border-bottom:1px solid #eef1f6;padding:6px 4px;vertical-align:top;w
 <!-- 相机弹层 -->
 <div id="camModal" class="modal no-print" hidden>
   <div class="card">
-    <div style="color:#fff;font-weight:700;margin-bottom:8px">把听写纸整页放进取景框，四角都要拍到</div>
+    <div style="color:#fff;font-weight:700;margin-bottom:8px">把卷子整页放进取景框，四角都要拍到</div>
     <video id="camVideo" autoplay playsinline muted></video>
     <div class="btnrow">
       <button id="camShot" class="btn">拍照</button>
@@ -286,7 +391,7 @@ table.gt td{border-bottom:1px solid #eef1f6;padding:6px 4px;vertical-align:top;w
 <div id="pinModal" class="modal no-print" hidden>
   <div class="card">
     <div id="pinTitle" style="font-weight:800;font-size:16px">家长解锁</div>
-    <div class="note" style="margin:6px 0 4px">词表 / 打印 / 答案只给家长。输入 4–6 位家长解锁码。</div>
+    <div class="note" style="margin:6px 0 4px">回看 / 改判 / 打印 / 词表只给家长。输入 4–6 位家长解锁码。</div>
     <input id="pinInput" class="pinIn" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="····">
     <div id="pinMsg" class="msg bad" style="min-height:20px"></div>
     <div class="btnrow">
@@ -299,14 +404,14 @@ table.gt td{border-bottom:1px solid #eef1f6;padding:6px 4px;vertical-align:top;w
 <script>
 var UNTIL_KEY = 'eng-dict-parent-until';
 var PACK = null, AUDIO_MAP = {}, audio = null;
-var curRound = 0, curRoundOfficial = false;
-/* 本轮当前在做哪张卷：'L' = A 卷听音写，'Z' = B 卷看中文写（2026-12-19 晚拆卷防抄） */
-var stage = 'L', phStage = 'L';
 var parentMode = false;
 var playCounts = {}, studyAllPlaying = false, studyToken = 0;
 var dict = { playing: false, idx: 0, token: 0, done: false, paused: false };
-var phData = null;
-var camStream = null;
+var stage = 'L', phStage = 'listen', phData = null, camStream = null;
+var readHidden = false, readRecDone = {}, recState = null;
+var selfSel = { A: [], B: [] }, selfAttempt = 0;
+var reviewToken = 0, pvDay = '', auditDraft = {};
+var REC_OK = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
 
 function el(id) { return document.getElementById(id); }
 function esc(s) {
@@ -315,17 +420,12 @@ function esc(s) {
   });
 }
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-function pad2(n) { return n < 10 ? '0' + n : '' + n; }
-
-/* ── 日期 / 身份 ── */
-function bjToday() {
-  return new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
-}
+function bjToday() { return new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10); }
 function addDays(day, n) {
-  var d = new Date(day + 'T00:00:00Z');
-  d.setUTCDate(d.getUTCDate() + n);
+  var d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 }
+function tsText(ms) { try { return new Date(ms + 8 * 3600e3).toISOString().slice(11, 16); } catch (e) { return ''; } }
 function activeProfileId() {
   try {
     var a = localStorage.getItem('eng-dict-active-profile');
@@ -335,6 +435,13 @@ function activeProfileId() {
   } catch (e) {}
   var h = location.hostname || '';
   return (h === 'localhost' || h === '127.0.0.1' || /^192\.168\.|^10\./.test(h)) ? 'dev' : 'p1';
+}
+function attLabel(attempt) { return attempt === 0 ? '第 1 遍 · 正式' : '加练第 ' + attempt + ' 遍（不计分）'; }
+function attShort(attempt) { return attempt === 0 ? '第 1 遍' : '加练 ' + attempt; }
+function curWords() {
+  var order = (PACK.cur && PACK.cur.study && PACK.cur.study.length === PACK.n) ? PACK.cur.study : null;
+  if (order) return order.map(function (i) { return PACK.words[i]; });
+  return PACK.words.slice();
 }
 
 /* ── 家长码 ── */
@@ -399,14 +506,23 @@ el('parentLock').addEventListener('click', function () {
 
 /* ── 步骤显示 ── */
 function setStep(step) {
-  ['studyStep', 'dictateStep', 'photoStep'].forEach(function (id) { el(id).hidden = true; });
-  el('st1').className = step === 'study' ? 'on' : (step === 'dictate' || step === 'photo' ? 'done' : '');
-  el('st2').className = step === 'dictate' ? 'on' : (step === 'photo' ? 'done' : '');
-  el('st3').className = step === 'photo' ? 'on' : '';
+  ['studyStep', 'readStep', 'dictateStep', 'photoStep', 'selfStep', 'resultStep'].forEach(function (id) {
+    el(id).hidden = true;
+  });
+  el('st1').className = step === 'study' ? 'on' : (step === 'study' ? '' : 'done');
+  el('st2').className = step === 'read' ? 'on' : (entryIdx(step) > 2 ? 'done' : '');
+  el('st3').className = step === 'dictate' || step === 'photo' ? 'on' : (entryIdx(step) > 3 ? 'done' : '');
+  el('st4').className = step === 'self' || step === 'result' ? 'on' : '';
   if (step === 'study') el('studyStep').hidden = false;
+  if (step === 'read') el('readStep').hidden = false;
   if (step === 'dictate') el('dictateStep').hidden = false;
   if (step === 'photo') el('photoStep').hidden = false;
+  if (step === 'self') el('selfStep').hidden = false;
+  if (step === 'result') el('resultStep').hidden = false;
   window.scrollTo(0, 0);
+}
+function entryIdx(step) {
+  return { study: 1, read: 2, dictate: 3, photo: 3, self: 4, result: 5 }[step] || 0;
 }
 
 /* ── 音频 ── */
@@ -438,14 +554,14 @@ function playWordOnce(word, token) {
 /* ── ① 学 ── */
 function renderStudy() {
   setStep('study');
-  var n = PACK.n;
-  el('studyTitle').textContent = '① 学今天的 ' + n + ' 个词（' + PACK.day + '）';
+  var c = PACK.cur, n = PACK.n, att = c ? c.attempt : 0;
+  el('studyTitle').textContent = '① 学今天的 ' + n + ' 个词（' + PACK.day + '）' + (att > 0 ? ' · 加练第 ' + att + ' 遍' : '');
   el('minLabel').textContent = n;
   playCounts = {};
-  PACK.words.forEach(function (w) { playCounts[w.word] = 0; });
   var box = el('wordCards');
   box.innerHTML = '';
-  PACK.words.forEach(function (w, i) {
+  curWords().forEach(function (w, i) {
+    playCounts[w.word] = 0;
     var row = document.createElement('div');
     row.className = 'wordCard';
     var forms = (w.f && w.f.length) ? '<div class="wcForms">变形：' + w.f.map(function (f) { return esc(f.k) + ' ' + esc(f.v); }).join('；') + '</div>' : '';
@@ -456,9 +572,9 @@ function renderStudy() {
     row.querySelector('.wcPlay').addEventListener('click', async function () {
       var btn = this;
       btn.disabled = true;
-      var ok = await playWordOnce(w.word, studyToken);
+      var ok0 = await playWordOnce(w.word, studyToken);
       btn.disabled = false;
-      if (ok) {
+      if (ok0) {
         playCounts[w.word] = Math.min(2, (playCounts[w.word] || 0) + 1);
         btn.textContent = playCounts[w.word] >= 2 ? '✓ 2/2' : '▶ ' + playCounts[w.word] + '/2';
         if (playCounts[w.word] >= 2) btn.classList.add('ok');
@@ -467,6 +583,9 @@ function renderStudy() {
     });
     box.appendChild(row);
   });
+  el('studyMsg').textContent = att > 0
+    ? '这是加练第 ' + att + ' 遍：题序和码都换了，不计分；这次还写错的词，明天照样先考。'
+    : '';
   updateStudyGate();
 }
 async function playAllStudy() {
@@ -474,13 +593,14 @@ async function playAllStudy() {
   studyAllPlaying = true;
   var token = studyToken;
   el('studyMsg').textContent = '正在播放：每个词听两遍…（中途别切走）';
-  for (var i = 0; i < PACK.words.length; i++) {
+  var words = curWords();
+  for (var i = 0; i < words.length; i++) {
     if (token !== studyToken) break;
-    var w = PACK.words[i];
+    var w = words[i];
     while ((playCounts[w.word] || 0) < 2) {
       if (token !== studyToken) break;
-      var ok = await playWordOnce(w.word, token);
-      if (!ok) break;
+      var ok0 = await playWordOnce(w.word, token);
+      if (!ok0) break;
       playCounts[w.word] = (playCounts[w.word] || 0) + 1;
       var btns = document.querySelectorAll('.wcPlay');
       btns.forEach(function (b) {
@@ -495,39 +615,172 @@ async function playAllStudy() {
   }
   studyAllPlaying = false;
   updateStudyGate();
-  if (token === studyToken) el('studyMsg').textContent = '全部播完了。现在在练习纸上抄：英×3 + 中×2（写到时间且听满两遍才能进听写）。';
+  if (token === studyToken) el('studyMsg').textContent = '全部播完了。现在在练习纸上抄：英×3 + 中×2（写到时间且听满两遍才能进读英文）。';
 }
 el('playAllWords').addEventListener('click', playAllStudy);
 
 function studyWaitMs() {
-  if (!PACK) return 0;
-  return Math.max(0, (PACK.studyAt + PACK.minStudyMs) - Date.now());
+  if (!PACK || !PACK.cur) return 0;
+  return Math.max(0, (PACK.cur.studyAt + PACK.minStudyMs) - Date.now());
 }
 function updateStudyGate() {
-  if (!PACK || PACK.phase !== 'study') return;
-  var allPlayed = PACK.words.every(function (w) { return (playCounts[w.word] || 0) >= 2; });
+  if (!PACK || !PACK.cur || PACK.cur.phase !== 'study') return;
+  var words = PACK.words;
+  var allPlayed = words.every(function (w) { return (playCounts[w.word] || 0) >= 2; });
   var wait = studyWaitMs();
-  el('goDictate').disabled = !(allPlayed && wait <= 0);
+  el('goRead').disabled = !(allPlayed && wait <= 0);
   var m = Math.ceil(wait / 60000), s = Math.ceil((wait % 60000) / 1000);
   el('studyTimer').textContent = wait > 0
     ? '还差 ' + (m > 0 ? m + ' 分 ' : '') + s + ' 秒'
-    : (allPlayed ? '可以进入听写' : '还没听满 2 遍');
+    : (allPlayed ? '可以进入读英文' : '还没听满 2 遍');
   if (wait > 0) {
     el('studyMsg').textContent = allPlayed
-      ? '听完了。先把练习纸抄完，满 ' + Math.ceil(PACK.minStudyMs / 60000) + ' 分钟后才能进听写（防一进来就抄答案）。'
+      ? '听完了。先把练习纸抄完，满 ' + Math.ceil(PACK.minStudyMs / 60000) + ' 分钟后才能进下一步（防一进来就抄答案）。'
       : '还差：每个词听满 2 遍，并且学习满 ' + Math.ceil(PACK.minStudyMs / 60000) + ' 分钟。';
   } else if (!allPlayed) {
     el('studyMsg').textContent = '时间到了，但还有词没听满 2 遍（每个点 ▶ 听两遍）。';
-  } else {
+  } else if (PACK.cur.attempt === 0) {
     el('studyMsg').textContent = '✓ 听满了，时间也够；没抄完别急着点。';
   }
 }
 setInterval(function () {
-  if (PACK && PACK.phase === 'study' && el('app').hidden === false && !el('studyStep').hidden) updateStudyGate();
+  if (PACK && PACK.cur && PACK.cur.phase === 'study' && el('app').hidden === false && !el('studyStep').hidden) updateStudyGate();
 }, 500);
-el('goDictate').addEventListener('click', async function () {
+el('goRead').addEventListener('click', function () {
+  renderRead();
+});
+
+/* ── ② 看中文，读英文（+ 录音） ── */
+function renderRead() {
+  readHidden = false;
+  readRecDone = {};
+  setStep('read');
+  el('readMsg').textContent = '';
+  el('readMsg').className = 'msg';
+  paintRead();
+}
+function paintRead() {
+  var order = curWords();
+  var box = el('readList');
+  box.innerHTML = '';
+  el('readMode').textContent = readHidden
+    ? (REC_OK ? '遮住英文 · 逐词录音' : '本机不支持录音 · 看中文读出来')
+    : '看中文 · 点 🔊 听答案';
+  el('hideEn').hidden = readHidden;
+  el('toDictate').disabled = !readHidden;
+  order.forEach(function (w) {
+    var row = document.createElement('div');
+    row.className = 'rdRow';
+    if (!readHidden) {
+      row.innerHTML = '<span class="rdCn">' + esc(w.cn) + '</span><span class="rdEn">' + esc(w.word) + '</span>'
+        + '<button type="button" class="rdPlay">🔊</button>';
+      row.querySelector('.rdPlay').addEventListener('click', function () { playWordOnce(w.word, studyToken); });
+    } else {
+      var done = readRecDone[w.word];
+      if (REC_OK) {
+        row.innerHTML = '<span class="rdCn">' + esc(w.cn) + '</span><span class="rdEn rdMask">• • •</span>'
+          + '<button type="button" class="rdRec" data-w="' + esc(w.word) + '">' + (done ? '🔁 重录' : '🎤 读') + '</button>'
+          + (done ? '<button type="button" class="rdPlaySelf" data-w="' + esc(w.word) + '">▶</button>' : '')
+          + '<span class="rdSt">' + (done ? '✓ ' + (done.ms / 1000).toFixed(1) + 's' : '未录') + '</span>';
+      } else {
+        row.innerHTML = '<span class="rdCn">' + esc(w.cn) + '</span><span class="rdEn rdMask">• • •</span><span class="rdSt">看中文大声读</span>';
+      }
+    }
+    box.appendChild(row);
+  });
+  box.querySelectorAll('.rdRec').forEach(function (b) {
+    b.addEventListener('click', function () { onRecClick(b.dataset.w); });
+  });
+  box.querySelectorAll('.rdPlaySelf').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var d = readRecDone[b.dataset.w];
+      if (d && d.url) { try { new Audio(d.url).play(); } catch (e) {} }
+    });
+  });
+}
+el('hideEn').addEventListener('click', function () {
+  readHidden = true;
+  el('readMsg').className = 'msg';
+  el('readMsg').textContent = REC_OK
+    ? '英文遮住了。看中文，每个词点「🎤 读」录一段；录错可点「重录」；不想录也行，直接读出来点下面「读完了，开始听写」。'
+    : '英文遮住了。这台手机/浏览器不支持录音，看着中文大声把每个词读出来，读完点下面「读完了，开始听写」。';
+  paintRead();
+});
+function onRecClick(word) {
+  if (recState && recState.word === word) { stopRec(); return; }
+  if (recState) return;
+  startRec(word);
+}
+async function startRec(word) {
+  try {
+    var stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    var chunks = [];
+    var rec = new MediaRecorder(stream);
+    var t0 = Date.now();
+    recState = { rec: rec, word: word, stream: stream };
+    rec.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+    rec.onstop = function () {
+      var ms = Date.now() - t0;
+      try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+      recState = null;
+      var blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+      var btns = el('readList').querySelectorAll('.rdRec');
+      btns.forEach(function (b) {
+        b.disabled = false;
+        if (b.dataset.w === word) { b.textContent = '上传中…'; b.disabled = true; b.classList.remove('recording'); }
+      });
+      uploadRec(word, blob, ms);
+    };
+    rec.start();
+    var recBtns = el('readList').querySelectorAll('.rdRec');
+    recBtns.forEach(function (b) {
+      if (b.dataset.w === word) { b.textContent = '■ 停'; b.classList.add('recording'); }
+      else b.disabled = true;
+    });
+    el('readMsg').className = 'msg ok';
+    el('readMsg').textContent = '正在录音：看着中文把词读出来，读完点「■ 停」。';
+  } catch (e) {
+    el('readMsg').className = 'msg bad';
+    el('readMsg').textContent = '录音没开起来（没给麦克风权限？）：点「🎤 读」重试，或直接读出来点下面「读完了，开始听写」。';
+  }
+}
+function stopRec() {
+  if (!recState || !recState.rec) return;
+  try { recState.rec.stop(); } catch (e) {}
+}
+function uploadRec(word, blob, ms) {
+  var fr = new FileReader();
+  fr.onload = async function () {
+    var okSaved = false;
+    try {
+      var r = await fetch('/api/reading', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ studentId: PACK.studentId, day: PACK.day, word: word, audio: fr.result, ms: ms })
+      });
+      var j = await r.json();
+      if (j && j.ok) {
+        okSaved = true;
+        readRecDone[word] = { ms: ms, url: URL.createObjectURL(blob) };
+        el('readMsg').className = 'msg ok';
+        el('readMsg').textContent = '✓ 已录「' + word + '」（' + (ms / 1000).toFixed(1) + 's），可点 ▶ 听自己的；换词继续，或点下面「读完了，开始听写」。';
+      } else {
+        el('readMsg').className = 'msg bad';
+        el('readMsg').textContent = (j && j.error) || '录音没传上去，点「🎤 读」重录一次';
+      }
+    } catch (e) {
+      el('readMsg').className = 'msg bad';
+      el('readMsg').textContent = '网络不通，录音没传上去，重录一次';
+    }
+    if (okSaved) paintRead();
+    else paintRead();
+  };
+  fr.readAsDataURL(blob);
+}
+el('toDictate').addEventListener('click', async function () {
+  if (!readHidden) return;
   this.disabled = true;
-  el('studyMsg').textContent = '正在进入听写…';
+  el('readMsg').className = 'msg';
+  el('readMsg').textContent = '正在进入听写…';
   try {
     var r = await fetch('/api/daily-pack', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -535,45 +788,37 @@ el('goDictate').addEventListener('click', async function () {
     });
     var j = await r.json();
     if (j && j.started) {
-      PACK.phase = 'dictate';
-      PACK.dictationAt = j.dictationAt || Date.now();
-      curRound = firstUnfinishedRound();
+      PACK.cur.phase = 'dictate';
+      stage = 'L';
       renderDictate();
-    } else {
-      el('studyMsg').textContent = '还不能进听写：' + (j && j.error ? j.error : '再等 ' + Math.ceil(((j && j.waitMs) || 1000) / 60000) + ' 分钟');
-      this.disabled = false;
+      return;
     }
+    el('readMsg').className = 'msg bad';
+    el('readMsg').textContent = (j && j.error) || ('还不能听写：学习时间还差 ' + Math.ceil(((j && j.waitMs) || 60000) / 60000) + ' 分钟（到点再点，或刷新重新学）');
+    this.disabled = false;
   } catch (e) {
-    el('studyMsg').textContent = '网络不通，稍后再点';
+    el('readMsg').className = 'msg bad';
+    el('readMsg').textContent = '网络不通，稍后再点';
     this.disabled = false;
   }
 });
 
-/* ── ② 听写 ── */
-function firstUnfinishedRound() {
-  for (var i = 0; i < PACK.rounds.length; i++) if (!PACK.rounds[i].official) return i;
-  return 0;
-}
+/* ── ③ 听写 ── */
 function renderDictate() {
-  curRound = Math.max(0, Math.min(PACK.rounds.length - 1, curRound));
-  var r = PACK.rounds[curRound];
-  curRoundOfficial = !!r.official;
-  var n = PACK.n;
+  var c = PACK.cur, n = PACK.n;
   setStep('dictate');
-  el('roundNo').textContent = curRound + 1;
-  el('roundCode').textContent = r.code;
-  el('roundCodeB').textContent = r.zhCode || '';
-  el('codeInline').textContent = r.zhCode || '';
+  el('attemptLabel').textContent = attLabel(c.attempt);
+  el('roundCode').textContent = c.code;
+  el('roundCodeB').textContent = c.zhCode || '';
+  el('codeInline').textContent = c.zhCode || '';
   document.querySelectorAll('.nL, #nL').forEach(function (x) { x.textContent = String(n); });
   document.querySelectorAll('.nZL, #nZL').forEach(function (x) { x.textContent = String(n + 1); });
   document.querySelectorAll('.nZR, #nZR').forEach(function (x) { x.textContent = String(2 * n); });
-  el('phRound').textContent = curRound + 1;
   el('playWarn').innerHTML = '必须把 <b>' + n + '</b> 个题号都播完（每词两遍）才能去拍 A 卷；题号是<b>乱序</b>的。';
 
-  // 看中文写列表（B 卷用）
   var box = el('zhList');
   box.innerHTML = '';
-  r.zh.forEach(function (wi, k) {
+  c.zh.forEach(function (wi, k) {
     var w = PACK.words[wi];
     var row = document.createElement('div');
     row.className = 'zhRow';
@@ -581,49 +826,26 @@ function renderDictate() {
     box.appendChild(row);
   });
 
-  // 听音播放状态
   dict = { playing: false, idx: 0, token: ++dict.token, done: false, paused: false };
   el('playState').textContent = '未开始';
   el('dictateMsgA').textContent = '';
   el('dictateMsg').textContent = '';
-  // 两段：A 卷还没交 → 从 A 卷开始；已交过（刷新/断点/家长已收走 A 卷）→ 直接做 B 卷
-  stage = r.listenIn ? 'Z' : 'L';
+  stage = c.hasA ? 'Z' : 'L';
   paintDict();
   paintStage();
   resetPhotoUi();
   renderPrintArea();
   renderParentPanel();
 }
-
-/* 两张卷分步：A 卷（听音写）→ 交卷锁定 → 家长收走 → B 卷（看中文写）→ 交卷出成绩 */
-function paintStage() {
-  var r = PACK.rounds[curRound];
-  var n = PACK.n;
-  el('listenCard').hidden = stage !== 'L';
-  el('zhCard').hidden = stage !== 'Z';
-  el('stageName').textContent = stage === 'L' ? 'A 卷 · 听音写' : 'B 卷 · 看中文写';
-  if (stage === 'L') {
-    el('dictNote').innerHTML = '拿出 <b>A 卷（听音写）</b>：右上角印着 <b>今日码 ' + esc(r.code) + '</b>，纸上只有题号 1–' + n + ' 和横线。'
-      + '点「开始播放」按随机顺序听（每词两遍），边听边写在 A 卷上；写完点下面「去拍 A 卷」。'
-      + '<b>交完把 A 卷交给家长收走</b>，再做 B 卷 —— 两张卷分开判，<b>B 卷抄不到 A 卷</b>。';
-    el('toPhotoA').disabled = !dict.done;
-  } else {
-    el('dictNote').innerHTML = '拿出 <b>B 卷（看中文写）</b>：右上角印着 <b>今日码 ' + esc(r.zhCode || '') + '</b>，题号 ' + (n + 1) + '–' + (2 * n) + '，每题印着中文。'
-      + '按下面列表只写英文；写完点「去拍 B 卷」→ 提交后马上出本轮成绩。<b>A 卷必须已交给家长，不准留在桌上。</b>';
-    el('toPhoto').textContent = 'B 卷写完了，去拍 B 卷 ›';
-    el('toPhoto').disabled = false;
-  }
-}
-
-function dictOrder() { return PACK.rounds[curRound].listen; }
+function dictOrder() { return PACK.cur.listen; }
 function paintDict() {
   var order = dictOrder(), n = order.length;
   var pos = dict.idx;
   el('playNo').textContent = dict.done ? '✓' : (dict.playing ? String(pos + 1) : '—');
-  el('playHead').textContent = dict.done ? '本轮听音写播完了'
-    : (dict.playing ? ('题号 ' + (pos + 1) + ' / ' + n + ' · 正在播…') : ('第 ' + (curRound + 1) + ' 轮 · 共 ' + n + ' 题'));
-  el('playTip').textContent = dict.done ? '去写看中文写的部分，然后拍照交卷。'
-    : (dict.playing ? '每个词播两遍，间隔停 6 秒' : '点「开始播放」按乱序播；播完才能拍照。');
+  el('playHead').textContent = dict.done ? '本遍听音写播完了'
+    : (dict.playing ? ('题号 ' + (pos + 1) + ' / ' + n + ' · 正在播…') : ('共 ' + n + ' 题 · 点「开始播放」'));
+  el('playTip').textContent = dict.done ? '去写 B 卷的看中文写（等 A 卷交完收走后再拿），然后拍照。'
+    : (dict.playing ? '每个词播两遍，间隔停 6 秒' : '点「开始播放」按乱序播；播完才能拍 A 卷。');
   el('playState').textContent = dict.done ? '✓ 已播完' : (dict.playing ? (pos + 1) + '/' + n : '未开始');
   var dots = el('playDots');
   dots.innerHTML = '';
@@ -633,7 +855,7 @@ function paintDict() {
     dots.appendChild(d);
   }
   if (stage === 'L') el('toPhotoA').disabled = !dict.done;
-  if (dict.done && stage === 'L') el('dictateMsgA').textContent = '听音写完了。点「去拍 A 卷」提交；A 卷交给家长收走，再做 B 卷（看中文写）。';
+  if (dict.done && stage === 'L') el('dictateMsgA').textContent = '听音写完了。点「去拍 A 卷」交卷；A 卷交给家长收走，再做 B 卷（看中文写）。';
 }
 function playAudioFile(word) {
   return new Promise(function (resolve) {
@@ -680,7 +902,7 @@ el('replayCur').addEventListener('click', function () {
   var p = Math.min(order.length - 1, dict.done ? 0 : dict.idx);
   var w = PACK.words[order[p]].word;
   playAudioFile(w);
-  el('playTip').textContent = '重播第 ' + (p + 1) + ' 题：' + w + '（只播声音）';
+  el('playTip').textContent = '重播第 ' + (p + 1) + ' 题（只播声音）';
 });
 el('toPhotoA').addEventListener('click', function () {
   if (!dict.done) return;
@@ -690,31 +912,49 @@ el('toPhoto').addEventListener('click', function () {
   openPhotoFor('zh');
 });
 
-/* 拍照区（A 卷 / B 卷共用） */
+/* 两张卷分步：A 卷 → 交照片 → 家长收走 → B 卷 → 交照片 → 自己判 */
+function paintStage() {
+  var c = PACK.cur, n = PACK.n;
+  el('listenCard').hidden = stage !== 'L';
+  el('zhCard').hidden = stage !== 'Z';
+  el('stageName').textContent = stage === 'L' ? 'A 卷 · 听音写' : 'B 卷 · 看中文写';
+  if (stage === 'L') {
+    el('dictNote').innerHTML = '拿出 <b>A 卷（听音写）</b>：右上角印着 <b>今日码 ' + esc(c.code) + '</b>，纸上只有题号 1–' + n + ' 和横线。'
+      + '点「开始播放」按随机顺序听（每词两遍），边听边写在 A 卷上；写完点下面「去拍 A 卷」。'
+      + '<b>交完把 A 卷交给家长收走</b>，再做 B 卷 —— 两张卷分开交，<b>B 卷抄不到 A 卷</b>。';
+    el('toPhotoA').textContent = 'A 卷写完了，去拍 A 卷 ›';
+    el('toPhotoA').disabled = !dict.done;
+  } else {
+    el('dictNote').innerHTML = '拿出 <b>B 卷（看中文写）</b>：右上角印着 <b>今日码 ' + esc(c.zhCode || '') + '</b>，题号 ' + (n + 1) + '–' + (2 * n) + '，每题印着中文。'
+      + '按下面列表只写英文；写完点「去拍 B 卷」→ 交完马上自己判对错。<b>A 卷必须已交给家长，不准留在桌上。</b>';
+    el('toPhoto').textContent = 'B 卷写完了，去拍 B 卷 ›';
+    el('toPhoto').disabled = false;
+  }
+}
+
+/* 拍照区（A / B 共用） */
 function resetPhotoUi() {
   el('photoCard').hidden = false;
   el('photoPrev').innerHTML = '';
+  el('receiptBox').innerHTML = '';
   el('photoMsg').textContent = '';
   el('photoMsg').className = 'msg';
-  el('resultBox').innerHTML = '';
   el('submitPhoto').hidden = false;
   el('submitPhoto').disabled = true;
   try { el('fileInput').value = ''; } catch (e) {}
   phData = null;
 }
 function openPhotoFor(st) {
-  var r = PACK.rounds[curRound];
+  var c = PACK.cur, n = PACK.n;
   phStage = st;
   setStep('photo');
-  el('phRound').textContent = curRound + 1;
+  el('phAttempt').textContent = attLabel(c.attempt);
   el('phPart').textContent = st === 'listen' ? 'A 卷 · 听音写' : 'B 卷 · 看中文写';
   el('phNote').innerHTML = st === 'listen'
-    ? '拍 <b>A 卷（听音写）</b>：整张纸平放、四角拍全、拍正、光线均匀；右上角要能看清 <b>今日码 ' + esc(r.code) + '</b>。这次<b>只判听音写、不公布任何对错和拼写</b>（否则做 B 卷时就能照抄）。'
-    : '拍 <b>B 卷（看中文写）</b>：整张纸平放、四角拍全、拍正；右上角要能看清 <b>今日码 ' + esc(r.zhCode || '') + '</b>。提交后合并 A 卷一起判：马上出本轮成绩，错的进错词本、<b>明天占位先考</b>。';
+    ? '拍 <b>A 卷（听音写）</b>：整张平放、四角拍全、拍正、光线均匀；右上角要能看清 <b>今日码 ' + esc(c.code) + '</b>。交完照片会存着给家长核对；现在<b>不公布对错和拼写</b>，A 卷交给家长收走后再做 B 卷。'
+    : '拍 <b>B 卷（看中文写）</b>：整张平放、四角拍全、拍正；右上角要能看清 <b>今日码 ' + esc(c.zhCode || '') + '</b>。交完马上进「自己判对错」（对着答案点 ✓/✗）；家长会看两张照片核对、改判。';
   resetPhotoUi();
 }
-
-/* ── ③ 拍照判题 ── */
 function compressImage(file, maxW, q) {
   return new Promise(function (resolve, reject) {
     var img = new Image();
@@ -736,10 +976,10 @@ function compressImage(file, maxW, q) {
 }
 function setPhoto(data) {
   phData = data;
-  el('photoPrev').innerHTML = '<img src="' + data + '" alt="听写纸照片">';
+  el('photoPrev').innerHTML = '<img src="' + data + '" alt="卷子照片">';
   el('submitPhoto').disabled = false;
   el('photoMsg').className = 'msg';
-  el('photoMsg').textContent = '照片已就绪，点「提交判题」。';
+  el('photoMsg').textContent = '照片已就绪，点「交这张照片」。';
 }
 el('fileBtn').addEventListener('click', function () { el('fileInput').click(); });
 el('fileInput').addEventListener('change', function (ev) {
@@ -751,7 +991,6 @@ el('fileInput').addEventListener('change', function (ev) {
     el('photoMsg').textContent = '读图失败，换一张再试';
   });
 });
-
 async function openCamera() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     el('photoMsg').className = 'msg bad';
@@ -799,129 +1038,202 @@ el('submitPhoto').addEventListener('click', async function () {
   var btn = this;
   btn.disabled = true;
   el('photoMsg').className = 'msg';
-  el('photoMsg').textContent = '判题中，约 10–25 秒…（别关页面）';
-  var isListenPart = phStage === 'listen';
+  el('photoMsg').textContent = '正在上传照片…（别关页面）';
+  var isListen = phStage === 'listen';
   try {
-    var r = await fetch('/api/paper-grade', {
+    var r = await fetch('/api/daily-grade', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        kind: 'daily', part: isListenPart ? 'listen' : 'zh',
-        studentId: PACK.studentId, day: PACK.day, round: curRound,
+        action: isListen ? 'a-photo' : 'b-photo',
+        studentId: PACK.studentId, day: PACK.day, attempt: PACK.cur.attempt,
         image: phData
       })
     });
     var j = await r.json();
     if (!j || !j.ok) {
       el('photoMsg').className = 'msg bad';
-      el('photoMsg').textContent = (j && j.error) || '判题失败，请重试或重拍';
+      el('photoMsg').textContent = (j && j.error) || '照片没交上，再试一次';
       btn.disabled = false;
       return;
     }
-    if (j.part === 'listen') {
-      /* A 卷已锁：不显示任何对错/答案（防止做 B 卷照抄）；提示家长收走 A 卷 */
-      PACK.rounds[curRound].listenIn = true;
+    if (isListen) {
+      PACK.cur.hasA = true;
       btn.hidden = true;
       el('photoCard').hidden = true;
-      el('resultBox').innerHTML = '<div class="card">'
-        + '<b>✓ A 卷（听音写）已收到' + (j.already ? '（之前交过）' : '') + '</b>'
-        + '<div class="note small" style="margin-top:6px">成绩先不公布。现在把 <b>A 卷交给家长收走</b>（别留在桌上），再开始 B 卷 —— 两张卷分开判，<b>B 卷抄不到 A 卷</b>。</div>'
+      el('receiptBox').innerHTML = '<div class="card">'
+        + '<b>✓ A 卷（听音写）照片已交</b>'
+        + '<div class="note small" style="margin-top:6px">现在把 <b>A 卷交给家长收走</b>（别留在桌上），再开始 B 卷 —— 两张卷分开交，<b>B 卷抄不到 A 卷</b>。</div>'
         + '<div class="btnrow"><button class="btn" id="toZhBtn">▶ A 卷已交给家长，开始 B 卷 · 看中文写 ›</button></div></div>';
       el('toZhBtn').addEventListener('click', function () {
         stage = 'Z';
+        el('receiptBox').innerHTML = '';
         paintStage();
         setStep('dictate');
       });
-      renderParentPanel();
       return;
     }
-    renderDailyResult(j);
-    if (j.official) {
-      PACK.rounds[curRound].official = true;
-      if (j.complete) { PACK.complete = true; PACK.doneRounds = PACK.rounds.length; }
-      applyLocalDaily(j.wordStatus || [], PACK.day);
-    }
-    el('photoMsg').className = 'msg ' + (j.official ? 'ok' : '');
-    el('photoMsg').textContent = j.official
-      ? ('✓ 本轮成绩已记录（第一次有效交卷）' + (j.savedN ? '，' + j.savedN + ' 个错词已进错词本，' + (j.nextDue || '明天') + ' 先考' : ''))
-      : '本轮之前已经交过成绩；这次只用于订正，不改成绩、不改错词本。';
+    PACK.cur.hasB = true;
     btn.hidden = true;
-    renderParentPanel();
+    el('photoCard').hidden = true;
+    renderSelfGrade();
   } catch (e) {
     el('photoMsg').className = 'msg bad';
-    el('photoMsg').textContent = '网络不通，照片没传上去，再点一次提交';
+    el('photoMsg').textContent = '网络不通，照片没传上去，再点一次';
     btn.disabled = false;
   }
 });
 
-function renderDailyResult(j) {
-  var ws = j.wordStatus || [];
-  var rows = ws.map(function (x) {
-    function cell(ok, got) {
-      return ok ? '<span class="okc">✓</span>' : '<span class="badc">✗</span> <span class="small">' + esc(got || '空白') + '</span>';
-    }
-    return '<tr><td><b>' + esc(x.word) + '</b><div class="small" style="color:var(--sub)">' + esc(x.cn) + '</div></td>'
-      + '<td>' + cell(x.listenOk, x.listenGot) + '</td>'
-      + '<td>' + cell(x.zhOk, x.zhGot) + '</td>'
-      + '<td>' + (x.bothOk ? '<span class="okc">过</span>' : '<span class="badc">' + (x.penalty ? '罚 ' + x.penalty + ' 遍' : '没过') + '</span>') + '</td></tr>';
-  }).join('');
-  var html = '<div class="card">'
-    + '<div class="between"><b>' + (j.official ? '本轮成绩：第 ' + (curRound + 1) + ' 轮' : '本轮已交过卷（这次只订正）') + '</b>'
-    + '<span class="sub small">码 ' + esc(j.code || '') + '</span></div>'
-    + '<div class="gsum">'
-    + '<div class="gs"><b>' + j.bothOkN + '</b><i>/ ' + j.n + '</i><span>两向都过</span></div>'
-    + '<div class="gs"><b>' + j.listenOkN + '</b><i>/ ' + j.n + '</i><span>听音写</span></div>'
-    + '<div class="gs"><b>' + j.zhOkN + '</b><i>/ ' + j.n + '</i><span>看中文写</span></div>'
-    + '<div class="gs"><b>' + (j.neatScore == null ? '—' : j.neatScore) + '</b><i>分</i><span>工整分</span></div>'
-    + '</div>';
-  if (j.neatLow) {
-    var nx = j.neatScore < 60 ? 3 : 2;
-    html += '<div class="warnbox">⚠ 字迹不合格（工整分 ' + j.neatScore + '）：错词/看不清的每题再加罚 ' + nx + ' 遍。下次必须写进四线格、不出格、不连笔。</div>';
+/* ── ④ 自己判对错 ── */
+function renderSelfGrade() {
+  var c = PACK.cur, n = PACK.n;
+  selfAttempt = c.attempt;
+  selfSel = { A: new Array(n).fill(null), B: new Array(n).fill(null) };
+  setStep('self');
+  el('selfMsg').textContent = c.attempt > 0 ? '这一遍是加练：不计正式成绩，错的词明天照样会再考。' : '';
+  el('selfMsg').className = 'msg';
+  el('selfMsg2').textContent = '';
+  el('selfMsg2').className = 'msg';
+  document.querySelectorAll('.nL, #nL').forEach(function (x) { x.textContent = String(n); });
+  document.querySelectorAll('.nZL, #nZL').forEach(function (x) { x.textContent = String(n + 1); });
+  document.querySelectorAll('.nZR, #nZR').forEach(function (x) { x.textContent = String(2 * n); });
+  var boxA = el('selfAList'); boxA.innerHTML = '';
+  for (var k = 0; k < n; k++) {
+    var w = PACK.words[c.listen[k]];
+    boxA.appendChild(selfRow('A', k, k + 1, w.cn, w.word));
   }
-  if (j.penaltyTotal > 0) html += '<div class="sub small" style="margin:8px 0">要罚写 <b>' + j.penaltyTotal + '</b> 遍（' + (j.penalties || []).length + ' 个词）：'
-    + (j.penalties || []).map(function (p) { return esc(p.word) + ' ×' + p.times; }).join('、') + '</div>';
-  html += '<div style="overflow:auto;margin-top:8px"><table class="gt"><tr><th>词 / 中文</th><th>听音写</th><th>看中文写</th><th>两向都过</th></tr>' + rows + '</table></div>';
-  if (j.official) {
-    if (j.complete) {
-      html += '<div class="btnrow"><button class="btn" onclick="showDone()">✓ 今天已完成，看完成卡 ›</button></div>';
-    } else if (curRound + 1 < PACK.rounds.length) {
-      html += '<div class="btnrow"><button class="btn" id="nextRoundBtn">▶ 开始第 ' + (curRound + 2) + ' 轮（下午/下一轮）</button></div>';
-    } else {
-      html += '<div class="btnrow"><button class="btn" id="nextRoundBtn">✓ 今天已完成</button></div>';
+  var boxB = el('selfBList'); boxB.innerHTML = '';
+  for (var k2 = 0; k2 < n; k2++) {
+    var w2 = PACK.words[c.zh[k2]];
+    boxB.appendChild(selfRow('B', k2, n + k2 + 1, w2.cn, w2.word));
+  }
+  updateSelfGate();
+}
+function selfRow(t, k, no, cn, word) {
+  var row = document.createElement('div');
+  row.className = 'sfRow';
+  row.innerHTML = '<span class="sfNo">' + no + '</span><span class="sfWord">' + esc(word) + '</span><span class="sfCn">' + esc(cn) + '</span>'
+    + '<button type="button" class="sfBtn ok" data-v="1">✓ 对</button><button type="button" class="sfBtn bad" data-v="0">✗ 错</button>';
+  row.querySelectorAll('.sfBtn').forEach(function (b) {
+    b.addEventListener('click', function () {
+      selfSel[t][k] = b.dataset.v === '1';
+      row.querySelectorAll('.sfBtn').forEach(function (x) { x.classList.remove('on'); });
+      b.classList.add('on');
+      updateSelfGate();
+    });
+  });
+  return row;
+}
+function updateSelfGate() {
+  var n = PACK.n, left = 0;
+  for (var k = 0; k < n; k++) { if (selfSel.A[k] === null) left++; if (selfSel.B[k] === null) left++; }
+  el('selfHint').textContent = attLabel(selfAttempt) + ' · 还有 ' + left + ' 格没点';
+  el('submitSelf').disabled = left > 0;
+}
+el('submitSelf').addEventListener('click', async function () {
+  var btn = this;
+  btn.disabled = true;
+  el('selfMsg2').className = 'msg';
+  el('selfMsg2').textContent = '正在记分…';
+  try {
+    var r = await fetch('/api/daily-grade', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'self-grade', studentId: PACK.studentId, day: PACK.day, attempt: selfAttempt,
+        marksA: selfSel.A, marksB: selfSel.B
+      })
+    });
+    var j = await r.json();
+    if (!j || !j.ok) {
+      el('selfMsg2').className = 'msg bad';
+      el('selfMsg2').textContent = (j && j.error) || '提交失败，再点一次';
+      btn.disabled = false;
+      return;
     }
-  } else {
-    html += '<div class="btnrow"><button class="btn ghost" id="retakeBtn">再拍一张（只订正，不改成绩）</button></div>';
+    var payload = {
+      marksA: selfSel.A, marksB: selfSel.B,
+      wordStatus: j.wordStatus, bothOkN: j.bothOkN, listenOkN: j.listenOkN, zhOkN: j.zhOkN,
+      penalties: j.penalties, penaltyTotal: j.penaltyTotal
+    };
+    PACK.cur.phase = 'done';
+    PACK.cur.self = payload;
+    PACK.cur.selfAt = Date.now();
+    if (j.official) {
+      PACK.cur.official = true;
+      PACK.officialDone = true;
+      applyLocalDaily(j.wordStatus || [], PACK.day);
+    }
+    showResultView(selfAttempt, payload, { savedN: j.savedN, nextDue: j.nextDue, official: !!j.official });
+  } catch (e) {
+    el('selfMsg2').className = 'msg bad';
+    el('selfMsg2').textContent = '网络不通，没交上去，再点一次';
+    btn.disabled = false;
+  }
+});
+
+/* ── 结果 ── */
+function showResultView(attempt, selfObj, extra) {
+  setStep('result');
+  var official = attempt === 0;
+  var ws = (selfObj && selfObj.wordStatus) || [];
+  var rows = ws.map(function (x) {
+    function cell(ok) { return ok ? '<span class="okc">✓</span>' : '<span class="badc">✗</span>'; }
+    return '<tr><td><b>' + esc(x.word) + '</b><div class="small" style="color:var(--sub)">' + esc(x.cn) + '</div></td>'
+      + '<td>' + cell(x.listenOk) + '</td><td>' + cell(x.zhOk) + '</td>'
+      + '<td>' + (x.bothOk ? '<span class="okc">过</span>' : '<span class="badc">罚 ' + (x.penalty || 0) + ' 遍</span>') + '</td></tr>';
+  }).join('');
+  var html = '<div class="card"><div class="between"><b>' + (official ? '结果 · 正式成绩（' + attLabel(attempt) + '）' : '加练结果（' + attLabel(attempt) + '）') + '</b>'
+    + '<span class="sub small">' + (official ? '家长核对后以核对为准' : '不计正式成绩 / 不改词状态') + '</span></div>'
+    + '<div class="gsum">'
+    + '<div class="gs"><b>' + (selfObj.bothOkN || 0) + '</b><i>/ ' + PACK.n + '</i><span>两向都过</span></div>'
+    + '<div class="gs"><b>' + (selfObj.listenOkN || 0) + '</b><i>/ ' + PACK.n + '</i><span>听音写</span></div>'
+    + '<div class="gs"><b>' + (selfObj.zhOkN || 0) + '</b><i>/ ' + PACK.n + '</i><span>看中文写</span></div>'
+    + '<div class="gs"><b>' + (selfObj.penaltyTotal || 0) + '</b><i>遍</i><span>罚写</span></div>'
+    + '</div>';
+  if ((selfObj.penaltyTotal || 0) > 0) {
+    html += '<div class="sub small" style="margin:6px 0">去卷子底部「罚写区」写：' + ((selfObj.penalties || []).map(function (p) { return esc(p.word) + ' ×' + p.times; }).join('、')) + '（写错 / 看不清 / 空白都按 5 遍）</div>';
+  }
+  html += '<div style="overflow:auto;margin-top:6px"><table class="gt"><tr><th>词 / 中文</th><th>听音写</th><th>看中文写</th><th>两向都过</th></tr>' + rows + '</table></div>';
+  if (official && extra && extra.savedN != null) {
+    html += '<div class="msg ok">✓ 正式成绩已记录' + (extra.savedN ? '，' + extra.savedN + ' 个错词已进错词本，' + (extra.nextDue || '明天') + ' 先考' : '，这次两向都过') + '。家长在「🔒 家长」里能看照片核对、改判。</div>';
+  }
+  if (!official) html += '<div class="msg">这次是加练：不计入今天成绩、不改 S；这次写错的词明天照样会先考。</div>';
+  var c = PACK.cur;
+  if (c && c.attempt === attempt) {
+    if (attempt < PACK.maxAttempts) {
+      html += '<div class="btnrow"><button class="btn" id="restartBtn">🔄 ' + (official ? '换顺序再练一遍（不计分）' : '再换顺序练一遍（不计分）') + ' ›</button>'
+        + '<a class="btn ghost" href="/" style="text-decoration:none">回首页</a></div>';
+    } else {
+      html += '<div class="btnrow"><span class="sub small">今天加练次数用完了（最多加练 ' + PACK.maxAttempts + ' 遍），明天再练。</span><a class="btn ghost" href="/" style="text-decoration:none">回首页</a></div>';
+    }
   }
   html += '</div>';
   el('resultBox').innerHTML = html;
-  var nb = el('nextRoundBtn');
-  if (nb) nb.addEventListener('click', function () {
-    if (curRound + 1 < PACK.rounds.length && PACK.rounds[curRound + 1] && !PACK.rounds[curRound + 1].official) {
-      curRound++;
-      renderDictate();
-    } else if (PACK.rounds.every(function (r) { return r.official; })) {
-      showDone();
-    } else {
-      curRound = firstUnfinishedRound();
-      renderDictate();
-    }
-  });
-  var rb = el('retakeBtn');
-  if (rb) rb.addEventListener('click', function () {
-    openPhotoFor('zh');
-    el('photoMsg').textContent = '再拍一张 B 卷（只订正，不改成绩）；拍完点提交。';
-  });
+  var rb = el('restartBtn');
+  if (rb) rb.addEventListener('click', doRestart);
 }
 
-function showDone() {
-  ['studyStep', 'dictateStep', 'photoStep'].forEach(function (id) { el(id).hidden = true; });
-  el('doneStep').hidden = false;
-  el('st1').className = 'done'; el('st2').className = 'done'; el('st3').className = 'done';
-  el('doneTitle').textContent = '✓ 今天（' + PACK.day + '）的听写完成了';
-  el('doneSub').textContent = '共 ' + PACK.rounds.length + ' 轮都交了有效照片；错词已入错词本，明天先考。';
-  window.scrollTo(0, 0);
+async function doRestart() {
+  if (!PACK) return;
+  var c = PACK.cur || {};
+  var doneTip = c.phase === 'done' ? '这一遍已判过：重开算加练，不计分。' : '这一遍还没判完：重开等于放弃重来（重新学、重新计时）。';
+  if (!confirm('换顺序重新开始：\n· 词还是今天这几个，但学习顺序 / A 卷 / B 卷的顺序和码全部重洗；\n· ' + doneTip + '\n确定吗？')) return;
+  try {
+    var r = await fetch('/api/daily-pack', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'restart', studentId: PACK.studentId, day: PACK.day })
+    });
+    var j = await r.json();
+    if (!j || !j.ok) { alert((j && j.error) || '重开失败，稍后再试'); return; }
+    PACK = j;
+    pvDay = PACK.day;
+    routeByState();
+    renderParentPanel();
+  } catch (e) { alert('网络不通，重开失败'); }
 }
+el('restartStudy').addEventListener('click', doRestart);
+el('pRestart').addEventListener('click', doRestart);
 
-/* ── 本机进度写入（同 SPA 共享 localStorage）── */
+/* 本机进度写入（同 SPA 共享 localStorage；只正式遍写） */
 function applyLocalDaily(ws, day) {
   if (!ws || !ws.length) return false;
   try {
@@ -939,6 +1251,7 @@ function applyLocalDaily(ws, day) {
         p.wordState[x.word] = Object.assign({}, prev, {
           S: Math.min(60, Math.max(Number(prev.S) || 1, 8)),
           due: dueGood,
+          lapses: Number(prev.lapses) || 0,
           streak: (Number(prev.streak) || 0) + 1,
           at: now,
           ok: Math.max(0, Number(prev.ok) || 0) + 1,
@@ -965,14 +1278,18 @@ function applyLocalDaily(ws, day) {
   } catch (e) { return false; }
 }
 
-/* ── 打印（家长端）── */
+/* ── 家长：按日期回看 / 录音 / 核对改判 / 打印 ── */
 function renderPrintArea() { buildPrintArea(); }
 function renderParentPanel() {
   if (!PACK || !parentMode) return;
-  el('pInfo').textContent = PACK.day + ' · ' + (PACK.weekend ? '周末 ' + PACK.n + ' 词 / ' + PACK.rounds.length + ' 轮' : '平日 ' + PACK.n + ' 词');
-  el('pWords').innerHTML = PACK.words.map(function (w, i) {
+  var c = PACK.cur || { attempt: 0, code: '', zhCode: '', study: [] };
+  var att = Number(c.attempt || 0);
+  el('pInfo').textContent = PACK.day + ' · ' + (PACK.weekend ? '周末 ' + PACK.n + ' 词' : '平日 ' + PACK.n + ' 词') + (att > 0 ? ' · ' + attShort(att) : '');
+  var order = PACK.cur ? curWords() : PACK.words;
+  el('pWords').innerHTML = order.map(function (w, i) {
     return '<b>' + (i + 1) + '. ' + esc(w.word) + '</b> ' + esc(w.cn) + (w.sy && w.sy !== w.word ? ' <span style="color:var(--blue)">' + esc(w.sy) + '</span>' : '');
-  }).join('　');
+  }).join('　') + (PACK.review && PACK.review.length ? '<br><span style="color:var(--sub)">今日不考·认读区（' + PACK.review.length + ' 词）：' + PACK.review.map(function (r) { return esc(r.word); }).join(' / ') + '</span>' : '');
+
   var btns = el('pBtns');
   btns.innerHTML = '';
   var mk = function (label, fn, ghost) {
@@ -982,24 +1299,26 @@ function renderParentPanel() {
     b.onclick = fn;
     btns.appendChild(b);
   };
-  mk('① 打印今日练习纸（' + PACK.n + ' 词整页）', function () { printArea('learn'); });
-  PACK.rounds.forEach(function (r, i) {
-    mk('② 第 ' + (i + 1) + ' 轮 · A 卷 听音写（A 码 ' + r.code + '）', function () { printArea('dictA' + i); }, true);
-    mk('② 第 ' + (i + 1) + ' 轮 · B 卷 看中文写（B 码 ' + (r.zhCode || '') + '）', function () { printArea('dictB' + i); }, true);
-  });
+  mk('① 打印练习纸（' + PACK.n + ' 词' + (att > 0 ? '·' + attShort(att) : '') + (PACK.review && PACK.review.length ? ' + 认读区' : '') + '）', function () { printArea('learn'); });
+  mk('② 打印 A 卷 · 听音写（' + attShort(att) + ' · 码 ' + (c.code || '') + '）', function () { printArea('dictA'); }, true);
+  mk('③ 打印 B 卷 · 看中文写（' + attShort(att) + ' · 码 ' + (c.zhCode || '') + '）', function () { printArea('dictB'); }, true);
   if (PACK.weekend && sentenceItems().length) {
-    mk('③ 打印句子填空（周末选词）', function () { printArea('sent'); }, true);
+    mk('④ 打印句子填空（周末选词）', function () { printArea('sent'); }, true);
   }
-  if (PACK.rounds.length > 1) mk('全部打印（每轮 A 在前 B 在后）', function () { printArea('all'); }, true);
+  if (PACK.weekend) mk('全部打印（练习 + A + B + 句子）', function () { printArea('all'); }, true);
+
   var sents = sentenceItems();
+  var sbox = el('pSentBox');
   if (sents.length) {
-    var box = document.getElementById('pSents');
-    if (!box) { box = document.createElement('div'); box.id = 'pSents'; box.className = 'note small'; box.style.marginTop = '6px'; document.getElementById('pWords').parentNode.insertBefore(box, el('pBtns')); }
-    box.innerHTML = '<b>句子填空答案（家长）；句子：</b>' + sents.map(function (x, i) {
+    sbox.innerHTML = '<b>句子填空答案（家长）：</b>' + sents.map(function (x, i) {
       return (i + 1) + '. <b>' + esc(x.word) + '</b>　' + esc(x.en) + '　<span style="color:var(--sub)">' + esc(x.cn) + '</span>';
     }).join('<br>');
-    box.hidden = false;
-  }
+    sbox.hidden = false;
+  } else { sbox.hidden = true; }
+
+  if (!pvDay) pvDay = PACK.day;
+  el('pvDate').value = pvDay;
+  loadReview(pvDay);
   buildPrintArea();
 }
 function sentenceItems() {
@@ -1015,13 +1334,166 @@ function sentenceItems() {
   });
   return out;
 }
+function loadReview(day) {
+  if (!PACK || !parentMode) return;
+  pvDay = day || PACK.day;
+  el('pvDate').value = pvDay;
+  var token = ++reviewToken;
+  var sid = PACK.studentId;
+  var d = pvDay;
+  Promise.all([
+    fetch('/api/daily-grade?studentId=' + encodeURIComponent(sid) + '&day=' + encodeURIComponent(d)).then(function (r) { return r.json(); }).catch(function () { return { ok: false }; }),
+    fetch('/api/reading?studentId=' + encodeURIComponent(sid) + '&day=' + encodeURIComponent(d)).then(function (r) { return r.json(); }).catch(function () { return { ok: false }; })
+  ]).then(function (res) {
+    if (token !== reviewToken) return;
+    renderReview(d, res[0], res[1]);
+  });
+}
+function pvBtns(att, t, k, v) {
+  return '<span class="pvBtns">'
+    + '<button type="button" class="pvBtn ok' + (v ? ' on' : '') + '" data-att="' + att + '" data-t="' + t + '" data-k="' + k + '" data-v="1">✓</button>'
+    + '<button type="button" class="pvBtn bad' + (v ? '' : ' on') + '" data-att="' + att + '" data-t="' + t + '" data-k="' + k + '" data-v="0">✗</button>'
+    + '</span>';
+}
+function renderReview(day, gd, rd) {
+  var sid = PACK.studentId;
+  var words0 = (gd && gd.words) || [];
+  var wmap = {};
+  words0.forEach(function (w) { wmap[w.word] = w; });
+  var rHtml = '<div class="pvT">🎤 朗读录音（看中文说英文）· ' + esc(day) + '</div>';
+  if (!rd || !rd.ok || !rd.items || !rd.items.length) {
+    rHtml += '<div class="note small">这天没有录音（没录，或手机不支持录音）。</div>';
+  } else {
+    rHtml += rd.items.map(function (it) {
+      var w = wmap[it.word] || {};
+      return '<div class="rdPlayRow"><b>' + esc(it.word) + '</b> <span class="sub small">' + esc(w.cn || '') + '</span>'
+        + '<audio controls preload="none" src="/api/daily-media?studentId=' + encodeURIComponent(sid) + '&day=' + encodeURIComponent(day) + '&word=' + encodeURIComponent(it.word) + '"></audio>'
+        + '<span class="sub small">' + (it.ms ? (it.ms / 1000).toFixed(1) + 's' : '') + '</span></div>';
+    }).join('');
+  }
+  el('pvReadBox').innerHTML = rHtml;
+
+  var gHtml = '<div class="pvT">📷 听写记录 · 照片 / 自判 / 家长改判 · ' + esc(day) + '</div>';
+  if (!gd || !gd.ok) {
+    gHtml += '<div class="note small">读取失败，稍后再试。</div>';
+  } else if (!gd.attempts || !gd.attempts.length) {
+    gHtml += '<div class="note small">这天没有听写记录。</div>';
+  } else {
+    var words = gd.words || [];
+    var n = words.length;
+    auditDraft = {};
+    gd.attempts.forEach(function (a) {
+      var name = a.attempt === 0 ? '第 1 遍 · 正式' : '加练第 ' + a.attempt + ' 遍（不计分）';
+      var badge = '';
+      if (!a.self) badge = '<span class="pvBadge wait">没判分</span>';
+      else if (a.audit) badge = a.auditChanged ? '<span class="pvBadge chg">已核对 · 改了 ' + a.auditChanged + ' 处</span>' : '<span class="pvBadge done">已核对 · 无改动</span>';
+      else badge = '<span class="pvBadge wait">待核对</span>';
+      gHtml += '<div class="pvBlock" data-att="' + a.attempt + '"><div class="between"><b>' + name + '</b><span>' + badge + ' <span class="sub small">' + (a.selfAt ? tsText(a.selfAt) : '') + '</span></span></div>';
+      gHtml += '<div style="margin-top:6px">';
+      ['a', 'b'].forEach(function (slot) {
+        var has = slot === 'a' ? a.hasA : a.hasB;
+        var label = slot === 'a' ? 'A 卷（听音写）' : 'B 卷（看中文写）';
+        if (has) {
+          var url = '/api/daily-media?studentId=' + encodeURIComponent(sid) + '&day=' + encodeURIComponent(day) + '&attempt=' + a.attempt + '&slot=' + slot;
+          gHtml += '<a href="' + url + '" target="_blank" rel="noopener"><img class="pvImg" src="' + url + '" alt="' + label + '"></a>';
+        } else {
+          gHtml += '<span class="sub small" style="margin-right:8px">没交' + label + '照片</span>';
+        }
+      });
+      gHtml += '</div>';
+      if (a.self) {
+        var selfA = Array.isArray(a.self.marksA) ? a.self.marksA : [];
+        var selfB = Array.isArray(a.self.marksB) ? a.self.marksB : [];
+        var finalA = (a.audit && Array.isArray(a.audit.marksA)) ? a.audit.marksA.slice() : selfA.slice();
+        var finalB = (a.audit && Array.isArray(a.audit.marksB)) ? a.audit.marksB.slice() : selfB.slice();
+        auditDraft[a.attempt] = { A: finalA.map(Boolean), B: finalB.map(Boolean) };
+        if (a.canAudit === false) {
+          gHtml += '<div class="sub small" style="margin-top:6px">这是升级前旧版判的（没有判前快照），只能看不能自动改判；可直接对照答案人工核对。孩子自判 ' + (a.self.bothOkN || 0) + '/' + n + ' 两向都过。</div>';
+        } else {
+          gHtml += '<div class="sub small" style="margin-top:6px">核对：点 ✓/✗ 改成你认为的对错，再点「保存改判」；改判后按「判前状态 + 最终对错」重算。孩子自判 ' + (a.self.bothOkN || 0) + '/' + n + ' 两向都过。</div>';
+        }
+        gHtml += '<div style="overflow:auto"><table class="gt"><tr><th>卷·题号</th><th>中文</th><th>正确写法</th><th>孩子自判</th><th>家长改判</th></tr>';
+        for (var k = 0; k < n; k++) {
+          var wi = a.listen[k]; var w = words[wi] || {};
+          var sv = !!selfA[k];
+          gHtml += '<tr><td>A · ' + (k + 1) + '</td><td class="small">' + esc(w.cn || '') + '</td><td><b>' + esc(w.word || '') + '</b></td>'
+            + '<td>' + (sv ? '<span class="okc">✓</span>' : '<span class="badc">✗</span>') + '</td>'
+            + '<td>' + pvBtns(a.attempt, 'A', k, auditDraft[a.attempt].A[k]) + '</td></tr>';
+        }
+        for (var k2 = 0; k2 < n; k2++) {
+          var wi2 = a.zh[k2]; var w2 = words[wi2] || {};
+          var sv2 = !!selfB[k2];
+          gHtml += '<tr><td>B · ' + (n + k2 + 1) + '</td><td class="small">' + esc(w2.cn || '') + '</td><td><b>' + esc(w2.word || '') + '</b></td>'
+            + '<td>' + (sv2 ? '<span class="okc">✓</span>' : '<span class="badc">✗</span>') + '</td>'
+            + '<td>' + pvBtns(a.attempt, 'B', k2, auditDraft[a.attempt].B[k2]) + '</td></tr>';
+        }
+        gHtml += '</table></div>';
+        if (a.canAudit !== false) {
+          gHtml += '<div class="btnrow"><button class="btn sm" data-save="' + a.attempt + '">保存改判</button><span class="sub small" data-savemsg="' + a.attempt + '"></span></div>';
+        }
+      } else {
+        gHtml += '<div class="note small" style="margin-top:6px">孩子还没交齐照片或还没自己判。</div>';
+      }
+      gHtml += '</div>';
+    });
+  }
+  el('pvGradeBox').innerHTML = gHtml;
+
+  el('pvGradeBox').querySelectorAll('.pvBtn').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var att = Number(b.dataset.att), t = b.dataset.t, k = Number(b.dataset.k), v = b.dataset.v === '1';
+      if (!auditDraft[att]) return;
+      auditDraft[att][t][k] = v;
+      var wrap = b.parentNode;
+      wrap.querySelectorAll('.pvBtn').forEach(function (x) { x.classList.remove('on'); });
+      b.classList.add('on');
+    });
+  });
+  el('pvGradeBox').querySelectorAll('[data-save]').forEach(function (b) {
+    b.addEventListener('click', async function () {
+      var att = Number(b.dataset.save);
+      var d = auditDraft[att];
+      if (!d) return;
+      b.disabled = true;
+      var msg = el('pvGradeBox').querySelector('[data-savemsg="' + att + '"]');
+      if (msg) msg.textContent = '保存中…';
+      try {
+        var r = await fetch('/api/daily-grade', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'audit', studentId: sid, day: day, attempt: att, marksA: d.A, marksB: d.B })
+        });
+        var j = await r.json();
+        if (j && j.ok) {
+          loadReview(day);
+        } else if (msg) {
+          msg.textContent = (j && j.error) || '保存失败';
+          b.disabled = false;
+        }
+      } catch (e) {
+        if (msg) msg.textContent = '网络不通，没保存上';
+        b.disabled = false;
+      }
+    });
+  });
+}
+el('pvPrev').addEventListener('click', function () { if (pvDay) loadReview(addDays(pvDay, -1)); });
+el('pvNext').addEventListener('click', function () { if (pvDay) loadReview(addDays(pvDay, 1)); });
+el('pvToday').addEventListener('click', function () { if (PACK) loadReview(PACK.day); });
+el('pvDate').addEventListener('change', function () {
+  var v = el('pvDate').value;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) loadReview(v);
+});
+
+/* ── 打印区 ── */
 function buildPrintArea() {
   if (!PACK) return;
   var n = PACK.n;
+  var c = PACK.cur || { attempt: 0, code: '', zhCode: '', study: [] };
+  var st = (c.study && c.study.length === n) ? c.study : (function () { var a = []; for (var i = 0; i < n; i++) a.push(i); return a; })();
   var out = '';
-  /* 学习页：每个词 音节/音标?/中英 + 英文×3 + 中文×2 + 变形 */
   var cols = n > 5 ? 2 : 1;
-  var blocks = PACK.words.map(function (w, i) {
+  var blocks = st.map(function (wi, i) {
+    var w = PACK.words[wi];
     var forms = (w.f && w.f.length)
       ? '<div class="pforms">变形：' + w.f.map(function (f) { return esc(f.k) + ' ' + esc(f.v); }).join('；') + '</div>' : '';
     var sy = (w.sy && w.sy !== w.word) ? '<span class="psy">' + esc(w.sy) + '</span>' : '';
@@ -1032,49 +1504,52 @@ function buildPrintArea() {
       + '<span class="pcn">' + esc(w.cn) + '</span></div>' + forms + lines + '</div>';
   }).join('');
   out += '<div class="psheet" data-pkind="learn">'
-    + '<div class="pshead"><span class="pstitle">今日英语练习 · ' + PACK.day + '</span>'
+    + '<div class="pshead"><span class="pstitle">今日英语练习 · ' + PACK.day + (c.attempt > 0 ? ' · ' + attShort(c.attempt) : '') + '</span>'
     + '<span class="psmeta">' + (PACK.weekend ? '周末 ' : '平日 ') + n + ' 词 · 日期 ______　姓名 ______</span></div>'
     + '<div class="prule"><b>写法：</b>先听手机上每个词 2 遍并跟读、看音节拆开读；再照抄：<b>英文抄 3 遍、中文抄 2 遍</b>；'
     + '写第 2、3 遍英文时<b>遮住上面的英文</b>；字母写进四线格，不出格、不连笔、不涂改，写错划一道横线重写。</div>'
-    + '<div class="pgrid cols' + cols + '">' + blocks + '</div></div>';
+    + '<div class="pgrid cols' + cols + '">' + blocks + '</div>';
+  if (PACK.review && PACK.review.length) {
+    out += '<div class="psub" style="margin-top:3.5mm">今日不考 · 认读区（不加入本次听写，不判分、不拍照；认一遍、抄 1 遍）</div>'
+      + '<div class="prevList">' + PACK.review.map(function (r, i) {
+          return '<div class="prevRow"><b>' + (i + 1) + '</b><span class="prW">' + esc(r.word) + '</span>'
+            + (r.sy && r.sy !== r.word ? '<span class="prSy">' + esc(r.sy) + '</span>' : '')
+            + '<span class="prC">' + esc(r.cn) + '</span><span class="prLine"></span></div>';
+        }).join('') + '</div>';
+  }
+  out += '</div>';
 
-  /* 听写纸：每轮两张卷（2026-12-19 晚拆开防抄）——
-   *   A 卷（听音写，题号 1..n，只有题号+横线，码 r.code）
-   *   B 卷（看中文写，题号 n+1..2n，带中文，码 r.zhCode）
-   * 分开打印、分次交卷：A 卷拍照提交（不公布答案）→ 家长收走 A 卷 → 再给 B 卷。 */
-  PACK.rounds.forEach(function (r) {
-    var n = PACK.n;
-    var rowsA = '';
-    for (var k = 0; k < n; k++) {
-      rowsA += '<div class="prow"><span class="pno">' + (k + 1) + '</span><span class="pg4"></span></div>';
-    }
-    var rowsB = '';
-    r.zh.forEach(function (wi, k) {
-      rowsB += '<div class="prow"><span class="pno">' + (n + k + 1) + '</span><span class="pcn2">' + esc(PACK.words[wi].cn) + '</span><span class="pg4"></span></div>';
-    });
-    var rule = '字母写进四线格；写错划一道横线重写、不涂黑；看不清按错算（罚 6 遍），写错罚 5 遍；整卷工整分 &lt; 78 加罚 2 遍、&lt; 60 加罚 3 遍。';
-    out += '<div class="psheet" data-pkind="dictA" data-round="' + r.round + '">'
-      + '<div class="pshead"><span class="pstitle">今日听写 · ' + PACK.day + ' · 第 ' + (r.round + 1) + ' 轮 · A 卷（听音写）</span>'
-      + '<span class="pscode">今日码：' + r.code + '</span></div>'
-      + '<div class="psmeta" style="text-align:right;font-size:11px;color:#444">日期 ______　姓名 ______　对 ____ / ' + n + '（听音写）</div>'
-      + '<div class="prule"><b>A 卷 · 听音写</b>：听手机播报写（题号 1–' + n + '，顺序随机、每词两遍），手机只出题号。'
-      + '<b>写完立刻拍照提交；提交后把这张 A 卷交给家长收走</b>，家长收走后再拿 B 卷。<br>' + rule + '</div>'
-      + '<div class="psub">A · 听音写（题号 1–' + n + '）</div>' + rowsA
-      + '</div>';
-    out += '<div class="psheet" data-pkind="dictB" data-round="' + r.round + '">'
-      + '<div class="pshead"><span class="pstitle">今日听写 · ' + PACK.day + ' · 第 ' + (r.round + 1) + ' 轮 · B 卷（看中文写）</span>'
-      + '<span class="pscode">今日码：' + (r.zhCode || '') + '</span></div>'
-      + '<div class="psmeta" style="text-align:right;font-size:11px;color:#444">日期 ______　姓名 ______　对 ____ / ' + n + '（看中文写）</div>'
-      + '<div class="prule"><b>等 A 卷拍照提交、家长把 A 卷收走以后才拿这张。</b>'
-      + '<b>B 卷 · 看中文写</b>：按题号 ' + (n + 1) + '–' + (2 * n) + ' 看中文写英文（顺序随机）；写完拍这张 B 卷提交，马上出本轮成绩。<br>' + rule + '</div>'
-      + '<div class="psub">B · 看中文写（题号 ' + (n + 1) + '–' + (2 * n) + '）</div>' + rowsB
-      + '</div>';
+  var rowsA = '';
+  for (var k = 0; k < n; k++) rowsA += '<div class="prow"><span class="pno">' + (k + 1) + '</span><span class="pg4"></span></div>';
+  var rowsB = '';
+  c.zh.forEach(function (wi, k) {
+    rowsB += '<div class="prow"><span class="pno">' + (n + k + 1) + '</span><span class="pcn2">' + esc(PACK.words[wi].cn) + '</span><span class="pg4"></span></div>';
   });
+  var penN = n <= 5 ? 10 : 8;
+  var penaltyRows = '';
+  for (var p = 0; p < penN; p++) penaltyRows += '<div class="prow pw"><span class="pno">' + (p + 1) + '</span><span class="pg4"></span></div>';
+  var smallCls = n <= 5 ? ' smalln' : '';
+  var ruleTxt = '字母写进四线格；写错划一道横线重写、不涂黑；看不清 / 空白按错算（罚写 5 遍）。';
+  var attWord = c.attempt === 0 ? '第 1 遍' : '加练第 ' + c.attempt + ' 遍（不计分）';
+  out += '<div class="psheet' + smallCls + '" data-pkind="dictA">'
+    + '<div class="pshead"><span class="pstitle">今日听写 · ' + PACK.day + ' · ' + attWord + ' · A 卷（听音写）</span><span class="pscode">今日码：' + esc(c.code || '') + '</span></div>'
+    + '<div class="psmeta" style="text-align:right;font-size:11px;color:#444">日期 ______　姓名 ______　对 ____ / ' + n + '（听音写）</div>'
+    + '<div class="prule"><b>A 卷 · 听音写</b>：听手机播报写（题号 1–' + n + '，顺序随机、每词两遍），手机只出题号。'
+    + '<b>写完立刻拍照交卷，交给家长收走</b>，家长收走后再拿 B 卷。<br>' + ruleTxt + '</div>'
+    + '<div class="psub">A · 听音写（题号 1–' + n + '）</div>' + rowsA
+    + '<div class="psub" style="margin-top:3mm">罚写区（判完后：写错的词每个抄 5 遍；看不清 / 空白也按错，同样 5 遍）</div>' + penaltyRows
+    + '</div>';
+  out += '<div class="psheet' + smallCls + '" data-pkind="dictB">'
+    + '<div class="pshead"><span class="pstitle">今日听写 · ' + PACK.day + ' · ' + attWord + ' · B 卷（看中文写）</span><span class="pscode">今日码：' + esc(c.zhCode || '') + '</span></div>'
+    + '<div class="psmeta" style="text-align:right;font-size:11px;color:#444">日期 ______　姓名 ______　对 ____ / ' + n + '（看中文写）</div>'
+    + '<div class="prule"><b>等 A 卷拍照交卷、家长把 A 卷收走以后才拿这张。</b><b>B 卷 · 看中文写</b>：按题号 ' + (n + 1) + '–' + (2 * n) + ' 看中文写英文（顺序随机）；写完拍 B 卷交卷，马上自己判对错。<br>' + ruleTxt + '</div>'
+    + '<div class="psub">B · 看中文写（题号 ' + (n + 1) + '–' + (2 * n) + '）</div>' + rowsB
+    + '<div class="psub" style="margin-top:3mm">罚写区（判完后：写错的词每个抄 5 遍；看不清 / 空白也按错，同样 5 遍）</div>' + penaltyRows
+    + '</div>';
 
   if (PACK.weekend) {
     var sents = sentenceItems();
     if (sents.length) {
-      // 词库：今天 10 个词打乱作选词框
       var bank = PACK.words.map(function (w) { return w.word; });
       var bi = 0;
       for (var i = bank.length - 1; i > 0; i--) {
@@ -1105,6 +1580,15 @@ function printArea(part) {
 }
 
 /* ── 启动 ── */
+function routeByState() {
+  if (!PACK) return;
+  var c = PACK.cur;
+  if (!c || c.phase === 'study' || !c.study) { renderStudy(); return; }
+  if (c.phase === 'done' && c.self) { showResultView(c.attempt, c.self, {}); return; }
+  if (c.hasB) { renderSelfGrade(); return; }
+  if (c.hasA) stage = 'Z'; else stage = 'L';
+  renderDictate();
+}
 async function loadAll() {
   try {
     var sid = activeProfileId();
@@ -1123,26 +1607,10 @@ async function loadAll() {
       var mj = await mr.json();
       AUDIO_MAP = mj.words || {};
     } catch (e) { AUDIO_MAP = {}; }
-
     el('loading').hidden = true;
     el('app').hidden = false;
-    el('pgTitle').textContent = '今日听写 · ' + PACK.day + ' · ' + (PACK.weekend ? '周末 ' + PACK.n + ' 词两轮' : '平日 ' + PACK.n + ' 词');
-
-    if (PACK.complete) {
-      el('studyStep').hidden = true; el('dictateStep').hidden = true; el('photoStep').hidden = true;
-      el('doneStep').hidden = false;
-      el('st1').className = 'done'; el('st2').className = 'done'; el('st3').className = 'done';
-      el('doneTitle').textContent = '✓ 今天（' + PACK.day + '）已经完成';
-      el('doneSub').textContent = '共 ' + PACK.rounds.length + ' 轮都交了有效照片。明天见；错的词明天会占位先考。';
-      renderParentPanel();
-      return;
-    }
-    if (PACK.phase === 'study') {
-      renderStudy();
-    } else {
-      curRound = firstUnfinishedRound();
-      renderDictate();
-    }
+    el('pgTitle').textContent = '今日听写练习 · ' + PACK.day + ' · ' + (PACK.weekend ? '周末 ' + PACK.n + ' 词' : '平日 ' + PACK.n + ' 词');
+    routeByState();
   } catch (e) {
     el('loading').hidden = true;
     el('err').hidden = false;

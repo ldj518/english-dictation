@@ -273,7 +273,7 @@ export default function Home() {
         <div className="between">
           <div>
             <div style={{ fontWeight: 800, fontSize: 16 }}>📝 今日听写练习（5 词 / 周末 10 词）</div>
-            <div className="sub small" style={{ marginTop: 3 }}>先学后抄 · 乱序听音/看中文 · 拍照交卷才算完成</div>
+            <div className="sub small" style={{ marginTop: 3 }}>学 → 看中文读英文录音 → A/B 卷听写 → 拍照自己判（家长核对改判）</div>
           </div>
           <span className="btn sm" style={{ width: 'auto', flex: 'none', padding: '8px 14px' }}>打开 ›</span>
         </div>

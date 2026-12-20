@@ -1,15 +1,10 @@
 /**
- * 验收：/paper/daily.html（每日 5/10 词，2026-12-19）。
- * 本地：先构建并 `npx vite preview --port 4173`，再 node verify-daily.mjs
- *
- * 验：① 周末 10 词学习页（没听满 2 遍/没到时间不能开始听写）
- *     ② 进入听写后词表隐藏 + 听音必须播完才解锁拍照
- *     ③ 分卷防抄：A 卷（听音写）提交后不公布任何对错/拼写、#zhCard 全程藏着；
- *        家长收走 A 卷后点「开始 B 卷」→ B 卷（看中文写）才出现；B 卷提交合并判分
- *        两向都过 8/10；本机进度写入（对 S/due，错 S=1/due=明天/lapses+1/spellMiss）
- *     ④ 第 2 轮（下午）→ 完成卡
- *     ⑤ 家长端打印：练习纸 10 词×5 行；每轮 A 卷（10 行只有题号，A 码 AB12/CD34）
- *        与 B 卷（10 行带中文，B 码 WXYZ/HJKL）分开两张；全部打印 6 页
+ * 验收：/paper/daily.html（2026-12-20 版）
+ *   ① 学（听满两遍 + 时间闸）→ ② 看中文读英文（遮住英文 + 逐词录音上传）→ ③ 听写（A卷拍照→交家长收走→B卷拍照）
+ *   → ④ 自己判 ✓/✗ → 正式成绩写本机（对 S/due+3、错 S=1/due+1/lapses+1/spellMiss）
+ *   → 换顺序再练一遍（加练，不计分、不改本机状态）→ 家长回看（录音回放 / 照片 / 改判 / 按日期翻）→ 打印
+ *   另起一页验工作日 5 词：练习页多「今日不考·认读区」8 词、A/B 卷铺满 + 罚写区、共 3 页。
+ * 本地：构建后 `npx vite preview --port 4173`，再 node verify-daily.mjs
  */
 import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
@@ -18,10 +13,11 @@ const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 const BASE = process.env.BASE || 'http://127.0.0.1:4173'
 const OUT = 'C:/Users/51183/WorkBuddy/2026-10-01-15-56-41'
 const wait = ms => new Promise(r => setTimeout(r, ms))
-const DAY = '2026-12-19'
+const DAY = '2026-12-20'
 const PIN = '123456'
-const words = ['bathroom', 'nod', 'invite', 'plan', 'decorate', 'wise', 'poster', 'scissors', 'joke', 'arrival']
-const cns = ['浴室', '点头', '邀请', '计划', '装饰', '明智的', '海报', '剪刀', '笑话', '到达']
+
+const ALLW = ['bathroom', 'nod', 'invite', 'plan', 'decorate', 'wise', 'poster', 'scissors', 'joke', 'arrival']
+const ALLC = ['浴室', '点头', '邀请', '计划', '装饰', '明智的', '海报', '剪刀', '笑话', '到达']
 const EX = [
   ['The bathroom is clean.', '浴室很干净。'],
   ['I nod to him.', '我向他点头。'],
@@ -29,38 +25,114 @@ const EX = [
   ['We plan to visit the museum.', '我们计划参观博物馆。'],
   ["Let's decorate the room.", '我们来装饰房间吧。'],
   ['It is wise to ask before you act.', '行动前先问是明智的。'],
+  ['The poster is on the wall.', '海报在墙上。'],
+  ['Cut it with scissors.', '用剪刀剪。'],
+  ['He told a joke.', '他讲了个笑话。'],
+  ['We arrived at the station.', '我们到达车站。'],
 ]
-const W = words.map((w, i) => ({
-  word: w, cn: cns[i], unit: 'unit06', sy: w,
+const mkWord = (i) => ({
+  word: ALLW[i], cn: ALLC[i], unit: 'unit06', sy: ALLW[i] + '-x',
   ...(i === 1 ? { f: [{ k: '过去式', v: 'nodded' }, { k: '三单', v: 'nods' }] } : {}),
   ...(EX[i] ? { ex: EX[i][0], exc: EX[i][1] } : {}),
-}))
-const sh = (a, k) => { const r = a.slice(); const n = r.length; let s = k; for (let i = n - 1; i > 0; i--) { s = (s * 9301 + 49297) % 233280; const j = Math.floor((s / 233280) * (i + 1)); [r[i], r[j]] = [r[j], r[i]] } return r }
-const rounds = [
-  { round: 0, code: 'AB12', zhCode: 'WXYZ', listen: sh([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 7), zh: sh([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 19), listenIn: false, official: false, officialAt: null, attempts: 0 },
-  { round: 1, code: 'CD34', zhCode: 'HJKL', listen: sh([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 31), zh: sh([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 43), listenIn: false, official: false, officialAt: null, attempts: 0 },
-]
+})
+const review8 = [0, 1, 2, 3, 4, 5, 6, 7].map(i => ({ word: 'oldword' + i, cn: '旧词' + i, sy: 'old-word' + i }))
+const sh = (a, k) => { const r = a.slice(); let s = k; for (let i = r.length - 1; i > 0; i--) { s = (s * 9301 + 49297) % 233280; const j = Math.floor((s / 233280) * (i + 1)); [r[i], r[j]] = [r[j], r[i]] } return r }
+
 const fails = []
 const ok = (cond, msg) => { if (!cond) fails.push(msg); else console.log('  ok   ' + msg) }
 
+let MODE = 'weekend'
+let pack = {}
+let attempts = []
+let readingItems = []
+let gradeBodies = []
+let readingBodies = []
+let auditBodies = []
+const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+
+function setupPack() {
+  if (MODE === 'weekend') {
+    pack = { words: Array.from({ length: 10 }, (_, i) => mkWord(i)), n: 10, weekend: true, kind: 'weekend', review: [] }
+  } else {
+    pack = { words: Array.from({ length: 5 }, (_, i) => mkWord(i)), n: 5, weekend: false, kind: 'weekday', review: review8 }
+  }
+  attempts = []
+  readingItems = []
+  gradeBodies = []
+  readingBodies = []
+  auditBodies = []
+  attempts.push(newAttempt(0, null))
+}
+function newAttempt(no, prev) {
+  const n = pack.words.length
+  const codes = no === 0 ? ['AB12', 'WXYZ'] : (no === 1 ? ['CD34', 'HJKL'] : ['EF56', 'MNOP'])
+  if (prev) { /* 避开上一遍 */ }
+  let study = sh(Array.from({ length: n }, (_, i) => i), 11 + no * 7)
+  if (prev && study.join(',') === prev.study.join(',')) study = study.slice().reverse()
+  let listen = sh(Array.from({ length: n }, (_, i) => i), 29 + no * 5)
+  if (prev && listen.join(',') === prev.listen.join(',')) listen = listen.slice().reverse()
+  let zh = sh(Array.from({ length: n }, (_, i) => i), 47 + no * 3)
+  if (zh.join(',') === listen.join(',')) zh = zh.slice().reverse()
+  return {
+    attempt: no, code: codes[0], zhCode: codes[1], study, listen, zh,
+    phase: 'study', studyAt: Date.now() - 700000, hasA: false, hasB: false,
+    self: null, audit: null, selfAt: null, auditAt: null, auditChanged: 0, official: false,
+  }
+}
+function curA() { return attempts[attempts.length - 1] }
+function viewAttempt(a) {
+  return {
+    attempt: a.attempt, code: a.code, zhCode: a.zhCode, study: a.study, listen: a.listen, zh: a.zh,
+    phase: a.phase, studyAt: a.studyAt, hasA: a.hasA, hasB: a.hasB,
+    self: a.self, selfAt: a.selfAt, official: a.official, audit: a.audit, auditAt: a.auditAt,
+  }
+}
+function buildView() {
+  const c = curA()
+  return {
+    ok: true, studentId: 'p1', day: DAY, kind: pack.kind, weekend: pack.weekend, n: pack.n,
+    words: pack.words, review: pack.review, cur: viewAttempt(c),
+    attempts: attempts.map(a => ({ attempt: a.attempt, code: a.code, zhCode: a.zhCode, phase: a.phase, hasA: a.hasA, hasB: a.hasB, selfAt: a.selfAt, official: a.official, auditAt: a.auditAt, auditChanged: a.auditChanged })),
+    curAttempt: c.attempt, officialDone: !!(attempts[0] && attempts[0].official), complete: !!(attempts[0] && attempts[0].selfAt),
+    maxAttempts: 2, minStudyMs: pack.n * 60000,
+  }
+}
+function gradeMock(a, marksA, marksB) {
+  const n = pack.words.length
+  const lOk = new Array(n).fill(false), zOk = new Array(n).fill(false)
+  for (let k = 0; k < n; k++) {
+    if (marksA[k]) lOk[a.listen[k]] = true
+    if (marksB[k]) zOk[a.zh[k]] = true
+  }
+  const wordStatus = pack.words.map((w, i) => {
+    const listenOk = lOk[i], zhOk = zOk[i], bothOk = listenOk && zhOk
+    return {
+      word: w.word, cn: w.cn, listenOk, zhOk, bothOk, listenGot: '', zhGot: '', listenLegible: true, zhLegible: true,
+      penalty: bothOk ? 0 : 5,
+      reason: bothOk ? '' : (!listenOk && !zhOk ? '听音、看中文都错' : (!listenOk ? '听音写错' : '看中文写错')),
+    }
+  })
+  const penalties = wordStatus.filter(x => !x.bothOk).map(x => ({ word: x.word, times: 5, reason: x.reason }))
+  return {
+    wordStatus, bothOkN: wordStatus.filter(x => x.bothOk).length,
+    listenOkN: wordStatus.filter(x => x.listenOk).length, zhOkN: wordStatus.filter(x => x.zhOk).length,
+    penalties, penaltyTotal: penalties.length * 5,
+  }
+}
+const addDays = (d, k) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + k); return t.toISOString().slice(0, 10) }
+
 const browser = await puppeteer.launch({
   executablePath: CHROME, headless: 'new',
-  args: ['--no-sandbox', '--disable-gpu', '--autoplay-policy=no-user-gesture-required'],
-})
-let gradeBodies = []
-let phase = 'study'
-const mkStatus = (roundNo, full) => W.map((w, i) => {
-  if (full) return { word: w.word, cn: w.cn, listenOk: true, zhOk: true, bothOk: true, listenGot: w.word, zhGot: w.word, listenLegible: true, zhLegible: true, penalty: 0, reason: '' }
-  if (i === 1) return { word: w.word, cn: w.cn, listenOk: true, zhOk: false, bothOk: false, listenGot: w.word, zhGot: 'postr', listenLegible: true, zhLegible: true, penalty: 5, reason: '看中文写错' }
-  if (i === 2) return { word: w.word, cn: w.cn, listenOk: false, zhOk: true, bothOk: false, listenGot: '?', zhGot: w.word, listenLegible: false, zhLegible: true, penalty: 6, reason: '听音写错·看不清' }
-  return { word: w.word, cn: w.cn, listenOk: true, zhOk: true, bothOk: true, listenGot: w.word, zhGot: w.word, listenLegible: true, zhLegible: true, penalty: 0, reason: '' }
+  args: ['--no-sandbox', '--disable-gpu', '--autoplay-policy=no-user-gesture-required',
+    '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
 })
 
-try {
+async function makePage() {
   const page = await browser.newPage()
-  await page.setViewport({ width: 430, height: 900, deviceScaleFactor: 2 })
+  await page.setViewport({ width: 430, height: 940, deviceScaleFactor: 2 })
   page.on('pageerror', e => console.log('  [pageerror]', String(e).slice(0, 300)))
   page.on('console', m => { if (m.type() === 'error') console.log('  [console]', m.text().slice(0, 200)) })
+  page.on('dialog', d => { d.accept().catch(() => {}) })
   await page.setRequestInterception(true)
   page.on('request', req => {
     const u = req.url()
@@ -70,73 +142,103 @@ try {
         let b = {}
         try { b = JSON.parse(req.postData() || '{}') } catch (e) {}
         if (b.action === 'start-dictation') {
-          if (phase === 'study') {
-            // 服务端时间闸这里由 mock 直接放行（学习页的时间闸由 studyAt 控制）
-            phase = 'dictate'
-          }
+          const c = curA()
+          if (c.phase === 'study') c.phase = 'dictate'
           return reply({ ok: true, started: true, phase: 'dictate', dictationAt: Date.now() })
+        }
+        if (b.action === 'restart') {
+          const c = curA()
+          if (c.phase !== 'done') {
+            const fresh = newAttempt(c.attempt, c)
+            fresh.phase = 'study'
+            attempts[attempts.length - 1] = fresh
+          } else {
+            attempts.push(newAttempt(c.attempt + 1, c))
+          }
+          return reply(buildView())
         }
         return reply({ ok: false, error: 'bad action' }, 400)
       }
-      const studyAt = Date.now() - 700000
+      return reply(buildView())
+    }
+    if (u.includes('/api/daily-grade')) {
+      if (req.method() === 'POST') {
+        let b = {}
+        try { b = JSON.parse(req.postData() || '{}') } catch (e) {}
+        gradeBodies.push(b)
+        const c = curA()
+        if (b.action === 'a-photo') { c.hasA = true; return reply({ ok: true, part: 'listen', received: true, attempt: c.attempt }) }
+        if (b.action === 'b-photo') { c.hasB = true; return reply({ ok: true, part: 'zh', received: true, attempt: c.attempt }) }
+        if (b.action === 'self-grade') {
+          const g = gradeMock(c, b.marksA, b.marksB)
+          c.self = { marksA: b.marksA, marksB: b.marksB, ...g }
+          c.selfAt = Date.now(); c.phase = 'done'
+          const official = c.attempt === 0
+          if (official) c.official = true
+          return reply({
+            ok: true, attempt: c.attempt, official, officialDone: !!attempts[0].official,
+            ...g, saved: official, savedN: official ? g.penalties.length : 0, nextDue: addDays(DAY, 1),
+          })
+        }
+        if (b.action === 'audit') {
+          auditBodies.push(b)
+          const a = attempts.find(x => x.attempt === b.attempt)
+          const g = gradeMock(a, b.marksA, b.marksB)
+          let changed = 0
+          const sf = a.self || { marksA: [], marksB: [] }
+          for (let k = 0; k < pack.words.length; k++) {
+            if (!!sf.marksA[k] !== !!b.marksA[k]) changed++
+            if (!!sf.marksB[k] !== !!b.marksB[k]) changed++
+          }
+          a.audit = { marksA: b.marksA, marksB: b.marksB, ...g }
+          a.auditAt = Date.now(); a.auditChanged = changed
+          return reply({ ok: true, attempt: a.attempt, official: a.attempt === 0, changed, ...g, saved: a.attempt === 0, savedN: g.penalties.length, nextDue: addDays(DAY, 1) })
+        }
+        return reply({ ok: false, error: 'bad action' }, 400)
+      }
+      const dd = new URL(u).searchParams.get('day')
+      if (dd !== DAY) return reply({ ok: true, day: dd, words: [], attempts: [] })
       return reply({
-        ok: true, studentId: 'p1', day: DAY, kind: 'weekend', weekend: true, n: 10,
-        words: W, rounds, phase, studyAt, dictationAt: phase === 'dictate' ? Date.now() - 1000 : null,
-        minStudyMs: 600000, complete: rounds.every(r => r.official),
-        doneRounds: rounds.filter(r => r.official).length, totalRounds: 2,
+        ok: true, day: DAY, words: pack.words,
+        attempts: attempts.filter(a => a.self).map(a => ({
+          attempt: a.attempt, code: a.code, zhCode: a.zhCode, study: a.study, listen: a.listen, zh: a.zh,
+          hasA: a.hasA, hasB: a.hasB, self: a.self, audit: a.audit, selfAt: a.selfAt, auditAt: a.auditAt,
+          auditChanged: a.auditChanged, official: a.official,
+        })),
       })
+    }
+    if (u.includes('/api/reading')) {
+      if (req.method() === 'POST') {
+        let b = {}
+        try { b = JSON.parse(req.postData() || '{}') } catch (e) {}
+        readingBodies.push(b)
+        if (!readingItems.some(x => x.word === b.word)) readingItems.push({ word: b.word, ms: b.ms || 0, at: Date.now() })
+        return reply({ ok: true, saved: true, word: b.word, ms: b.ms || 0 })
+      }
+      const dd = new URL(u).searchParams.get('day')
+      return reply({ ok: true, day: dd, items: dd === DAY ? readingItems : [] })
+    }
+    if (u.includes('/api/daily-media')) {
+      return req.respond({ status: 200, contentType: 'image/png', body: PIXEL })
     }
     if (u.includes('/api/parent-pin')) {
       let pin = ''
       try { pin = JSON.parse(req.postData() || '{}').pin || '' } catch (e) {}
       return reply(pin === PIN ? { ok: true, unlocked: true } : { ok: false, error: '密码不对' })
     }
-    if (u.includes('/api/paper-grade')) {
-      let b = {}
-      try { b = JSON.parse(req.postData() || '{}') } catch (e) {}
-      gradeBodies.push(b)
-      const r = Number(b.round)
-      if (b.part === 'listen') {
-        // A 卷：只回执，绝不含对错/拼写/成绩（防 B 卷照抄）
-        rounds[r].listenIn = true
-        return reply({ ok: true, mode: 'daily', part: 'listen', received: true, already: false, round: r, n: 10 })
-      }
-      if (b.part !== 'zh') return reply({ ok: false, error: '缺少 part' }, 400)
-      if (!rounds[r].listenIn) return reply({ ok: false, error: '还没交 A 卷（听音写）：先把 A 卷拍照提交，再回来做 B 卷' }, 409)
-      const full = r === 1
-      const st = mkStatus(r, full)
-      const wrong = st.filter(x => !x.bothOk)
-      if (r === 0) { rounds[0].official = true; rounds[0].officialAt = Date.now() } // 模拟 mock 状态（不影响页面，页面自己记）
-      if (full) { rounds[1].official = true; rounds[1].officialAt = Date.now() }
-      const complete = full
-      return reply({
-        ok: true, mode: 'daily', part: 'zh', day: DAY, round: r, code: rounds[r].code,
-        official: true, alreadyOfficial: false, n: 10,
-        bothOkN: st.filter(x => x.bothOk).length,
-        listenOkN: st.filter(x => x.listenOk).length, zhOkN: st.filter(x => x.zhOk).length,
-        score: full ? 100 : 80, neatScore: 86, neatLow: false,
-        penaltyTotal: wrong.reduce((a, x) => a + x.penalty, 0),
-        wordStatus: st, penalties: wrong.map(x => ({ word: x.word, times: x.penalty, reason: x.reason })),
-        saved: true, savedN: wrong.length, nextDue: '2026-12-20', snapshot: true, saveErr: '',
-        complete, doneRounds: full ? 2 : 1, totalRounds: 2,
-      })
-    }
     if (u.includes('/audio/manifest.json')) {
-      const m = {}; W.forEach(w => { m[w.word] = 'words/x.mp3' })
+      const m = {}; pack.words.forEach(w => { m[w.word] = 'words/x.mp3' })
       return reply({ words: m })
     }
     req.continue()
   })
-
   await page.evaluateOnNewDocument(() => {
-    // 本机已有词状态（用来确认写完不被破坏 + 错词写入）
     if (!sessionStorage.getItem('vd-seed')) {
       sessionStorage.setItem('vd-seed', '1')
       localStorage.setItem('eng-dict-active-profile', 'p1')
       localStorage.setItem('eng-dict-profiles', JSON.stringify([{ id: 'p1', name: '测试', emoji: '🦁', color: '#e8590c' }]))
       localStorage.setItem('eng-dict-v1:p1', JSON.stringify({ wordState: { keepme: { S: 12, due: '2026-12-01', lapses: 2, streak: 1, master: 1, at: 1, ok: 3, n: 5 } }, spellMiss: {} }))
     }
-    // 即时假音频：所有 new Audio(...).play() 20ms 后 ended（测试不等真实 mp3 时长）
     class FakeAudio {
       constructor() { this._l = {} }
       addEventListener(t, fn) { (this._l[t] = this._l[t] || []).push(fn) }
@@ -149,228 +251,355 @@ try {
     const st = window.setTimeout
     window.setTimeout = function (fn, ms) { return st(fn, ms && ms > 200 ? 25 : ms) }
   })
+  return page
+}
 
+async function uploadAndSubmit(page, file) {
+  const input = await page.$('#fileInput')
+  await input.uploadFile(file)
+  await wait(450)
+  await page.click('#submitPhoto')
+  await wait(850)
+}
+
+try {
+  MODE = 'weekend'
+  setupPack()
+  const page = await makePage()
   await page.goto(BASE + '/paper/daily.html', { waitUntil: 'domcontentloaded', timeout: 30000 })
-  await wait(600)
+  await wait(700)
 
-  /* ① 学习页 */
+  /* ① 学 */
   ok(await page.evaluate(() => !document.getElementById('app').hidden && !document.getElementById('studyStep').hidden), '打开是「① 学」')
   const title = await page.evaluate(() => document.getElementById('pgTitle').textContent)
-  ok(/2026-12-19/.test(title) && /周末 10 词两轮/.test(title), `标题带日期与周末 10 词两轮：${title}`)
+  ok(/2026-12-20/.test(title) && /周末 10 词/.test(title), `标题带日期与周末 10 词：${title}`)
   ok(await page.evaluate(() => document.querySelectorAll('.wordCard').length === 10), '10 个词卡')
-  ok(await page.evaluate(() => document.getElementById('goDictate').disabled), '没听满两遍时「开始听写」是灰的')
-  ok(await page.evaluate(() => document.getElementById('parentPanel').hidden), '孩子端看不到家长打印面板')
-
-  // 每个词点两次 ▶（每个 20ms 结束）
+  ok(await page.evaluate(() => document.getElementById('goRead').disabled), '没听满两遍「去读英文」是灰的')
+  ok(await page.evaluate(() => document.getElementById('parentPanel').hidden), '孩子端看不到家长面板')
+  // 10 词各点两次 ▶
   await page.evaluate(async () => {
     const wait = ms => new Promise(r => setTimeout(r, ms))
-    const btns = [...document.querySelectorAll('.wcPlay')]
-    for (const b of btns) {
-      b.click(); await wait(45); b.click(); await wait(45)
-    }
+    for (const b of [...document.querySelectorAll('.wcPlay')]) { b.click(); await wait(45); b.click(); await wait(45) }
   })
   await wait(400)
-  const ready = await page.evaluate(() => ({
-    dis: document.getElementById('goDictate').disabled,
-    done: [...document.querySelectorAll('.wcPlay')].filter(b => /2\/2/.test(b.textContent)).length,
-  }))
-  ok(ready.done === 10, `10 个词都听满 2 遍（${ready.done}/10）`)
-  ok(!ready.dis, '听满且时间够后「开始听写」可点')
+  ok(await page.evaluate(() => !document.getElementById('goRead').disabled), '听满两遍 + 时间够 → 「去读英文」可点')
 
-  /* ② 进听写（A 卷 听音写）：词表隐藏，听完才解锁拍 A 卷；B 卷（看中文）整块藏着 */
-  await page.click('#goDictate')
-  await wait(500)
-  const dictOn = await page.evaluate(() => ({
-    studyHidden: document.getElementById('studyStep').hidden,
-    dictShown: !document.getElementById('dictateStep').hidden,
-    step2: document.getElementById('st2').className,
+  /* ② 看中文，读英文 + 录音 */
+  await page.click('#goRead')
+  await wait(350)
+  const readOpen = await page.evaluate(() => ({
+    shown: !document.getElementById('readStep').hidden,
+    rows: document.querySelectorAll('#readList .rdRow').length,
+    en: [...document.querySelectorAll('#readList .rdEn')].filter(x => !x.classList.contains('rdMask')).length,
+    audioBtns: document.querySelectorAll('#readList .rdPlay').length,
+    toDis: document.getElementById('toDictate').disabled,
+    firstWord: (document.querySelector('#readList .rdEn') || {}).textContent || '',
+  }))
+  ok(readOpen.shown && readOpen.rows === 10 && readOpen.en === 10 && readOpen.audioBtns === 10, '读英文页：10 行 中文+英文+🔊')
+  ok(readOpen.toDis, '还没点「遮住英文」不能进听写')
+  await page.click('#hideEn')
+  await wait(250)
+  const readHid = await page.evaluate(() => ({
+    enLeft: [...document.querySelectorAll('#readList .rdEn')].filter(x => !x.classList.contains('rdMask')).length,
+    masks: document.querySelectorAll('#readList .rdEn.rdMask').length,
+    recs: document.querySelectorAll('#readList .rdRec').length,
+    mode: document.getElementById('readMode').textContent,
+    toDis: document.getElementById('toDictate').disabled,
+  }))
+  ok(readHid.enLeft === 0 && readHid.masks === 10, '遮住英文：英文全藏（• • •）')
+  ok(readHid.recs === 10 && /录音/.test(readHid.mode), `每词有 🎤 录音按钮（${readHid.recs} 个 · ${readHid.mode}）`)
+  ok(!readHid.toDis, '遮住后可点「读完了，开始听写」')
+  // 录第一个词（点 🎤 → 0.6s → 点 ■ 停）
+  await page.click('#readList .rdRec')
+  await wait(650)
+  const recOn = await page.evaluate(() => ({ txt: document.querySelector('#readList .rdRec').textContent, cls: document.querySelector('#readList .rdRec').className }))
+  ok(/停/.test(recOn.txt) && /recording/.test(recOn.cls), `录音中按钮变「■ 停」（${recOn.txt}）`)
+  await page.click('#readList .rdRec')
+  await wait(1400)
+  ok(readingBodies.length === 1 && readingBodies[0].word === readOpen.firstWord
+    && /^data:audio\//.test(readingBodies[0].audio || '') && readingBodies[0].ms > 200,
+    `录音已上传：${readingBodies[0]?.word} ${Math.round((readingBodies[0]?.ms || 0) / 100) / 10}s`)
+  const recDone = await page.evaluate(() => ({
+    st: document.querySelector('#readList .rdSt').textContent,
+    self: !!document.querySelector('#readList .rdPlaySelf'),
+    msg: document.getElementById('readMsg').textContent,
+  }))
+  ok(/✓/.test(recDone.st) && recDone.self, `录音完成显示 ✓ + 可回放（${recDone.st}）`)
+
+  /* ③ 听写：A 卷 */
+  await page.click('#toDictate')
+  await wait(450)
+  const d0 = await page.evaluate(() => ({
+    shown: !document.getElementById('dictateStep').hidden,
     stage: document.getElementById('stageName').textContent,
     listenShown: !document.getElementById('listenCard').hidden,
     zhHidden: document.getElementById('zhCard').hidden,
-    text: document.getElementById('dictateStep').innerText,
-  }))
-  ok(dictOn.studyHidden && dictOn.dictShown && dictOn.step2 === 'on', '进入「② 听写」')
-  ok(/A 卷/.test(dictOn.stage) && dictOn.listenShown && dictOn.zhHidden, '先做 A 卷（听音写），B 卷（看中文写）整块藏着')
-  ok(!/bathroom|nod|invite/.test(dictOn.text.toLowerCase()) && !/浴室|点头|邀请/.test(dictOn.text), '听写界面不显英文词、也不提前露 B 卷的中文')
-  ok(await page.evaluate(() => document.getElementById('toPhotoA').disabled), '没播完前「去拍 A 卷」是灰的')
-  ok(await page.evaluate(() => document.getElementById('roundCode').textContent === 'AB12' && document.getElementById('roundCodeB').textContent === 'WXYZ'), '页头显示 A 码 AB12 / B 码 WXYZ')
-
-  await page.click('#playAll')
-  await wait(1600)
-  const played = await page.evaluate(() => ({
-    dis: document.getElementById('toPhotoA').disabled,
-    no: document.getElementById('playNo').textContent,
-  }))
-  ok(!played.dis && played.no === '✓', `听音全部播完才解锁拍 A 卷（${played.no}）`)
-
-  /* ③ 拍 A 卷交卷：只回执，不公布任何对错/拼写（防做 B 卷时照抄） */
-  await page.click('#toPhotoA')
-  await wait(300)
-  ok(await page.evaluate(() => !document.getElementById('photoStep').hidden
-    && /A 卷 · 听音写/.test(document.getElementById('phPart').textContent)
-    && /AB12/.test(document.getElementById('phNote').innerText)), '进入拍照 · A 卷（听音写），提示要看清 A 码 AB12')
-  const inputA = await page.$('#fileInput')
-  await inputA.uploadFile(OUT + '/_shots/u6v3-listen.png')
-  await wait(500)
-  ok(await page.evaluate(() => !document.getElementById('submitPhoto').disabled), '选图后可以提交 A 卷')
-  await page.click('#submitPhoto')
-  await wait(900)
-
-  ok(gradeBodies.length === 1, `A 卷判题请求 1 次（${gradeBodies.length}）`)
-  const g0 = gradeBodies[0]
-  ok(g0.kind === 'daily' && g0.part === 'listen' && g0.studentId === 'p1' && g0.day === DAY && g0.round === 0, 'A 卷请求 part=listen + studentId/day/round')
-  ok(/^data:image\/jpeg;base64,/.test(g0.image || ''), 'A 卷照片压成 jpeg dataURL')
-  const afterA = await page.evaluate(() => ({
-    html: document.getElementById('resultBox').innerText,
-    cardHidden: document.getElementById('photoCard').hidden,
-    toZh: !!document.getElementById('toZhBtn'),
-    zhHidden: document.getElementById('zhCard').hidden,
-    storage: JSON.parse(localStorage.getItem('eng-dict-v1:p1')),
-  }))
-  ok(/A 卷（听音写）已收到/.test(afterA.html) && afterA.toZh && afterA.cardHidden, 'A 卷交完只回执 + 提示交给家长 → 开始 B 卷')
-  const receipt = afterA.html.replace('✓ A 卷（听音写）已收到', '')
-  ok(!/两向都过|罚写|本轮成绩|工整分|✓ 听|✗/.test(receipt) && !words.some(w => receipt.toLowerCase().includes(w)), 'A 卷回执不露任何对错/正确拼写/成绩')
-  ok(!afterA.storage.wordState.bathroom && !afterA.storage.wordState.nod, 'A 卷交完还没动本机词状态（等 B 卷合并判）')
-  ok(afterA.zhHidden, 'A 卷交完 B 卷仍藏着（要点「开始 B 卷」）')
-
-  /* 点「开始 B 卷」（家长收走 A 卷后）→ 看中文写 */
-  await page.click('#toZhBtn')
-  await wait(350)
-  const stageB = await page.evaluate(() => ({
-    dictated: !document.getElementById('dictateStep').hidden,
-    listenHidden: document.getElementById('listenCard').hidden,
-    zhShown: !document.getElementById('zhCard').hidden,
-    stage: document.getElementById('stageName').textContent,
-    zhRows: [...document.querySelectorAll('#zhList .zhRow')].map(x => x.innerText.replace(/\s+/g, ' ').trim()),
-    toPhotoDisabled: document.getElementById('toPhoto').disabled,
-    toPhotoText: document.getElementById('toPhoto').textContent,
-  }))
-  ok(stageB.dictated && stageB.listenHidden && stageB.zhShown && /B 卷/.test(stageB.stage), '切到 B 卷（看中文写）：A 卷界面藏起来')
-  ok(stageB.zhRows.length === 10 && stageB.zhRows.some(x => /^11\b/.test(x) || x.startsWith('11')) && stageB.zhRows.some(x => x.includes('浴室')), `看中文列表 10 行、题号 11 起（首行 ${stageB.zhRows[0]}）`)
-  ok(!stageB.toPhotoDisabled && /B 卷/.test(stageB.toPhotoText), 'B 卷不用再等播放，写完即可去拍 B 卷')
-
-  /* 拍 B 卷 → 合并判分 */
-  await page.click('#toPhoto')
-  await wait(300)
-  ok(await page.evaluate(() => /B 卷 · 看中文写/.test(document.getElementById('phPart').textContent)
-    && /WXYZ/.test(document.getElementById('phNote').innerText)), '进入拍照 · B 卷（看中文写），提示 B 码 WXYZ')
-  const inputB = await page.$('#fileInput')
-  await inputB.uploadFile(OUT + '/_shots/u6v3-listen.png')
-  await wait(500)
-  await page.click('#submitPhoto')
-  await wait(900)
-
-  ok(gradeBodies.length === 2 && gradeBodies[1].part === 'zh' && gradeBodies[1].round === 0, `B 卷提交 part=zh（实到 ${gradeBodies.map(b => b.part).join(',')}）`)
-  const res1 = await page.evaluate(() => ({
-    html: document.getElementById('resultBox').innerText,
-    msg: document.getElementById('photoMsg').textContent,
-    storage: JSON.parse(localStorage.getItem('eng-dict-v1:p1')),
-  }))
-  ok(/本轮成绩：第 1 轮/.test(res1.html) && /两向都过/.test(res1.html), 'B 卷交完才出结果卡（第 1 轮 / 两向都过）')
-  ok(/8/.test(res1.html) && /10/.test(res1.html) && /听音写/.test(res1.html) && /看中文写/.test(res1.html), '显示 8/10 与听音写/看中文写分列')
-  ok(/已记录/.test(res1.msg) && /2 个错词已进错词本/.test(res1.msg), `提示本轮已记录 + 错词入库：${res1.msg}`)
-  const ws = res1.storage.wordState
-  ok(ws.bathroom && ws.bathroom.S >= 8 && ws.bathroom.due === '2026-12-22', `两向都过：S≥8、due+3（实到 S=${ws.bathroom?.S} due=${ws.bathroom?.due}）`)
-  ok(ws.nod && ws.nod.S === 1 && ws.nod.due === '2026-12-20' && ws.nod.lapses === 1 && ws.nod.d === DAY, `错的：S=1、due=明天、lapses+1、d=今天（nod S=${ws.nod?.S} due=${ws.nod?.due} lapses=${ws.nod?.lapses}）`)
-  ok(res1.storage.spellMiss && res1.storage.spellMiss.nod === DAY && res1.storage.spellMiss.invite === DAY, '错词写进 spellMiss')
-  ok(!res1.storage.spellMiss.bathroom, '对的词不写 spellMiss')
-  ok(ws.keepme && ws.keepme.S === 12, '本机已有词状态没被破坏')
-
-  /* ④ 第 2 轮 → 完成（同样是 A 卷 → B 卷 两张卷） */
-  ok(await page.evaluate(() => !!document.getElementById('nextRoundBtn')), '第 1 轮拿到「开始第 2 轮」按钮')
-  await page.click('#nextRoundBtn')
-  await wait(400)
-  const r2 = await page.evaluate(() => ({
-    shown: !document.getElementById('dictateStep').hidden,
-    no: document.getElementById('roundNo').textContent,
     codeA: document.getElementById('roundCode').textContent,
     codeB: document.getElementById('roundCodeB').textContent,
-    dis: document.getElementById('toPhotoA').disabled,
-    listenShown: !document.getElementById('listenCard').hidden,
-    zhHidden: document.getElementById('zhCard').hidden,
+    label: document.getElementById('attemptLabel').textContent,
+    text: document.getElementById('dictateStep').innerText,
+    toDis: document.getElementById('toPhotoA').disabled,
   }))
-  ok(r2.shown && r2.no === '2' && r2.codeA === 'CD34' && r2.codeB === 'HJKL' && r2.dis, `第 2 轮：题号 2、A 码 CD34 / B 码 HJKL、重新锁住（${r2.no}/${r2.codeA}/${r2.codeB}）`)
-  ok(r2.listenShown && r2.zhHidden, '第 2 轮也先做 A 卷（听音写）')
+  ok(d0.shown && /A 卷/.test(d0.stage) && d0.listenShown && d0.zhHidden, '进入听写：先 A 卷（听音写），B 卷藏着')
+  ok(d0.codeA === 'AB12' && d0.codeB === 'WXYZ' && /第 1 遍/.test(d0.label), `页头 A 码 AB12 / B 码 WXYZ / ${d0.label}`)
+  ok(d0.toDis, '没播完前「去拍 A 卷」是灰的')
+  ok(!/bathroom|nod|invite/.test(d0.text.toLowerCase()) && !/浴室|点头|邀请/.test(d0.text), '听写界面不显英文词、也不提前露 B 卷的中文')
   await page.click('#playAll')
-  await wait(1600)
+  await wait(1700)
+  ok(await page.evaluate(() => document.getElementById('playNo').textContent === '✓' && !document.getElementById('toPhotoA').disabled), '听音全部播完才解锁拍 A 卷')
   await page.click('#toPhotoA')
-  await wait(250)
-  await (await page.$('#fileInput')).uploadFile(OUT + '/_shots/u6v3-listen.png')
-  await wait(450)
-  await page.click('#submitPhoto')
-  await wait(850)
-  ok(gradeBodies.length === 3 && gradeBodies[2].part === 'listen' && gradeBodies[2].round === 1, `第 2 轮 A 卷带 round=1 / listen（实到 ${gradeBodies[2]?.round}/${gradeBodies[2]?.part}）`)
+  await wait(280)
+  ok(await page.evaluate(() => !document.getElementById('photoStep').hidden && /A 卷 · 听音写/.test(document.getElementById('phPart').textContent) && /AB12/.test(document.getElementById('phNote').innerText)), '进入拍照 · A 卷，提示 A 码 AB12')
+  await uploadAndSubmit(page, OUT + '/_shots/u6v3-listen.png')
+  const gA = gradeBodies[gradeBodies.length - 1]
+  ok(gA.action === 'a-photo' && gA.attempt === 0 && /^data:image\/jpeg;base64,/.test(gA.image || ''), 'A 卷照片上传（action=a-photo, attempt=0）')
+  const afterA = await page.evaluate(() => ({
+    receipt: document.getElementById('receiptBox').innerText,
+    cardHidden: document.getElementById('photoCard').hidden,
+    zhHidden: document.getElementById('zhCard').hidden,
+    toZh: !!document.getElementById('toZhBtn'),
+  }))
+  ok(/A 卷（听音写）照片已交/.test(afterA.receipt) && afterA.toZh && afterA.cardHidden, 'A 卷交完只回执 + 「交给家长收走 → 开始 B 卷」')
+  ok(!/两向都过|罚写|✓|✗/.test(afterA.receipt.replace('✓ A 卷（听音写）照片已交', '')) && !ALLW.some(w => afterA.receipt.toLowerCase().includes(w)), 'A 卷回执不露任何答案/对错')
+  ok(afterA.zhHidden, 'A 卷交完 B 卷仍藏着')
+
+  /* B 卷 */
   await page.click('#toZhBtn')
   await wait(300)
+  const dB = await page.evaluate(() => ({
+    listenedHidden: document.getElementById('listenCard').hidden,
+    zhShown: !document.getElementById('zhCard').hidden,
+    rows: [...document.querySelectorAll('#zhList .zhRow')].map(x => x.innerText.replace(/\s+/g, ' ').trim()),
+    toDis: document.getElementById('toPhoto').disabled,
+  }))
+  ok(dB.listenedHidden && dB.zhShown && dB.rows.length === 10 && dB.rows.some(x => /^11\b/.test(x)) && dB.rows.some(x => x.includes('浴室')), `切到 B 卷看中文写：10 行题号 11 起（${dB.rows[0]}）`)
+  ok(!dB.toDis, 'B 卷不用再等播放')
   await page.click('#toPhoto')
-  await wait(250)
-  await (await page.$('#fileInput')).uploadFile(OUT + '/_shots/u6v3-listen.png')
-  await wait(450)
-  await page.click('#submitPhoto')
-  await wait(850)
-  ok(gradeBodies.length === 4 && gradeBodies[3].part === 'zh' && gradeBodies[3].round === 1, `第 2 轮 B 卷带 round=1 / zh（实到 ${gradeBodies[3]?.round}/${gradeBodies[3]?.part}）`)
-  const res2 = await page.evaluate(() => ({ html: document.getElementById('resultBox').innerText, msg: document.getElementById('photoMsg').textContent }))
-  ok(/本轮成绩：第 2 轮/.test(res2.html) && /今天已完成/.test(res2.html), '第 2 轮结果给「今天已完成」')
-  await page.evaluate(() => {
-    const b = [...document.querySelectorAll('#resultBox button')].find(x => /今天已完成/.test(x.textContent))
-    if (b) b.click()
-  })
-  await wait(300)
-  const done = await page.evaluate(() => ({ shown: !document.getElementById('doneStep').hidden, t: document.getElementById('doneTitle').textContent }))
-  ok(done.shown && /今天.*完成了/.test(done.t), `完成卡：${done.t}`)
+  await wait(280)
+  ok(await page.evaluate(() => /B 卷 · 看中文写/.test(document.getElementById('phPart').textContent) && /WXYZ/.test(document.getElementById('phNote').innerText)), '进入拍照 · B 卷，提示 B 码 WXYZ')
+  await uploadAndSubmit(page, OUT + '/_shots/u6v3-listen.png')
+  const gB = gradeBodies[gradeBodies.length - 1]
+  ok(gB.action === 'b-photo' && gB.attempt === 0, 'B 卷照片上传（action=b-photo）')
 
-  /* ⑤ 家长端打印：A/B 两张卷分开打 */
-  await page.click('#parentEntry')
+  /* ④ 自己判 */
+  const self0 = await page.evaluate(() => ({
+    shown: !document.getElementById('selfStep').hidden,
+    rowsA: document.querySelectorAll('#selfAList .sfRow').length,
+    rowsB: document.querySelectorAll('#selfBList .sfRow').length,
+    wordsA: [...document.querySelectorAll('#selfAList .sfWord')].map(x => x.textContent),
+    wordsB: [...document.querySelectorAll('#selfBList .sfWord')].map(x => x.textContent),
+    dis: document.getElementById('submitSelf').disabled,
+    hint: document.getElementById('selfHint').textContent,
+  }))
+  ok(self0.shown && self0.rowsA === 10 && self0.rowsB === 10, '交完 B 卷进「自己判」：A/B 各 10 行答案')
+  ok(self0.dis && /还有 20 格/.test(self0.hint), '没点完不能交（默认空白，不预选对）')
+  const att0 = attempts[0]
+  const kAInvite = att0.listen.indexOf(2)  // invite 听音写判错
+  const kBNod = att0.zh.indexOf(1)         // nod 看中文写判错
+  ok(self0.wordsA[kAInvite] === 'invite' && self0.wordsB[kBNod] === 'nod', `自判表按题序排：A第${kAInvite + 1}题 invite / B第${kBNod + 1}题 nod`)
+  await page.evaluate((kA, kB) => {
+    document.querySelectorAll('#selfAList .sfRow').forEach((row, k) => row.querySelector(k === kA ? '.sfBtn.bad' : '.sfBtn.ok').click())
+    document.querySelectorAll('#selfBList .sfRow').forEach((row, k) => row.querySelector(k === kB ? '.sfBtn.bad' : '.sfBtn.ok').click())
+  }, kAInvite, kBNod)
+  await wait(150)
+  ok(await page.evaluate(() => !document.getElementById('submitSelf').disabled && /还有 0 格/.test(document.getElementById('selfHint').textContent)), '20 格点完解锁「交判分结果」')
+  await page.click('#submitSelf')
+  await wait(900)
+  const sg = gradeBodies[gradeBodies.length - 1]
+  ok(sg.action === 'self-grade' && sg.attempt === 0 && sg.marksA.length === 10 && sg.marksB.length === 10
+    && sg.marksA[kAInvite] === false && sg.marksB[kBNod] === false && sg.marksA.filter(Boolean).length === 9,
+    '自判提交带 marksA/marksB（10 位布尔，invite 听音错、nod 看中文错）')
+  const res1 = await page.evaluate(() => ({
+    shown: !document.getElementById('resultStep').hidden,
+    html: document.getElementById('resultBox').innerText,
+    storage: JSON.parse(localStorage.getItem('eng-dict-v1:p1')),
+  }))
+  ok(res1.shown && /正式成绩/.test(res1.html) && /两向都过/.test(res1.html), '出结果卡：正式成绩')
+  ok(/8/.test(res1.html) && /10/.test(res1.html) && /罚写/.test(res1.html) && /10/.test(res1.html), '显示 8/10 两向都过 + 罚写 10 遍（2 词×5）')
+  ok(/正式成绩已记录/.test(res1.html) && /2 个错词已进错词本/.test(res1.html), '提示正式成绩已记录 + 2 错词进错词本')
+  const ws = res1.storage.wordState
+  ok(ws.bathroom && ws.bathroom.S >= 8 && ws.bathroom.due === addDays(DAY, 3), `两向都过：S≥8、due+3（S=${ws.bathroom?.S} due=${ws.bathroom?.due}）`)
+  ok(ws.nod && ws.nod.S === 1 && ws.nod.due === addDays(DAY, 1) && ws.nod.lapses === 1 && ws.nod.d === DAY, `错的：S=1、due=明天、lapses+1（nod S=${ws.nod?.S} due=${ws.nod?.due} lapses=${ws.nod?.lapses}）`)
+  ok(res1.storage.spellMiss && res1.storage.spellMiss.nod === DAY && res1.storage.spellMiss.invite === DAY && !res1.storage.spellMiss.bathroom, '错词进 spellMiss，对的不进')
+  ok(ws.keepme && ws.keepme.S === 12, '本机已有词状态没被破坏')
+
+  /* 换顺序再练一遍（加练，不计分） */
+  ok(await page.evaluate(() => /换顺序再练一遍（不计分）/.test(document.getElementById('restartBtn')?.textContent || '')), '结果卡有「换顺序再练一遍（不计分）」')
+  await page.click('#restartBtn')
+  await wait(700)
+  const r2 = await page.evaluate(() => ({
+    study: !document.getElementById('studyStep').hidden,
+    title: document.getElementById('studyTitle').textContent,
+    first: (document.querySelector('.wordCard .wcWord') || {}).textContent || '',
+    order: Array.from(document.querySelectorAll('.wordCard .wcWord')).map(x => x.textContent.replace(/\s.*$/, '')),
+    cur: PACK.cur.attempt,
+  }))
+  ok(r2.study && /加练第 1 遍/.test(r2.title) && r2.cur === 1, `重新开始 → 回到「① 学」加练第 1 遍（${r2.title}）`)
+  ok(r2.order.length === 10 && r2.order.join(',') !== att0.study.map(i => pack.words[i].word).join(','), '重开后学习词序被打乱（与第 1 遍不同）')
+  ok(attempts[1].code === 'CD34' && attempts[1].zhCode === 'HJKL', '重开后 A/B 码换成新的')
+
+  // 加练一遍：快速走完（全对）
+  await page.evaluate(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms))
+    for (const b of [...document.querySelectorAll('.wcPlay')]) { b.click(); await wait(45); b.click(); await wait(45) }
+  })
+  await wait(350)
+  await page.click('#goRead'); await wait(300)
+  await page.click('#hideEn'); await wait(200)
+  await page.click('#toDictate'); await wait(450)
+  const d2 = await page.evaluate(() => ({ a: document.getElementById('roundCode').textContent, b: document.getElementById('roundCodeB').textContent, label: document.getElementById('attemptLabel').textContent }))
+  ok(d2.a === 'CD34' && d2.b === 'HJKL' && /加练第 1 遍/.test(d2.label), `加练页头：CD34 / HJKL / ${d2.label}`)
+  await page.click('#playAll'); await wait(1700)
+  await page.click('#toPhotoA'); await wait(250)
+  await uploadAndSubmit(page, OUT + '/_shots/u6v3-listen.png')
+  await page.click('#toZhBtn'); await wait(300)
+  await page.click('#toPhoto'); await wait(250)
+  await uploadAndSubmit(page, OUT + '/_shots/u6v3-listen.png')
+  await page.evaluate(() => {
+    document.querySelectorAll('#selfAList .sfRow').forEach(row => row.querySelector('.sfBtn.ok').click())
+    document.querySelectorAll('#selfBList .sfRow').forEach(row => row.querySelector('.sfBtn.ok').click())
+  })
+  await wait(150)
+  await page.click('#submitSelf'); await wait(850)
+  const res2 = await page.evaluate(() => ({ html: document.getElementById('resultBox').innerText, storage: JSON.parse(localStorage.getItem('eng-dict-v1:p1')) }))
+  ok(/加练结果/.test(res2.html) && /不计正式成绩/.test(res2.html) && /10\b/.test(res2.html), '加练结果：10/10，标明不计正式成绩')
+  ok(res2.storage.wordState.nod.lapses === 1 && res2.storage.wordState.nod.S === 1, '加练全对也不改本机词状态（nod lapses 仍 1）')
+  ok(await page.evaluate(() => PACK.cur.attempt === 1 && /再换顺序练一遍（不计分）/.test(document.getElementById('restartBtn')?.textContent || '')), '加练完还能再练一遍（attempt 2 额度）')
+
+  /* 家长端：回看 / 录音 / 核对改判 / 按日期 */
+  await page.evaluate(() => {
+    // 从结果页回首页？不，直接点右上角家长入口
+    document.getElementById('parentEntry').click()
+  })
   await wait(250)
   ok(await page.evaluate(() => !document.getElementById('pinModal').hidden), '家长入口弹解锁框')
   await page.type('#pinInput', PIN)
   await page.click('#pinOk')
-  await wait(350)
+  await wait(700)
   const par = await page.evaluate(() => ({
     panel: !document.getElementById('parentPanel').hidden,
+    readHtml: document.getElementById('pvReadBox').innerText,
+    audioSrc: [...document.querySelectorAll('#pvReadBox audio')].map(a => a.getAttribute('src')),
+    blocks: document.querySelectorAll('#pvGradeBox .pvBlock').length,
+    imgs: [...document.querySelectorAll('#pvGradeBox img.pvImg')].map(i => i.getAttribute('src')),
+    badge0: (document.querySelector('.pvBlock[data-att="0"] .pvBadge') || {}).textContent || '',
+    badge1: (document.querySelector('.pvBlock[data-att="1"] .pvBadge') || {}).textContent || '',
     btns: [...document.querySelectorAll('#pBtns button')].map(b => b.textContent),
-    sheets: [...document.querySelectorAll('#printArea .psheet')].map(s => ({
-      kind: s.dataset.pkind, round: s.dataset.round || '',
-      plines: s.querySelectorAll('.pline').length,
-      rows: s.querySelectorAll('.prow').length,
-      items: s.querySelectorAll('.pitem').length,
-      text: s.innerText,
-    })),
-    words: document.getElementById('pWords').innerText,
+    gradeText: document.getElementById('pvGradeBox').innerText,
   }))
   ok(par.panel, '解锁后显示家长面板')
-  ok(par.btns.length === 7 && /练习纸/.test(par.btns[0]) && /第 1 轮 · A 卷/.test(par.btns[1]) && /第 1 轮 · B 卷/.test(par.btns[2])
-    && /第 2 轮 · A 卷/.test(par.btns[3]) && /第 2 轮 · B 卷/.test(par.btns[4]) && /句子填空/.test(par.btns[5]) && /全部/.test(par.btns[6]),
-    `打印按钮 7 个（${par.btns.join(' | ')}）`)
-  ok(/AB12/.test(par.btns[1]) && /WXYZ/.test(par.btns[2]) && /CD34/.test(par.btns[3]) && /HJKL/.test(par.btns[4]), '按钮上标出每轮 A 码 / B 码')
-  const learn = par.sheets.find(s => s.kind === 'learn')
-  const a0 = par.sheets.find(s => s.kind === 'dictA' && s.round === '0')
-  const b0 = par.sheets.find(s => s.kind === 'dictB' && s.round === '0')
-  const a1 = par.sheets.find(s => s.kind === 'dictA' && s.round === '1')
-  const b1 = par.sheets.find(s => s.kind === 'dictB' && s.round === '1')
-  const sent = par.sheets.find(s => s.kind === 'sent')
-  ok(!!learn && par.sheets.length === 6, `打印区 6 张纸：练习纸 + 每轮 A/B 各一张 + 句子（${par.sheets.map(s => s.kind + s.round).join(',')}）`)
-  ok(learn && learn.plines === 50 && words.every(w => learn.text.includes(w)), `练习纸每词 5 行（英3中2）×10=50，且 10 词全在（${learn?.plines}）`)
-  ok(a0 && a0.rows === 10 && /今日码：AB12/.test(a0.text) && /A 卷（听音写）/.test(a0.text), `第 1 轮 A 卷：10 行 + 今日码 AB12（${a0?.rows}）`)
-  ok(a1 && a1.rows === 10 && /今日码：CD34/.test(a1.text), `第 2 轮 A 卷：10 行 + 今日码 CD34（${a1?.rows}）`)
-  ok(b0 && b0.rows === 10 && /今日码：WXYZ/.test(b0.text) && /B 卷（看中文写）/.test(b0.text) && b0.text.includes(cns[0]), `第 1 轮 B 卷：10 行 + 中文 + 今日码 WXYZ（${b0?.rows}）`)
-  ok(b1 && b1.rows === 10 && /今日码：HJKL/.test(b1.text), `第 2 轮 B 卷：10 行 + 今日码 HJKL（${b1?.rows}）`)
-  ok(!words.some(w => new RegExp('\\b' + w + '\\b', 'i').test(a0.text)) && !words.some(w => new RegExp('\\b' + w + '\\b', 'i').test(b0.text)), 'A 卷 / B 卷纸上都不出现英文答案')
-  ok(/交给家长收走/.test(a0.text) && /A 卷/.test(b0.text) && /收走/.test(b0.text), 'A 卷印「交给家长收走」，B 卷印「A 卷收走后再拿」')
-  ok(par.words.includes(words[0]) && par.words.includes(cns[0]), '家长面板显示今日词与中文')
-  ok(sent && sent.items === 5 && /选词/.test(sent.text) && /bathroom/.test(sent.text) && /________/.test(sent.text), `周末句子填空（选词）5 句 + 挖空 + 选词框（${sent?.items}）`)
-  const pSent = await page.evaluate(() => (document.getElementById('pSents') || {}).innerText || '')
-  ok(/句子填空答案/.test(pSent) && /I nod to him\./.test(pSent), '家长面板有句子填空答案')
+  ok(par.blocks === 2 && /待核对/.test(par.badge0) && /待核对/.test(par.badge1), '回看列出 2 遍（第 1 遍·正式 / 加练第 1 遍），都标「待核对」')
+  ok(par.imgs.length === 4 && par.imgs.some(s => /slot=a/.test(s)) && par.imgs.some(s => /slot=b/.test(s)), '每遍 A/B 卷照片都显示（4 张 → /api/daily-media）')
+  ok(par.readHtml.includes(readOpen.firstWord) && par.audioSrc.length === 1 && /word=/.test(par.audioSrc[0]), `录音回放列出 ${readOpen.firstWord} 且带 audio 播放器`)
+  ok(par.btns.length === 5 && /练习纸/.test(par.btns[0]) && /A 卷/.test(par.btns[1]) && /B 卷/.test(par.btns[2]) && /句子填空/.test(par.btns[3]) && /全部打印/.test(par.btns[4]), `打印按钮 5 个（${par.btns.join(' | ')}）`)
+  ok(/CD34/.test(par.btns[1]) && /HJKL/.test(par.btns[2]) && /加练 1/.test(par.btns[1]), '打印按钮按当前遍次（加练 1 · CD34/HJKL）')
+  ok(/第 1 遍 · 正式/.test(par.gradeText) && /加练第 1 遍/.test(par.gradeText), '回看里两遍标题正确')
+
+  // 家长改判：第 1 遍里 nod（B 卷第 kBNod+1 题）孩子判错，家长改成对
+  await page.evaluate((k) => {
+    const b = document.querySelector('.pvBlock[data-att="0"]')
+    const row = b.querySelectorAll('table.gt tr')
+    // 表头 1 行 + A 10 行 + B 10 行；B 的第 k 行 = 1+10+k
+    const tr = row[1 + 10 + k]
+    tr.querySelector('.pvBtn.ok').click()
+  }, kBNod)
+  await page.evaluate(() => document.querySelector('[data-save="0"]').click())
+  await wait(900)
+  ok(auditBodies.length === 1 && auditBodies[0].attempt === 0 && auditBodies[0].marksB[kBNod] === true, '家长改判提交（attempt=0，nod 看中文改成 ✓）')
+  const afterAudit = await page.evaluate(() => ({
+    badge0: (document.querySelector('.pvBlock[data-att="0"] .pvBadge') || {}).textContent || '',
+    badge1: (document.querySelector('.pvBlock[data-att="1"] .pvBadge') || {}).textContent || '',
+  }))
+  ok(/已核对/.test(afterAudit.badge0) && /改了 1 处/.test(afterAudit.badge0) && /待核对/.test(afterAudit.badge1), `改判后：第 1 遍「${afterAudit.badge0}」，加练仍「${afterAudit.badge1}」`)
+
+  // 按日期翻：前一天 → 空；后一天 → 回到今天
+  await page.click('#pvPrev')
+  await wait(500)
+  const prevDayText = await page.evaluate(() => ({
+    date: document.getElementById('pvDate').value,
+    grade: document.getElementById('pvGradeBox').innerText,
+    read: document.getElementById('pvReadBox').innerText,
+  }))
+  ok(prevDayText.date === '2026-12-19' && /这天没有听写记录/.test(prevDayText.grade) && /这天没有录音/.test(prevDayText.read), '◀ 前一天 → 2026-12-19：没有记录/没有录音')
+  await page.click('#pvNext')
+  await wait(500)
+  ok(await page.evaluate(() => document.getElementById('pvDate').value === '2026-12-20' && /第 1 遍 · 正式/.test(document.getElementById('pvGradeBox').innerText)), '后一天 ▶ 回到 2026-12-20 有记录')
+  await page.evaluate(() => { document.getElementById('pvDate').value = '2026-12-18'; document.getElementById('pvDate').dispatchEvent(new Event('change')) })
+  await wait(500)
+  ok(await page.evaluate(() => /这天没有听写记录/.test(document.getElementById('pvGradeBox').innerText)), '指定日期 2026-12-18 → 空记录')
+
+  /* 打印（当前这一遍 = 加练 1） */
+  const sheets = await page.evaluate(() => [...document.querySelectorAll('#printArea .psheet')].map(s => ({
+    kind: s.dataset.pkind,
+    plines: s.querySelectorAll('.pline').length,
+    prow: s.querySelectorAll('.prow').length,
+    pw: s.querySelectorAll('.prow.pw').length,
+    rows: s.querySelectorAll('.pg4').length,
+    items: s.querySelectorAll('.pitem').length,
+    text: s.innerText,
+  })))
+  const learn = sheets.find(s => s.kind === 'learn'), dA = sheets.find(s => s.kind === 'dictA'), dB2 = sheets.find(s => s.kind === 'dictB'), sent = sheets.find(s => s.kind === 'sent')
+  ok(sheets.length === 4 && !!learn && !!dA && !!dB2 && !!sent, `打印区 4 张纸：练习 + A + B + 句子（${sheets.map(s => s.kind).join(',')}）`)
+  ok(learn.plines === 50 && ALLW.every(w => learn.text.includes(w)), '练习纸 10 词×5 行=50 行，10 词全在')
+  ok(dA.rows === 10 + 8 && dA.pw === 8 && /罚写区/.test(dA.text) && /加练第 1 遍/.test(dA.text) && /今日码：CD34/.test(dA.text), `A 卷：10 题 + 罚写区 8 行 + 加练第 1 遍 + CD34（rows=${dA.rows} pw=${dA.pw}）`)
+  ok(dB2.rows === 10 + 8 && dB2.pw === 8 && /看中文写/.test(dB2.text) && /今日码：HJKL/.test(dB2.text) && dB2.text.includes('浴室'), 'B 卷：10 题带中文 + 罚写区 + HJKL')
+  ok(!ALLW.some(w => new RegExp('\\b' + w + '\\b', 'i').test(dA.text)) && !ALLW.some(w => new RegExp('\\b' + w + '\\b', 'i').test(dB2.text)), 'A / B 卷纸上都不出现英文答案')
+  ok(sent && sent.items === 5, '周末句子填空 5 句')
   await page.evaluate(() => { document.body.className = 'print-all' })
   await page.pdf({ path: OUT + '/_shots/daily-print-all.pdf', format: 'A4', printBackground: false })
   await page.evaluate(() => { document.body.className = '' })
   const pdf = fs.readFileSync(OUT + '/_shots/daily-print-all.pdf')
   const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length
-  ok(pages === 6, `全部打印 6 页（练习纸 1 + 每轮 A/B 各一页 ×2 轮 + 句子 1；实到 ${pages}）`)
+  ok(pages === 4, `全部打印 4 页（练习 + A + B + 句子；实到 ${pages}）`)
   await page.screenshot({ path: OUT + '/_shots/daily-parent.png' })
+  await page.close()
+
+  /* ── 工作日 5 词：认读区 + 铺满 + 3 页 ── */
+  MODE = 'weekday'
+  setupPack()
+  const p2 = await makePage()
+  await p2.goto(BASE + '/paper/daily.html', { waitUntil: 'domcontentloaded', timeout: 30000 })
+  await wait(600)
+  const wd0 = await p2.evaluate(() => ({
+    cards: document.querySelectorAll('.wordCard').length,
+    title: document.getElementById('pgTitle').textContent,
+  }))
+  ok(wd0.cards === 5 && /平日 5 词/.test(wd0.title), `工作日：5 个词卡 / ${wd0.title}`)
+  // 直接开家长面板（不用走完整流程）：点家长入口输码
+  await p2.click('#parentEntry'); await wait(250)
+  await p2.type('#pinInput', PIN); await p2.click('#pinOk'); await wait(800)
+  const wd = await p2.evaluate(() => ({
+    btns: [...document.querySelectorAll('#pBtns button')].map(b => b.textContent),
+    sheets: [...document.querySelectorAll('#printArea .psheet')].map(s => ({
+      kind: s.dataset.pkind,
+      plines: s.querySelectorAll('.pline').length,
+      prev: s.querySelectorAll('.prevRow').length,
+      prow: s.querySelectorAll('.prow').length,
+      pw: s.querySelectorAll('.prow.pw').length,
+      rows: s.querySelectorAll('.pg4').length,
+      text: s.innerText,
+    })),
+    pWords: document.getElementById('pWords').innerText,
+  }))
+  ok(wd.btns.length === 3 && /练习纸/.test(wd.btns[0]) && /认读区/.test(wd.btns[0]) && /A 卷/.test(wd.btns[1]) && /B 卷/.test(wd.btns[2]), `工作日打印按钮 3 个（${wd.btns.join(' | ')}）`)
+  ok(wd.sheets.length === 3, `工作日 3 张纸：练习 + A + B（${wd.sheets.map(s => s.kind).join(',')}）`)
+  const wLearn = wd.sheets.find(s => s.kind === 'learn'), wA = wd.sheets.find(s => s.kind === 'dictA'), wB = wd.sheets.find(s => s.kind === 'dictB')
+  ok(wLearn.plines === 25 && wLearn.prev === 8 && /今日不考/.test(wLearn.text) && /不加入本次听写/.test(wLearn.text), `工作日练习页：5 词×5 行=25 + 认读区 8 行整页铺满（prev=${wLearn.prev}）`)
+  ok(review8.every(r => wLearn.text.includes(r.word)) && review8.every(r => wLearn.text.includes(r.cn)), '认读区 8 词（旧单元/错词库）都印在练习页上')
+  ok(ALLW.slice(0, 5).every(w => wLearn.text.includes(w)) && /旧词/.test(wLearn.text), '练习页含今日 5 词 + 认读区旧词')
+  ok(wA.rows === 5 + 10 && wA.pw === 10 && /第 1 遍/.test(wA.text) && wA.text.includes('罚写区'), `工作日 A 卷：5 题（放大）+ 罚写区 10 行铺满（rows=${wA.rows}）`)
+  ok(wB.rows === 5 + 10 && wB.pw === 10 && wB.text.includes('浴室'), '工作日 B 卷：5 题带中文（放大）+ 罚写区 10 行')
+  ok(/今日不考·认读区/.test(wd.pWords), '家长面板词表也标出认读区')
+  await p2.evaluate(() => { document.body.className = 'print-all' })
+  await p2.pdf({ path: OUT + '/_shots/daily-print-weekday.pdf', format: 'A4', printBackground: false })
+  await p2.evaluate(() => { document.body.className = '' })
+  const pdf2 = fs.readFileSync(OUT + '/_shots/daily-print-weekday.pdf')
+  const pages2 = (pdf2.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length
+  ok(pages2 === 3, `工作日全部打印 3 页（练习 1 + A 1 + B 1；实到 ${pages2}）`)
+  await p2.close()
 } catch (e) {
-  console.log('  [脚本中断]', String(e && e.stack || e).slice(0, 800))
-  fails.push('脚本中断：' + String(e).slice(0, 200))
+  console.log('  [脚本中断]', String(e && e.stack || e).slice(0, 900))
+  fails.push('脚本中断：' + String(e).slice(0, 240))
 } finally {
   await browser.close()
 }

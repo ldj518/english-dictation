@@ -73,7 +73,7 @@ export default function Hall() {
           <button className="btn ghost sm" style={{ flex: '1 1 46%' }} onClick={() => nav('/print/plan')}>📄 今日纸质卷</button>
           <button className="btn ghost sm" style={{ flex: '1 1 46%' }} onClick={() => nav('/listen/plan')}>📄 纸听一遍</button>
           <button className="btn ghost sm" style={{ flex: '1 1 46%' }} onClick={() => nav('/paper/plan')}>📷 纸质批改</button>
-         <a className="btn ghost sm" style={{ flex: '1 1 100%', textDecoration: 'none' }} href="/paper/daily.html">📝 今日听写练习（平日 5 词 / 周末 10 词两轮 · 拍照交卷）</a>
+         <a className="btn ghost sm" style={{ flex: '1 1 100%', textDecoration: 'none' }} href="/paper/daily.html">📝 今日听写练习（平日 5 词 / 周末 10 词 · 读英文录音 · A/B 卷 · 自己判）</a>
         </div>
         <div className="sub small" style={{ marginTop: 8, lineHeight: 1.6 }}>
           一张卷只印一种信息形态：题目版/答案版分开出，答案版带「批改专用」水印。

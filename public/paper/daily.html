@@ -494,6 +494,7 @@ el('parentEntry').addEventListener('click', async function () {
   el('parentEntry').hidden = true;
   el('parentLock').hidden = false;
   el('parentPanel').hidden = false;
+  await refreshPack();
   renderParentPanel();
 });
 el('parentLock').addEventListener('click', function () {
@@ -1175,12 +1176,32 @@ function showResultView(attempt, selfObj, extra) {
   setStep('result');
   var official = attempt === 0;
   var ws = (selfObj && selfObj.wordStatus) || [];
-  var rows = ws.map(function (x) {
+  var curC = (PACK.cur && PACK.cur.attempt === attempt) ? PACK.cur : null;
+  var listen = (curC && curC.listen && curC.listen.length === PACK.n) ? curC.listen : null;
+  var zh = (curC && curC.zh && curC.zh.length === PACK.n) ? curC.zh : null;
+  var byWord = {};
+  ws.forEach(function (x) { byWord[x.word] = x; });
+  var ordered = [], seen = {};
+  if (listen) {
+    listen.forEach(function (wi, k) {
+      var w = PACK.words[wi];
+      var st = w ? byWord[w.word] : null;
+      if (!st || seen[w.word]) return;
+      ordered.push({ st: st, aNo: k + 1, bNo: zh ? zh.indexOf(wi) + PACK.n + 1 : null });
+      seen[w.word] = true;
+    });
+  }
+  ws.forEach(function (x) { if (!seen[x.word]) ordered.push({ st: x, aNo: null, bNo: null }); });
+  var rows = ordered.map(function (o) {
+    var x = o.st;
     function cell(ok) { return ok ? '<span class="okc">✓</span>' : '<span class="badc">✗</span>'; }
-    return '<tr><td><b>' + esc(x.word) + '</b><div class="small" style="color:var(--sub)">' + esc(x.cn) + '</div></td>'
+    var noCell = o.aNo ? 'A·' + o.aNo + (o.bNo ? '<div class="small" style="color:var(--sub)">B·' + o.bNo + '</div>' : '') : '—';
+    return '<tr><td class="small">' + noCell + '</td>'
+      + '<td><b>' + esc(x.word) + '</b><div class="small" style="color:var(--sub)">' + esc(x.cn) + '</div></td>'
       + '<td>' + cell(x.listenOk) + '</td><td>' + cell(x.zhOk) + '</td>'
       + '<td>' + (x.bothOk ? '<span class="okc">过</span>' : '<span class="badc">罚 ' + (x.penalty || 0) + ' 遍</span>') + '</td></tr>';
   }).join('');
+  var penList = ordered.filter(function (o) { return !o.st.bothOk; });
   var html = '<div class="card"><div class="between"><b>' + (official ? '结果 · 正式成绩（' + attLabel(attempt) + '）' : '加练结果（' + attLabel(attempt) + '）') + '</b>'
     + '<span class="sub small">' + (official ? '家长核对后以核对为准' : '不计正式成绩 / 不改词状态') + '</span></div>'
     + '<div class="gsum">'
@@ -1189,10 +1210,14 @@ function showResultView(attempt, selfObj, extra) {
     + '<div class="gs"><b>' + (selfObj.zhOkN || 0) + '</b><i>/ ' + PACK.n + '</i><span>看中文写</span></div>'
     + '<div class="gs"><b>' + (selfObj.penaltyTotal || 0) + '</b><i>遍</i><span>罚写</span></div>'
     + '</div>';
-  if ((selfObj.penaltyTotal || 0) > 0) {
-    html += '<div class="sub small" style="margin:6px 0">去卷子底部「罚写区」写：' + ((selfObj.penalties || []).map(function (p) { return esc(p.word) + ' ×' + p.times; }).join('、')) + '（写错 / 看不清 / 空白都按 5 遍）</div>';
+  if (penList.length) {
+    html += '<div class="sub small" style="margin:6px 0">去卷子底部「罚写区」写（按 A 卷听音写题号顺序）：' + penList.map(function (o) {
+      var times = Number(o.st.penalty) > 0 ? o.st.penalty : 5;
+      return (o.aNo ? 'A·' + o.aNo + ' ' : '') + esc(o.st.word) + ' ×' + times;
+    }).join('、') + '（写错 / 看不清 / 空白都按 5 遍）</div>';
   }
-  html += '<div style="overflow:auto;margin-top:6px"><table class="gt"><tr><th>词 / 中文</th><th>听音写</th><th>看中文写</th><th>两向都过</th></tr>' + rows + '</table></div>';
+  html += '<div class="sub small" style="margin:4px 0">下表按听写 A 卷题号（听音写 1–' + PACK.n + '）顺序排，和打印的 A 卷一致；B·题号 对应 B 卷（看中文写 ' + (PACK.n + 1) + '–' + (2 * PACK.n) + '）。</div>';
+  html += '<div style="overflow:auto;margin-top:6px"><table class="gt"><tr><th>题号</th><th>词 / 中文</th><th>听音写</th><th>看中文写</th><th>两向都过</th></tr>' + rows + '</table></div>';
   if (official && extra && extra.savedN != null) {
     html += '<div class="msg ok">✓ 正式成绩已记录' + (extra.savedN ? '，' + extra.savedN + ' 个错词已进错词本，' + (extra.nextDue || '明天') + ' 先考' : '，这次两向都过') + '。家长在「🔒 家长」里能看照片核对、改判。</div>';
   }
@@ -1279,6 +1304,15 @@ function applyLocalDaily(ws, day) {
 }
 
 /* ── 家长：按日期回看 / 录音 / 核对改判 / 打印 ── */
+async function refreshPack() {
+  if (!PACK) return false;
+  try {
+    var r = await fetch('/api/daily-pack?studentId=' + encodeURIComponent(PACK.studentId) + '&day=' + encodeURIComponent(PACK.day));
+    var j = await r.json();
+    if (j && j.ok && j.words) { PACK = j; return true; }
+  } catch (e) {}
+  return false;
+}
 function renderPrintArea() { buildPrintArea(); }
 function renderParentPanel() {
   if (!PACK || !parentMode) return;
@@ -1569,9 +1603,15 @@ function buildPrintArea() {
   }
   el('printArea').innerHTML = out;
 }
-function printArea(part) {
+async function printArea(part) {
   if (!PACK) return;
-  buildPrintArea();
+  var c0 = PACK.cur || {};
+  var prevSig = (c0.attempt || 0) + '|' + (c0.code || '') + '|' + (c0.zhCode || '');
+  await refreshPack();
+  var c1 = PACK.cur || {};
+  var nextSig = (c1.attempt || 0) + '|' + (c1.code || '') + '|' + (c1.zhCode || '');
+  if (prevSig !== nextSig && parentMode) renderParentPanel();
+  else buildPrintArea();
   document.body.className = 'printing print-' + part;
   setTimeout(function () {
     window.print();

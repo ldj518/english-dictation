@@ -412,9 +412,21 @@ try {
   const res1 = await page.evaluate(() => ({
     shown: !document.getElementById('resultStep').hidden,
     html: document.getElementById('resultBox').innerText,
+    rows: [...document.querySelectorAll('#resultBox table.gt tr')].slice(1).map(tr => ({
+      no: (tr.children[0] || {}).innerText || '',
+      w: (tr.querySelector('b') || {}).textContent || '',
+    })),
+    penLine: ([...document.querySelectorAll('#resultBox .sub.small')].map(x => x.textContent).find(t => /罚写区/.test(t)) || ''),
     storage: JSON.parse(localStorage.getItem('eng-dict-v1:p1')),
   }))
   ok(res1.shown && /正式成绩/.test(res1.html) && /两向都过/.test(res1.html), '出结果卡：正式成绩')
+  ok(res1.rows.map(r => r.w).join(',') === att0.listen.map(i => pack.words[i].word).join(','),
+    `判罚结果表按 A 卷（听音写）题序排：${res1.rows.slice(0, 3).map(r => r.no.replace(/\s+/g, '') + ' ' + r.w).join(' / ')}…`)
+  ok(/^A·1\b/.test(res1.rows[0].no.replace(/\s+/g, ' ')) && /B·\d+/.test(res1.rows[0].no), `结果表带 A/B 卷题号（${res1.rows[0].no.replace(/\s+/g, ' ')}）`)
+  const wrongIdx = [2, 1].sort((x, y) => att0.listen.indexOf(x) - att0.listen.indexOf(y))
+  const expectPen = wrongIdx.map(i => 'A·' + (att0.listen.indexOf(i) + 1) + ' ' + pack.words[i].word + ' ×5')
+  ok(expectPen.every((s, i) => res1.penLine.includes(s) && (i === 0 || res1.penLine.indexOf(expectPen[i - 1]) < res1.penLine.indexOf(s))),
+    `罚写清单也按 A 卷题序（${expectPen.join(' → ')}；实际：${res1.penLine.replace(/\s+/g, ' ').slice(0, 90)}）`)
   ok(/8/.test(res1.html) && /10/.test(res1.html) && /罚写/.test(res1.html) && /10/.test(res1.html), '显示 8/10 两向都过 + 罚写 10 遍（2 词×5）')
   ok(/正式成绩已记录/.test(res1.html) && /2 个错词已进错词本/.test(res1.html), '提示正式成绩已记录 + 2 错词进错词本')
   const ws = res1.storage.wordState
@@ -461,10 +473,19 @@ try {
   })
   await wait(150)
   await page.click('#submitSelf'); await wait(850)
-  const res2 = await page.evaluate(() => ({ html: document.getElementById('resultBox').innerText, storage: JSON.parse(localStorage.getItem('eng-dict-v1:p1')) }))
+  const res2 = await page.evaluate(() => ({
+    html: document.getElementById('resultBox').innerText,
+    rows: [...document.querySelectorAll('#resultBox table.gt tr')].slice(1).map(tr => (tr.querySelector('b') || {}).textContent || ''),
+    storage: JSON.parse(localStorage.getItem('eng-dict-v1:p1')),
+  }))
   ok(/加练结果/.test(res2.html) && /不计正式成绩/.test(res2.html) && /10\b/.test(res2.html), '加练结果：10/10，标明不计正式成绩')
+  ok(res2.rows.join(',') === attempts[1].listen.map(i => pack.words[i].word).join(','), '加练判罚表按加练这一遍的 A 卷题序排（换序后跟着变）')
   ok(res2.storage.wordState.nod.lapses === 1 && res2.storage.wordState.nod.S === 1, '加练全对也不改本机词状态（nod lapses 仍 1）')
   ok(await page.evaluate(() => PACK.cur.attempt === 1 && /再换顺序练一遍（不计分）/.test(document.getElementById('restartBtn')?.textContent || '')), '加练完还能再练一遍（attempt 2 额度）')
+
+  /* 模拟孩子在另一台设备上又换了顺序：服务器上当前遍的学习/B 卷词序变了（码不变），家长页手里的 PACK 还是旧的 */
+  attempts[1].study = attempts[1].study.slice().reverse()
+  attempts[1].zh = attempts[1].zh.slice().reverse()
 
   /* 家长端：回看 / 录音 / 核对改判 / 按日期 */
   await page.evaluate(() => {
@@ -494,6 +515,12 @@ try {
   ok(par.btns.length === 5 && /练习纸/.test(par.btns[0]) && /A 卷/.test(par.btns[1]) && /B 卷/.test(par.btns[2]) && /句子填空/.test(par.btns[3]) && /全部打印/.test(par.btns[4]), `打印按钮 5 个（${par.btns.join(' | ')}）`)
   ok(/CD34/.test(par.btns[1]) && /HJKL/.test(par.btns[2]) && /加练 1/.test(par.btns[1]), '打印按钮按当前遍次（加练 1 · CD34/HJKL）')
   ok(/第 1 遍 · 正式/.test(par.gradeText) && /加练第 1 遍/.test(par.gradeText), '回看里两遍标题正确')
+  const parOrder = await page.evaluate(() => ({
+    learn: [...document.querySelectorAll('#printArea [data-pkind="learn"] .pblock b')].map(b => b.textContent.replace(/^\d+\.\s*/, '')),
+    bCn: [...document.querySelectorAll('#printArea [data-pkind="dictB"] .prow .pcn2')].map(x => x.textContent),
+  }))
+  ok(parOrder.learn.join(',') === attempts[1].study.map(i => pack.words[i].word).join(','), '家长打开就拉最新：重排序后练习纸打印顺序跟着变')
+  ok(parOrder.bCn.join('|') === attempts[1].zh.map(i => pack.words[i].cn).join('|'), '重排序后 B 卷打印顺序（中文）跟着变')
 
   // 家长改判：第 1 遍里 nod（B 卷第 kBNod+1 题）孩子判错，家长改成对
   await page.evaluate((k) => {
@@ -551,6 +578,13 @@ try {
   const pdf = fs.readFileSync(OUT + '/_shots/daily-print-all.pdf')
   const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length
   ok(pages === 4, `全部打印 4 页（练习 + A + B + 句子；实到 ${pages}）`)
+  /* 点打印前也重拉词包：家长页开着时服务器又变了（换码），打印内容和按钮跟着变 */
+  await page.evaluate(() => { window.print = () => {} })
+  attempts[1].code = 'ZZ99'
+  await page.evaluate(() => { document.querySelectorAll('#pBtns button')[1].click() })
+  await wait(1000)
+  ok(await page.evaluate(() => /今日码：ZZ99/.test(document.querySelector('#printArea [data-pkind="dictA"]').innerText)
+    && /ZZ99/.test(document.querySelectorAll('#pBtns button')[1].textContent)), '点打印前重拉词包：变码后打印内容和按钮跟着变')
   await page.screenshot({ path: OUT + '/_shots/daily-parent.png' })
   await page.close()
 

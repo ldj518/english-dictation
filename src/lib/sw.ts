@@ -35,7 +35,10 @@ export function registerSW(): void {
   // 直接被这句挡掉，表现成「SW 装不上」，白查半天。
   if (!window.isSecureContext) return
 
-  const url = `/sw.js?v=${buildTag()}`
+  // 登记地址每发一次 SPA 就换一个；REGISTER_REV 用于「SPA 没改、只修了缓存策略」的强制换新。
+  // 2026-12-27：旧地址被边缘缓存 4 小时，且版本号只看 SPA 文件名，导致 daily.html 更新后旧壳不淘汰。
+  const REGISTER_REV = '20261227-cachefix'
+  const url = `/sw.js?v=${buildTag()}&r=${REGISTER_REV}`
 
   let done = false
   const go = () => {

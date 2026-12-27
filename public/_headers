@@ -37,6 +37,11 @@
 /
   Cache-Control: public, max-age=0, must-revalidate
 
+# 独立练习页（daily/u6）：文件名不带哈希，发版必须立刻生效，不能靠启发式缓存。
+# 2026-12-27：daily.html 改版后旧版仍被浏览器/SW 返回，补齐这条。
+/paper/*
+  Cache-Control: public, max-age=0, must-revalidate
+
 # 接口：一律不缓存，家长看到的账必须是服务端当下的
 /api/*
   Cache-Control: no-store

@@ -49,7 +49,7 @@
   - GitHub 收到 `main` 的 push 会自动跑 Actions → 构建 → 部署到 Cloudflare Pages（只更新 `tingxie.` 那套）。
   - **VPS 不会自动更新**，必须手动执行 `bash scripts/deploy-vps.sh`。
   - 每次发完都要核对两个站点的 `index.html` 引用的是**同一个** `assets/index-xxxx.js`，且 `paper/daily.html` 字节数一致。
-- **现在线上的最新状态**（2026-12-27 发布）：SPA 包 `assets/index-CPUYB0Fr.js` + `assets/index-CzQ2JMf1.css`；`paper/daily.html` 88,688 字节（`ting.` / `t.` / `tingxie.` 三入口内容一致，SHA-256 `E514B296791AC059…`）；周末练习纸已上线「回炉词 6 个 + 短语 3 个」不计分加练区；数据库仍为 v16，无新迁移（D1 发布前备份在仓库外 `../_backup/d1-2026-12-27-1327-before-weekend-print.sql`）。
+- **现在线上的最新状态**（2026-12-27 发布，含同日缓存修复）：SPA 包 `assets/index-j52VtNqs.js` + `assets/index-CzQ2JMf1.css`；Service Worker 版本 `6639eb1006`（注册地址带 `?v=j52VtNqs&r=20261227-cachefix`）；`paper/daily.html` 88,688 字节（`ting.` / `t.` / `tingxie.` 三入口内容一致，SHA-256 `E514B296791AC059…`）；周末练习纸已上线「回炉词 6 个 + 短语 3 个」不计分加练区；数据库仍为 v16，无新迁移（D1 发布前备份在仓库外 `../_backup/d1-2026-12-27-1327-before-weekend-print.sql`）。
 
 ---
 
@@ -177,7 +177,7 @@
 | 运行时/兼容日期 | 2026-10-01 |
 | 绑定（生产 + 预览环境相同） | D1：`DB`；R2：`BUCKET` |
 | 环境变量 | 控制台 `vars` 目前为空列表（Pages 的 Secret 类绑定不在 `vars` 里，是否需要配置 `VISION_*` 以控制台为准） |
-| 最近一次部署 | 2026-12-27（由本机 `wrangler pages deploy dist` 上传静态包 + Functions bundle；生产接口已返回 `rework=6 / phrases=3`；部署 ID 以 Cloudflare Deployments 列表为准） |
+| 最近一次部署 | 2026-12-27（本机 `wrangler pages deploy dist` 上传静态包 + Functions bundle，同日缓存修复再发一次；生产接口已返回 `rework=6 / phrases=3`；SPA `index-j52VtNqs.js`、SW `6639eb1006`；部署 ID 以 Cloudflare Deployments 列表为准） |
 | 构建/部署方式 | ① GitHub Actions：push `main` 自动 `npm ci → npm run build → wrangler pages deploy dist --project-name=english-dictation --branch=main`；② 本地手动：`source key.env && npx wrangler pages deploy dist --project-name=english-dictation --branch=main` |
 
 **重要特性 / 坑**：
@@ -304,7 +304,7 @@
 
 ### 6.2 nginx 站点配置
 
-在 `/etc/nginx/sites-enabled/`：`t.conf`、`admin.conf`（`t.conf` 是 `sites-available` 里的实际文件；`admin.conf` 是软链）。
+在 `/etc/nginx/sites-enabled/`：`t.conf`、`admin.conf`（`t.conf` 是实际生效的独立文件，与 `sites-available/t.conf` 旧备份不完全相同；`admin.conf` 是软链）。
 
 **`t.conf`（t.5208090.xyz + ting.5208090.xyz）要点**：
 
@@ -313,6 +313,7 @@
 - `/assets/`、`/audio/`：`add_header Cache-Control "public, max-age=31536000, immutable"`，`try_files $uri =404`，关 access_log。
 - `location = /sw.js`：`no-cache, must-revalidate`。
 - `location = /index.html`：`no-cache, must-revalidate`。
+- `location ^~ /paper/ { add_header Cache-Control "no-cache, must-revalidate"; try_files $uri =404; }`：2026-12-27 新增。独立练习页文件名不带哈希，必须每次回源校验；此前没有该规则，浏览器会启发式缓存旧 `daily.html`。改前备份在 VPS `/root/t.conf.bak-20261227-paper-cache`。
 - `location / { try_files $uri $uri/ /index.html; }`（SPA 路由回退）。
 - 80 端口：ACME 验证 + 301 到 https；443 证书 `/etc/letsencrypt/live/t.5208090.xyz/fullchain.pem`（SAN 含 `t.5208090.xyz`、`ting.5208090.xyz`，到期 2027-01-28，自动续期）。
 - 日志：`/var/log/nginx/t-access.log`、`t-error.log`。
@@ -328,8 +329,8 @@
 
 ```
 /var/www/
-├── t/                         ← ting/t 站点（267MB 音频 + 47MB assets，2026-12-23）
-│   ├── index.html             ← 当前 SPA 壳（1,077B，只引用 assets/index-CPUYB0Fr.js 等）
+├── t/                         ← ting/t 站点（约 315MB，2026-12-27；含历次旧 assets）
+│   ├── index.html             ← 当前 SPA 壳（1,077B，只引用 assets/index-j52VtNqs.js 等）
 │   ├── sw.js                  ← Service Worker（每次构建重新生成）
 │   ├── manifest.json          ← PWA manifest
 │   ├── icons/                 ← 图标（apple-touch-icon、icon-192、icon-512）
@@ -391,7 +392,7 @@ ssh -i ~/.ssh/vps_ting root@154.26.232.104 '
 
 - GitHub：`https://github.com/ldj518/english-dictation`，分支 `main`。
 - 本机：`C:/Users/51183/WorkBuddy/2026-10-01-15-56-41/english-dictation`（工作区根目录下；工作区里其它 `shot-*.png`、`verify-*.mjs`、`_shots/` 等是家长平时排查留下的截图和临时材料，不属于部署产物）。
-- 当前 HEAD：以 `git log -1` 为准（2026-12-27 已发布周末加练区，见 13.D）。
+- 当前 HEAD：以 `git log -1` 为准（2026-12-27 已发布周末加练区 + Service Worker 缓存修复，见 13.D）。
 
 ### 7.2 顶层目录
 
@@ -431,9 +432,10 @@ npm run build
 #   tsc -b
 #   tsc -p tsconfig.functions.json
 #   vite build                     → dist/（index.html + assets/index-<hash>.js/css + 拷贝 public/*）
-#   node scripts/gen-sw.mjs        → 按 index.html 引用生成 dist/sw.js（预缓存当前 3 个资源 + 版本号）
+#   node scripts/gen-sw.mjs        → 按 index.html 引用生成 dist/sw.js（预缓存本次 JS/CSS/图标；版本号=内容指纹）
 ```
 
+- `dist/sw.js` 的 `VERSION` 取「预缓存文件实际内容 + `paper/daily.html`、`paper/u6.html` 内容 + `scripts/sw-template.js`」的 SHA-256 前 10 位，不再只哈希文件名清单。只改练习纸而后端/SPA 没变时，版本号也会变，SW 激活时删除旧 `shell-*` 缓存。`src/lib/sw.ts` 注册地址另带 `r=20261227-cachefix`，用于强制旧客户端换到新的 SW URL。别再改回只按文件名算版本。
 - `dist/` 里的 `audio/` 来自本地 `public/audio/`（约 281MB）；**新克隆仓库没有 `public/audio`**（被 `.gitignore` 排除），需要从 VPS `/var/www/t/audio` 拷回，或用 R2 里的 `words/ tracks/ manifest.json` 下载；否则本地构建出的 `dist/audio` 是空的（但 VPS 同步脚本只同步清单内的音频，不会误删 VPS 已有的音频；Pages 的 `/audio/*` 来自 R2，也不依赖本地 `dist/audio` 里的文件内容，只影响 VPS 首次空机部署和 `gen-sw` 无关）。
 - 本地 `vite.config.ts` 没有配 API 代理；`npm run dev` 只跑前端静态，`/api` 请求会 404。需要真实后端时请用线上站点或 `wrangler pages dev`（当前仓库无 `wrangler.toml`，D1/R2 绑定建在 Cloudflare 控制台，本地直连后端需要另行用 `--d1`/`--r2` 指定；日常验收脚本都用 mock，不依赖后端）。
 
@@ -451,7 +453,7 @@ npm run build
   | `src/lib/keyGate.ts` | 乱敲/蒙键判据 `isMash` |
   | `src/lib/letterDiff.ts` | 答错时找「第一个字母岔口」 |
   | `src/lib/player.ts` / `assets.ts` | 音频播放：统一用词的 `q.file` 拼 `/audio/...`；**不要按词名重新查 manifest**（异步加载期会回落系统 TTS，微信静默） |
-  | `src/lib/sw.ts` / `scripts/gen-sw.mjs` | Service Worker 注册与生成（预缓存壳，`/audio/manifest.json` network-first） |
+  | `src/lib/sw.ts` / `scripts/gen-sw.mjs` | Service Worker 注册与生成（预缓存壳，页面导航 network-first 3.5s 超时回落；版本号内容指纹含独立练习页，避免旧 daily.html 长期留在 shell 缓存） |
   | `src/lib/parentLock.ts` / `Parent*.tsx` | 旧家长中心（新需求已放到每日页的家长面板） |
   | `src/data/words.json`（368 词）、`basewords.json`（234 小学高频基础词，unit=extra）、`sentences.json`、`tasks.json`、`midterm.ts` | 词库与任务数据（内置） |
 - localStorage 主要键：`eng-dict-v1:<sid>`（进度）、`eng-dict-profiles`、`eng-dict-active-profile`、`eng-dict-daystash`、`eng-dict-sessdone`、`eng-dict-resume`、`eng-dict-shuffle-mode`、`eng-dict-shuffle-salt`、`eng-dict-books`、`eng-dict-device-owner`；每日页另有 `eng-dict-parent-until`（家长解锁到期时刻）。
@@ -694,7 +696,8 @@ git add -A && git commit -m "..." && git push origin main
 | 现象 | 先查什么 | 处理 |
 |---|---|---|
 | 页面打不开 / 证书报警 | `curl -I https://ting.5208090.xyz`、`ssh ... 'certbot certificates; nginx -t'` | 证书过期：`certbot renew` 后 reload nginx；nginx 配置错改回再 reload |
-| 首页是旧版 / 点入口没反应 | 两站 `index.html` 引用的 js 哈希是否一致；浏览器 SW 缓存 | 重跑 `deploy-vps.sh`；浏览器强刷/清 SW；确认发版走了 Pages 先、VPS 后 |
+| 首页是旧版 / 点入口没反应 | 两站 `index.html` 引用的 js 哈希是否一致；浏览器 SW 缓存 | 重跑 `deploy-vps.sh`；确认发版走了 Pages 先、VPS 后；若服务端已是新版但设备仍旧，见下一行 |
+| 已发版但手机/电脑仍显示旧练习纸（打印没有周末加练区） | 服务端：`curl.exe -sS -L https://t.5208090.xyz/paper/daily.html \| wc -c` 应为 88,688；线上首页应引用 `index-j52VtNqs.js`，`sw.js` 的 `VERSION` 应为 `6639eb1006`。设备端 DevTools → Application → Service Workers / Cache Storage 看旧 SW 与 `shell-*` | 服务端旧：先部署 Pages 再跑 `deploy-vps.sh`。服务端新但设备旧：多为旧 SW 的 `shell-8cdeceb3a3` 或浏览器 HTTP 缓存；完全关闭该站点标签后重开，电脑 Ctrl+F5，手机用无痕/隐私窗口或清除 `t.5208090.xyz` 的网站数据。新 SW 激活会删旧 `shell-*`；`t` 的 `/paper/` 已 no-cache，以后无需手动清 |
 | 微信/手机没声音 | 打开 `verify-audio-match` 思路核对 `manifest.json` 里词有 `file`、文件在 `/var/www/t/audio/words` 和 R2 `words/`；看是不是用了系统 TTS | 补文件 + 重部署；代码里必须用 `q.file`/`AUDIO_MAP[word]`，不要按词名重查；每日页不走 `VITE_AUDIO_BASE` |
 | 听写页白屏/报错 | 浏览器控制台；`curl https://ting.5208090.xyz/api/daily-pack?...` | 看 Functions 日志（Cloudflare 控制台 → Pages → Functions 日志）或 `wrangler tail`；常见是 D1 绑定/迁移未执行 |
 | `/api/health` 返回 `db:error` 或 500 | Pages 绑定 `DB` 是否指向 `english-dictation-db`；新迁移是否执行 | Cloudflare 控制台检查绑定；补跑迁移 |
@@ -811,7 +814,8 @@ done
 - 2026-12-20：每日页重写为「一遍制 + 读英文录音 + A/B 卷 + 自己判 + 家长按日期核对改判」；v16 迁移；纸张铺满 A4 + 认读区 + 罚写区；`e29133a`。
 - 2026-12-23：判罚结果表/罚写清单按 A 卷听音写题序排并标 A/B 题号；家长打开/打印前重拉词包，换顺序后打印跟着变；`verify-daily` 85 项；`4acb2b4`。
 - 2026-12-27（**已发布上线**）：周末练习纸底部新增不计分的「回炉词 6 个 + 短语 3 个」加练区，题面中文 + 首字母提示、右侧折叠答案栏自测；周末仍 4 页、工作日仍 3 页；单测 166 条、`verify-daily` 96 项通过。发布顺序：D1 备份 → `wrangler pages deploy dist`（Functions bundle + 静态包）→ `bash scripts/deploy-vps.sh`；`ting.` / `t.` / `tingxie.` 的 `paper/daily.html` 实测 88,688 字节且哈希一致，`t` 与 `tingxie` 的 `/api/daily-pack` 均返回周末 `rework=6 / phrases=3`。这次只更新业务代码和静态页，未改 SPA 源码，所以 `index-CPUYB0Fr.js` 哈希不变。
-- 当前线上包：`index-CPUYB0Fr.js`，`paper/daily.html` 83,881B，两站一致。
+- 2026-12-27 同日缓存修复（**已发布上线**）：旧 SW 版本只按 SPA 资源文件名计算，首次发布 SPA 没变导致版本仍是 `8cdeceb3a3`，旧 `shell-*` 缓存不清；弱网超过 3.5 秒时 networkFirst 会回退到旧练习纸。另 VPS 的 `/paper/daily.html` 此前无 `Cache-Control`。修复：`gen-sw.mjs` 改为内容指纹（新 SW `6639eb1006`）、`src/lib/sw.ts` 注册 URL 加修订号（新 SPA `index-j52VtNqs.js` 含 `r=20261227-cachefix`）、Pages `_headers` 与 VPS nginx 对 `/paper/*` 返回 no-cache。发布后用全新 Chrome profile 实测：active SW URL 含 `r=20261227-cachefix`，caches 只有 `shell-6639eb1006` 和 `audio-v1`，无旧 `shell-8cdeceb3a3`；`t` / `ting` / `tingxie` 的 index、SW、daily 均一致。旧设备缓存需按第 11 节强制更新一次。
+- 当前线上包：`index-j52VtNqs.js`，SW `6639eb1006`，`paper/daily.html` 88,688B，三入口一致。
 
 ### E. 交接确认清单（接手后逐项打勾）
 

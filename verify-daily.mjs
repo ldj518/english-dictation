@@ -36,6 +36,20 @@ const mkWord = (i) => ({
   ...(EX[i] ? { ex: EX[i][0], exc: EX[i][1] } : {}),
 })
 const review8 = [0, 1, 2, 3, 4, 5, 6, 7].map(i => ({ word: 'oldword' + i, cn: '旧词' + i, sy: 'old-word' + i }))
+// 周末加练区（不计分的打印内容）：6 个旧错词回炉 + 3 个固定搭配，均不在今天的 10 个主词里
+const weekendRework = [
+  { word: 'through', cn: '穿过；通过', sy: 'through' },
+  { word: 'lightning', cn: '闪电', sy: 'light-ning' },
+  { word: 'freezing', cn: '极冷的；冰冻的', sy: 'freez-ing' },
+  { word: 'tiring', cn: '令人疲惫的', sy: 'tir-ing' },
+  { word: 'duckling', cn: '小鸭', sy: 'duck-ling' },
+  { word: 'grain', cn: '谷物', sy: 'grain' },
+]
+const weekendPhrases = [
+  { word: 'look forward to', cn: '盼望', sy: 'look forward to' },
+  { word: 'take part in', cn: '参加', sy: 'take part in' },
+  { word: 'get together', cn: '聚会；相聚', sy: 'get together' },
+]
 const sh = (a, k) => { const r = a.slice(); let s = k; for (let i = r.length - 1; i > 0; i--) { s = (s * 9301 + 49297) % 233280; const j = Math.floor((s / 233280) * (i + 1)); [r[i], r[j]] = [r[j], r[i]] } return r }
 
 const fails = []
@@ -52,9 +66,9 @@ const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
 
 function setupPack() {
   if (MODE === 'weekend') {
-    pack = { words: Array.from({ length: 10 }, (_, i) => mkWord(i)), n: 10, weekend: true, kind: 'weekend', review: [] }
+    pack = { words: Array.from({ length: 10 }, (_, i) => mkWord(i)), n: 10, weekend: true, kind: 'weekend', review: [], rework: weekendRework, phrases: weekendPhrases }
   } else {
-    pack = { words: Array.from({ length: 5 }, (_, i) => mkWord(i)), n: 5, weekend: false, kind: 'weekday', review: review8 }
+    pack = { words: Array.from({ length: 5 }, (_, i) => mkWord(i)), n: 5, weekend: false, kind: 'weekday', review: review8, rework: [], phrases: [] }
   }
   attempts = []
   readingItems = []
@@ -91,7 +105,7 @@ function buildView() {
   const c = curA()
   return {
     ok: true, studentId: 'p1', day: DAY, kind: pack.kind, weekend: pack.weekend, n: pack.n,
-    words: pack.words, review: pack.review, cur: viewAttempt(c),
+    words: pack.words, review: pack.review, rework: pack.rework || [], phrases: pack.phrases || [], cur: viewAttempt(c),
     attempts: attempts.map(a => ({ attempt: a.attempt, code: a.code, zhCode: a.zhCode, phase: a.phase, hasA: a.hasA, hasB: a.hasB, selfAt: a.selfAt, official: a.official, auditAt: a.auditAt, auditChanged: a.auditChanged })),
     curAttempt: c.attempt, officialDone: !!(attempts[0] && attempts[0].official), complete: !!(attempts[0] && attempts[0].selfAt),
     maxAttempts: 2, minStudyMs: pack.n * 60000,
@@ -507,12 +521,15 @@ try {
     badge1: (document.querySelector('.pvBlock[data-att="1"] .pvBadge') || {}).textContent || '',
     btns: [...document.querySelectorAll('#pBtns button')].map(b => b.textContent),
     gradeText: document.getElementById('pvGradeBox').innerText,
+    pWords: document.getElementById('pWords').innerText,
   }))
   ok(par.panel, '解锁后显示家长面板')
   ok(par.blocks === 2 && /待核对/.test(par.badge0) && /待核对/.test(par.badge1), '回看列出 2 遍（第 1 遍·正式 / 加练第 1 遍），都标「待核对」')
   ok(par.imgs.length === 4 && par.imgs.some(s => /slot=a/.test(s)) && par.imgs.some(s => /slot=b/.test(s)), '每遍 A/B 卷照片都显示（4 张 → /api/daily-media）')
   ok(par.readHtml.includes(readOpen.firstWord) && par.audioSrc.length === 1 && /word=/.test(par.audioSrc[0]), `录音回放列出 ${readOpen.firstWord} 且带 audio 播放器`)
   ok(par.btns.length === 5 && /练习纸/.test(par.btns[0]) && /A 卷/.test(par.btns[1]) && /B 卷/.test(par.btns[2]) && /句子填空/.test(par.btns[3]) && /全部打印/.test(par.btns[4]), `打印按钮 5 个（${par.btns.join(' | ')}）`)
+  ok(/10 词/.test(par.btns[0]) && /回炉 6/.test(par.btns[0]) && /短语 3/.test(par.btns[0]), `周末练习纸按钮标出主词 + 回炉 + 短语（${par.btns[0]}）`)
+  ok(/周末回炉词（6 个，只加练不计分）/.test(par.pWords) && weekendRework.every(r => par.pWords.includes(r.word)) && /短语加练（3 个，只加练不计分）/.test(par.pWords) && weekendPhrases.every(r => par.pWords.includes(r.word)), '家长面板词表列出回炉词/短语，并标明只加练不计分')
   ok(/CD34/.test(par.btns[1]) && /HJKL/.test(par.btns[2]) && /加练 1/.test(par.btns[1]), '打印按钮按当前遍次（加练 1 · CD34/HJKL）')
   ok(/第 1 遍 · 正式/.test(par.gradeText) && /加练第 1 遍/.test(par.gradeText), '回看里两遍标题正确')
   const parOrder = await page.evaluate(() => ({
@@ -563,14 +580,30 @@ try {
     pw: s.querySelectorAll('.prow.pw').length,
     rows: s.querySelectorAll('.pg4').length,
     items: s.querySelectorAll('.pitem').length,
+    rw: s.querySelectorAll('.pxrw').length,
+    ph: s.querySelectorAll('.pxph').length,
+    rwQ: [...s.querySelectorAll('.pxrw .pxask')].map(x => x.textContent),
+    rwH: [...s.querySelectorAll('.pxrw .pxhint')].map(x => x.textContent),
+    rwA: [...s.querySelectorAll('.pxrw .pxans')].map(x => x.textContent),
+    phQ: [...s.querySelectorAll('.pxph .pxask')].map(x => x.textContent),
+    phH: [...s.querySelectorAll('.pxph .pxhint')].map(x => x.textContent),
+    phA: [...s.querySelectorAll('.pxph .pxans')].map(x => x.textContent),
     text: s.innerText,
   })))
   const learn = sheets.find(s => s.kind === 'learn'), dA = sheets.find(s => s.kind === 'dictA'), dB2 = sheets.find(s => s.kind === 'dictB'), sent = sheets.find(s => s.kind === 'sent')
   ok(sheets.length === 4 && !!learn && !!dA && !!dB2 && !!sent, `打印区 4 张纸：练习 + A + B + 句子（${sheets.map(s => s.kind).join(',')}）`)
   ok(learn.plines === 50 && ALLW.every(w => learn.text.includes(w)), '练习纸 10 词×5 行=50 行，10 词全在')
+  ok(learn.rw === 6 && learn.ph === 3 && /写完再考 · 周末加练区/.test(learn.text) && /不计入今日 10 词正式听写成绩/.test(learn.text), `周末练习纸附 6 个回炉词 + 3 个短语，明示只加练不计分（${learn.rw}+${learn.ph}）`)
+  ok(learn.rwQ.join('|') === weekendRework.map(r => r.cn).join('|') && learn.rwA.join('|') === weekendRework.map(r => r.word).join('|'), '回炉区 6 行：左列只印中文提示，英文答案在右侧独立栏')
+  ok(learn.rwQ.every((s, i) => !s.includes(weekendRework[i].word)) && learn.rwH.join(' ') === weekendRework.map(r => r.word[0] + '…').join(' '), `回炉题面不直接露答案，只给首字母提示（${learn.rwH.join(' ')}）`)
+  ok(learn.phQ.join('|') === weekendPhrases.map(r => r.cn).join('|') && learn.phA.join('|') === weekendPhrases.map(r => r.word).join('|'), '短语区 3 行：中文提示 + 右侧英文答案')
+  ok(learn.phH.join(' ') === weekendPhrases.map(r => r.word.split(' ').map(x => x[0] + '…').join(' ')).join(' '), `短语只露每个词的首字母提示（${learn.phH.join(' / ')}）`)
+  ok(/右侧答案栏先沿虚线向后折/.test(learn.text) && /沿虚线折到背面/.test(learn.text) && /对的 ✓/.test(learn.text) && /订正后折回重写/.test(learn.text) && /短语可先看写再折回默写/.test(learn.text), '印有折叠答案栏用法：先折好 → 独立写 → 展开核对 → 错的订正再折回重写')
+  ok(!learn.text.includes('今日不考 · 认读区') && !weekendRework.some(r => r.word === 'oldword0') && !learn.text.includes('oldword'), '周末不混入工作日认读区；加练只来自接口给的周末回炉词/短语')
   ok(dA.rows === 10 + 8 && dA.pw === 8 && /罚写区/.test(dA.text) && /加练第 1 遍/.test(dA.text) && /今日码：CD34/.test(dA.text), `A 卷：10 题 + 罚写区 8 行 + 加练第 1 遍 + CD34（rows=${dA.rows} pw=${dA.pw}）`)
   ok(dB2.rows === 10 + 8 && dB2.pw === 8 && /看中文写/.test(dB2.text) && /今日码：HJKL/.test(dB2.text) && dB2.text.includes('浴室'), 'B 卷：10 题带中文 + 罚写区 + HJKL')
   ok(!ALLW.some(w => new RegExp('\\b' + w + '\\b', 'i').test(dA.text)) && !ALLW.some(w => new RegExp('\\b' + w + '\\b', 'i').test(dB2.text)), 'A / B 卷纸上都不出现英文答案')
+  ok([...weekendRework, ...weekendPhrases].every(r => !dA.text.includes(r.word) && !dB2.text.includes(r.word)), '周末加练的单词/短语不会出现在 A / B 正式卷上（正式听写仍是今日 10 词）')
   ok(sent && sent.items === 5, '周末句子填空 5 句')
   await page.evaluate(() => { document.body.className = 'print-all' })
   await page.pdf({ path: OUT + '/_shots/daily-print-all.pdf', format: 'A4', printBackground: false })
@@ -611,6 +644,8 @@ try {
       prow: s.querySelectorAll('.prow').length,
       pw: s.querySelectorAll('.prow.pw').length,
       rows: s.querySelectorAll('.pg4').length,
+      rw: s.querySelectorAll('.pxrw').length,
+      ph: s.querySelectorAll('.pxph').length,
       text: s.innerText,
     })),
     pWords: document.getElementById('pWords').innerText,
@@ -621,6 +656,7 @@ try {
   ok(wLearn.plines === 25 && wLearn.prev === 8 && /今日不考/.test(wLearn.text) && /不加入本次听写/.test(wLearn.text), `工作日练习页：5 词×5 行=25 + 认读区 8 行整页铺满（prev=${wLearn.prev}）`)
   ok(review8.every(r => wLearn.text.includes(r.word)) && review8.every(r => wLearn.text.includes(r.cn)), '认读区 8 词（旧单元/错词库）都印在练习页上')
   ok(ALLW.slice(0, 5).every(w => wLearn.text.includes(w)) && /旧词/.test(wLearn.text), '练习页含今日 5 词 + 认读区旧词')
+  ok(wLearn.rw === 0 && wLearn.ph === 0 && !/周末加练区|周末回炉词/.test(wLearn.text + wd.pWords) && wd.btns.every(b => !/回炉|短语/.test(b)), '工作日不出现周末回炉/短语加练区，打印按钮也不变')
   ok(wA.rows === 5 + 10 && wA.pw === 10 && /第 1 遍/.test(wA.text) && wA.text.includes('罚写区'), `工作日 A 卷：5 题（放大）+ 罚写区 10 行铺满（rows=${wA.rows}）`)
   ok(wB.rows === 5 + 10 && wB.pw === 10 && wB.text.includes('浴室'), '工作日 B 卷：5 题带中文（放大）+ 罚写区 10 行')
   ok(/今日不考·认读区/.test(wd.pWords), '家长面板词表也标出认读区')

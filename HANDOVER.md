@@ -49,7 +49,7 @@
   - GitHub 收到 `main` 的 push 会自动跑 Actions → 构建 → 部署到 Cloudflare Pages（只更新 `tingxie.` 那套）。
   - **VPS 不会自动更新**，必须手动执行 `bash scripts/deploy-vps.sh`。
   - 每次发完都要核对两个站点的 `index.html` 引用的是**同一个** `assets/index-xxxx.js`，且 `paper/daily.html` 字节数一致。
-- **现在线上的最新状态**（2026-12-23 发布，commit `4acb2b4`）：前端包 `assets/index-CPUYB0Fr.js`；`paper/daily.html` 83,881 字节；页面版本 v16（D1 迁移 `v16.sql` 已执行）。
+- **现在线上的最新状态**（2026-12-27 发布）：SPA 包 `assets/index-CPUYB0Fr.js` + `assets/index-CzQ2JMf1.css`；`paper/daily.html` 88,688 字节（`ting.` / `t.` / `tingxie.` 三入口内容一致，SHA-256 `E514B296791AC059…`）；周末练习纸已上线「回炉词 6 个 + 短语 3 个」不计分加练区；数据库仍为 v16，无新迁移（D1 发布前备份在仓库外 `../_backup/d1-2026-12-27-1327-before-weekend-print.sql`）。
 
 ---
 
@@ -58,7 +58,7 @@
 | 词 | 含义 |
 |---|---|
 | **每日词包（daily pack）** | 每天给孩子冻结的一组词。平日 5 个、周末 10 个，按 `studentId + 日期（北京时间）` 存一行在 `daily_packs`。当天第一次打开页面时生成，之后不再变（除了重启换顺序）。 |
-| **认读区** | 平日只有 5 个词、练习纸铺不满一页，于是在练习纸下半部分加 8 个「今天不考、只认读抄一遍」的旧词/错词（明示不加入本次听写、不判分、不拍照），仅印在练习纸上，也存在 `daily_packs.review_json`。周末没有认读区。 |
+| **认读区 / 周末加练区** | 平日练习纸下半部分是「认读区」：8 个今天不考、只认读抄一遍的旧词/错词（不判分、不拍照）。周末同一列 `daily_packs.review_json` 改存「加练区」对象：**6 个回炉词**（旧错词优先，不足用已学未掌握弱词补，排除今天 10 词）+ **3 个已学短语**（不足才用今天自带的短语补）；只印在周末练习纸底部，带首字母提示和可折叠答案栏，不计分、不改词状态、不进 A/B 卷。 |
 | **一遍 / 一遍制（attempt）** | 同一份词，一天最多练 3 遍：`attempt=0` 是**正式遍**（唯一计分、唯一改 `word_state` 的一遍）；`attempt=1、2` 是**加练**（换顺序、换码，不计分、不改词状态），由结果页「换顺序再练一遍（不计分）」触发。学习页没判完之前点重启，是同一 attempt 内重洗。 |
 | **A 卷 / B 卷** | 一张卷拆成两张、分两次交，防止「看着中文写时照抄听音写」：**A 卷 = 听音写**（纸上只有题号 1..n 和四线格，没有英文/中文，页脚印一个「今日码」）；**B 卷 = 看中文写**（题号 n+1..2n，每题印中文，另一个「今日码」）。A 卷拍完照要交给家长收走，才做 B 卷。 |
 | **题序（study / listen / zh）** | 每一遍有三个互不相同的乱序：`study` 决定学习页/练习纸顺序；`listen` 决定 A 卷和听写播放的题号顺序；`zh` 决定 B 卷题号顺序。三者都是 `words` 数组的下标排列，存在 `daily_attempts` 的 `study_order_json / listen_json / zh_json`。 |
@@ -140,7 +140,7 @@
    - 打开时和点打印前都会重新拉 `/api/daily-pack`，保证看到的是当前最新次序。
    - 可按日期翻看：`GET /api/reading?studentId=&day=`（录音回放）、`GET /api/daily-grade?studentId=&day=`（每遍照片、自判、改判）。
    - 核对改判：`POST /api/daily-grade {action:'audit'}`，用 `prev_states_json + 最终 marks` 重算并写回 `word_state`；`audit_changed` 记录相对孩子自判改了几格。
-   - 打印区有：练习纸（`study` 序 + 认读区）、A 卷（`listen` 序，只有题号）、B 卷（`zh` 序，带中文）、周末句子选词填空、全部打印。打印内容永远从当前 `PACK.cur` 生成，所以重排后打印纸顺序、今日码都会跟着变。
+   - 打印区有：练习纸（`study` 序 + 工作日认读区 / 周末加练区）、A 卷（`listen` 序，只有题号）、B 卷（`zh` 序，带中文）、周末句子选词填空、全部打印。打印内容永远从当前 `PACK.cur` 生成，所以重排后打印纸顺序、今日码都会跟着变；周末加练区来自词包生成时冻结的 `rework/phrases`，不随 A/B 重排变化。
 
 ---
 
@@ -177,7 +177,7 @@
 | 运行时/兼容日期 | 2026-10-01 |
 | 绑定（生产 + 预览环境相同） | D1：`DB`；R2：`BUCKET` |
 | 环境变量 | 控制台 `vars` 目前为空列表（Pages 的 Secret 类绑定不在 `vars` 里，是否需要配置 `VISION_*` 以控制台为准） |
-| 最近一次部署 | 2026-12-23（id `235e41c2-…`，由本机 `wrangler pages deploy dist` 上传） |
+| 最近一次部署 | 2026-12-27（由本机 `wrangler pages deploy dist` 上传静态包 + Functions bundle；生产接口已返回 `rework=6 / phrases=3`；部署 ID 以 Cloudflare Deployments 列表为准） |
 | 构建/部署方式 | ① GitHub Actions：push `main` 自动 `npm ci → npm run build → wrangler pages deploy dist --project-name=english-dictation --branch=main`；② 本地手动：`source key.env && npx wrangler pages deploy dist --project-name=english-dictation --branch=main` |
 
 **重要特性 / 坑**：
@@ -199,7 +199,7 @@
 
 | 路由文件 | 方法 | 用途 / 要点 |
 |---|---|---|
-| `daily-pack.ts` | GET / POST | **每日词包核心**。GET 冻结/读取当天词包、当前遍 `cur`（题序、码、阶段、照片/自判状态）、认读区；POST `start-dictation`（卡 n 分钟学习时长）、`restart`（未判=同 attempt 重洗；已判=新开 attempt≤2） |
+| `daily-pack.ts` | GET / POST | **每日词包核心**。GET 冻结/读取当天词包、当前遍 `cur`（题序、码、阶段、照片/自判状态）、平日 `review` 认读区；周末另返回 `rework`（6 个回炉词）与 `phrases`（最多 3 个短语），旧周末词包缺加练区时在首次 GET/POST 懒补并冻结。POST `start-dictation`（卡 n 分钟学习时长）、`restart`（未判=同 attempt 重洗；已判=新开 attempt≤2） |
 | `daily-grade.ts` | GET / POST | **每日听写照片/自判/改判**。POST `a-photo`、`b-photo`（R2 存照片，B 需先有 A）、`self-grade`（算分、正式遍写状态并存判前快照）、`audit`（家长改判，按判前快照重算，存 `audit_json/changed`）；GET 按天列出每遍（含 listen/zh 题序供家长核对表按卷面题号展示） |
 | `reading.ts` | GET / POST | 读英文录音：POST 校验词属于当天词包后存 R2 + `daily_reads`（同天同词覆盖）；GET 按天列出 |
 | `daily-media.ts` | GET | 从 R2 读每日听写的照片（`attempt` + `slot=a 或 b`）或录音（`word=`），供家长面板显示 |
@@ -224,7 +224,7 @@
 | `wordbooks.ts` / `wordbook-words.ts` | GET/POST | 旧 SPA 自定义词册 |
 | `share.ts` | GET/POST | 只读分享链接（`shares`） |
 
-共享业务模块（非路由）：`_dailyCore.ts`（词包选词、题序生成、自判折算、认读区选词等纯函数）、`_dailyStore.ts`（判前快照读取 + `applyDailyResult` 写 `word_state / paper_misses / 进度快照`）、`_gradeCore.ts` / `_paperStore.ts`（U6 判题与纸面）、`_wordData.ts`（54KB 词库元数据：中文、音节、变形、例句，前端 U6 页与后端都用）。
+共享业务模块（非路由）：`_dailyCore.ts`（词包选词、题序生成、自判折算、认读区选词、`pickWeekendPractice` 周末回炉/短语选词等纯函数）、`_dailyStore.ts`（判前快照读取 + `applyDailyResult` 写 `word_state / paper_misses / 进度快照`）、`_gradeCore.ts` / `_paperStore.ts`（U6 判题与纸面）、`_wordData.ts`（54KB 词库元数据：中文、音节、变形、例句，前端 U6 页与后端都用）。
 
 ### 5.3 D1 数据库
 
@@ -391,7 +391,7 @@ ssh -i ~/.ssh/vps_ting root@154.26.232.104 '
 
 - GitHub：`https://github.com/ldj518/english-dictation`，分支 `main`。
 - 本机：`C:/Users/51183/WorkBuddy/2026-10-01-15-56-41/english-dictation`（工作区根目录下；工作区里其它 `shot-*.png`、`verify-*.mjs`、`_shots/` 等是家长平时排查留下的截图和临时材料，不属于部署产物）。
-- 当前 HEAD：`4acb2b4`（2026-12-23）。
+- 当前 HEAD：以 `git log -1` 为准（2026-12-27 已发布周末加练区，见 13.D）。
 
 ### 7.2 顶层目录
 
@@ -415,7 +415,7 @@ english-dictation/
 ├── admin/index.html           后台单文件（部署到 VPS /var/www/admin，不在 dist 里）
 ├── migrations/v4..v16.sql     D1 迁移脚本（顺序执行）
 ├── scripts/                   构建/音频生成/部署/验收前工具（一堆历史 Python 脚本，见 7.8）
-├── tests/all.test.ts          单测聚合入口（164 条）
+├── tests/all.test.ts          单测聚合入口（166 条）
 ├── verify-*.mjs               Puppeteer 验收脚本（核心 10 个见 7.10）
 ├── dist/                      构建输出（gitignore；约 386MB 含 281MB 音频；部署用它）
 └── .github/workflows/deploy.yml   push main → 自动部署 Pages
@@ -473,10 +473,10 @@ npm run build
 | `showResultView(attempt, selfObj, extra)` | 结果/判罚卡：**按 A 卷听音写题序（`cur.listen`）重排**后端返回的 `wordStatus`（后端按 `words` 原序返回，不能直接用）；每行标 `A·k` 与 `B·k`；罚写清单也按该序；显示 `两向都过/听音写/看中文写/罚写` 汇总；有「换顺序再练一遍（不计分）」按钮（attempt < maxAttempts=2 时）。改判后再进结果页也是同序 |
 | `doRestart()` | `POST /api/daily-pack {action:'restart'}` → 替换整个 `PACK` → `routeByState()`；已判=进入 attempt+1，未判=同 attempt 重洗 |
 | `applyLocalDaily(ws, day)` | 正式遍判分后同步写本机 `eng-dict-v1:<sid>`（对：S≥prev 且至少 8、due=+3、streak+1、删 spellMiss；错：S=1、due=+1、lapses+1、streak=0、master=0、spellMiss=day）；只对 `attempt=0` 且服务端 `j.official` 时调用 |
-| `renderParentPanel()` | 家长面板：今日词表（`curWords()` 按 `study` 序）+ 认读区；打印按钮（练习纸 / A 卷 / B 卷 / 周末句子 / 全部）；句子答案；日期选择；`loadReview()` |
+| `renderParentPanel()` | 家长面板：今日词表（`curWords()` 按 `study` 序）+ 平日认读区 / 周末回炉词与短语加练（明示只加练不计分）；打印按钮（练习纸 / A 卷 / B 卷 / 周末句子 / 全部；周末练习纸按钮标出回炉/短语数量）；句子答案；日期选择；`loadReview()` |
 | `refreshPack()` | **家长入口打开时、每次点打印前**重拉 `GET /api/daily-pack` 覆盖 `PACK`（解决「孩子在另一台设备换顺序后家长页还是旧序」）；若遍次/码变了会重新渲染面板 |
 | `renderReview()` / `loadReview()` | 按日期取 `/api/daily-grade` + `/api/reading`：录音回放（`/api/daily-media?...&word=`）、每遍照片（`slot=a/b`）、逐题核对表（A 卷按 `a.listen` 排、B 卷按 `a.zh` 排，题号与打印一致）、孩子自判 ✓/✗、家长改判按钮与「保存改判」→ `POST audit`；`canAudit===false`（升级前旧数据）只读 |
-| `buildPrintArea()` / `printArea(part)` | 生成 4 类纸：`learn`（`study` 序练习纸：工作日 5 词 + 认读区 8 词；周末 10 词两栏）、`dictA`（题号 1..n + 罚写区：5 词 10 行 / 10 词 8 行；5 词时放大 `.smalln`）、`dictB`（`zh` 序中文题 n+1..2n + 罚写区）、`sent`（仅周末：5 句选词填空）。`printArea` 先 `refreshPack()` 再生成，然后给 `body` 加 `printing print-<part>` 调 `window.print()`；页数：平日 3 页 / 周末 4 页。纸上**不印英文答案**（B 卷只有中文） |
+| `buildPrintArea()` / `printArea(part)` | 生成 4 类纸：`learn`（`study` 序练习纸：工作日 5 词 + 认读区 8 词；周末 10 词两栏 + `pxExtraRows` 生成的回炉区 6 词和短语区 3 条，题面只印中文+首字母提示，英文答案在右侧 `pxans` 折叠栏，配使用说明）、`dictA`（题号 1..n + 罚写区：5 词 10 行 / 10 词 8 行；5 词时放大 `.smalln`）、`dictB`（`zh` 序中文题 n+1..2n + 罚写区）、`sent`（仅周末：5 句选词填空）。`printArea` 先 `refreshPack()` 再生成，然后给 `body` 加 `printing print-<part>` 调 `window.print()`；页数：平日 3 页 / 周末 4 页（10 词 + 加练区仍在同一张练习纸；周末仅收紧块间距，书写行高不变）。正式 A/B 卷仍**不印英文答案**（B 卷只有中文）；只有周末练习纸的折叠答案栏印了加练答案。 |
 | `routeByState()` | 刷新恢复：`phase==='study'`→学；`phase==='done' && self`→结果；`hasB`→自判；`hasA`→听写 B 卷；否则 A 卷 |
 
 **版面规则（防抄）**：A 卷只有题号和四线格、右上角 `今日码 = code`；B 卷带中文、右上角 `zhCode`（两码不同，`makeAttemptOrder` 保证本遍与上一遍的码不重复）；A 卷交照片后要求交给家长收走再做 B 卷；结果页/自判页不显示未判的答案给抄袭留空；练习纸明示「先抄 3 英 2 中」但那是学习环节，与听写卷分开。
@@ -517,15 +517,15 @@ npm run build
 | `v13.sql` | `paper_grades`、`paper_misses`（U6 判题错词） |
 | `v14.sql` | 第一版每日听写：`daily_packs`、`daily_rounds`、`daily_grades` |
 | `v15.sql` | `daily_rounds` 加 `listen_json/listen_at/listen_grade_id`（旧设计，后被 v16 取代） |
-| `v16.sql` | **当前版本**：`daily_attempts`（一遍制核心）、`daily_reads`（读英文录音）、`daily_packs.review_json`（认读区） |
+| `v16.sql` | **当前版本**：`daily_attempts`（一遍制核心）、`daily_reads`（读英文录音）、`daily_packs.review_json`（原为平日认读区数组；2026-12-27 起周末复用为 `{version:1,rework:[],phrases:[]}` 加练区对象，无需新增迁移） |
 
 ### 7.10 测试与验收
 
-- 单测：`npm test` → `scripts/run-tests.mjs` 用 esbuild 打包 `tests/all.test.ts` 运行；**当前 164 条全过**（覆盖判分、记忆曲线、乱敲判据、排课、每日词包、`makeAttemptOrder`、`gradeSelfMarks`、认读区、纸面判题等）。
+- 单测：`npm test` → `scripts/run-tests.mjs` 用 esbuild 打包 `tests/all.test.ts` 运行；**当前 166 条全过**（覆盖判分、记忆曲线、乱敲判据、排课、每日词包、`makeAttemptOrder`、`gradeSelfMarks`、认读区、周末回炉/短语加练、纸面判题等）。
 - 浏览器验收（Puppeteer + 本机 Chrome，`BASE=http://127.0.0.1:4173`，先 `npx vite preview --port 4173`）：
   | 脚本 | 项数 | 验什么 / 注意 |
   |---|---|---|
-  | `verify-daily.mjs` | 85 | **每日听写全流程**（周末 10 词 + 工作日 5 词）：mock 所有 API/音频；验学习时长、录音上传、A/B 分卷、自判默认空白、结果表按 A 卷题序、罚写清单同序、加练换序后结果表跟变、家长打开/打印前重拉词包、家长重排后练习纸/B 卷跟着变、改判、日期翻页、打印 4/3 页 PDF。**只改 daily.html 文案/结构后要同步这里的断言** |
+| `verify-daily.mjs` | 96 | **每日听写全流程**（周末 10 词 + 工作日 5 词）：mock 所有 API/音频；验学习时长、录音上传、A/B 分卷、自判默认空白、结果表按 A 卷题序、罚写清单同序、加练换序后结果表跟变、家长打开/打印前重拉词包、家长重排后练习纸/B 卷跟着变、改判、日期翻页；周末练习纸另验 6 回炉词 + 3 短语、题面只印中文+首字母提示、右侧折叠答案栏、不计分且不进 A/B 卷，工作日不出现加练区；打印 4/3 页 PDF。**只改 daily.html 文案/结构后要同步这里的断言** |
   | `verify-today-spell.mjs`(53) / `verify-blocks-stuck.mjs`(50) | 旧 `/today` 拼写与分段逻辑；要 4173 预览 | 日期敏感脚本会平移 Date（blocks 钉 12-03） |
   | `verify-reteach.mjs`(16) | 重教通道 | 4173 |
   | `verify-paper-u6.mjs`(71) | U6 页 + `/api/paper-grade` | 4173 |
@@ -544,7 +544,8 @@ npm run build
 
 - 选词：平日 5 个、周末 10 个（`isWeekendDay`）；`pickDailyWords` 决策顺序大致为：昨天没交整批 carry → 昨天错词（正式+加练）占位 → 周末从旧单元错词抽 2 → 按 `TEACH_UNIT_IDS = unit01..06`（教学进度到 U6，**不是日期锁**）出未学/新词 → 弱词兜底。词包当天冻结在 `daily_packs`。
 - 范围锁：`SCHOOL_UNIT='unit06'`（学校讲到 U7 才改这几行，见 `_dailyCore.ts` 顶部常量）。
-- 认读区：工作日 `pickReviewWords` 选 8 个不考的词（错词库 `lapses>0` 优先、已学范围、排除今天、同日稳定），只印在练习纸；周末无。
+- 认读区：工作日 `pickReviewWords` 选 8 个不考的词（错词库 `lapses>0` 优先、已学范围、排除今天、同日稳定），只印在练习纸；周末不加认读区，改印下面独立的加练区。
+- 周末加练区：`pickWeekendPractice` 选 `rework`（最多 6 个）+ `phrases`（最多 3 个），存在词包 `review_json`，只供练习纸打印、不计分不改 `word_state`。回炉词先选 `lapses>0` 且未毕业（`master!==2`）的已学范围词，按错次/弱度/到期排序；不足再补未掌握弱词；始终排除今天 10 词、范围外、已毕业词。短语从已学过的固定搭配池按需+当天稳定轮换抽，排除今天与回炉区；不足时先补其他已学多词短语，最后才补今天词包自带的可用短语。没有候选就少给或不给，不凑新词。已存在的旧周末词包在首次 GET/POST 时懒补一次，不动原 10 词、题序、照片或成绩。
 - 评分：`gradeSelfMarks`——A 卷按 `listen` 映射，B 卷按 `zh` 映射；`bothOk = listenOk && zhOk`；错 → `SELF_PENALTY_WRONG = 5` 遍，不叠加；`penaltyTotal = 5 × 错词数`。
 - 正式遍（attempt 0）结果落库（`applyDailyResult`）：
   - 对：`S = min(60, max(prev.S, 8))`、`due = day+3`、`streak+1`、`ok/n+1`、删 `spellMiss`。
@@ -586,7 +587,7 @@ npm run build
 # 1) 打开仓库，装依赖，跑单测
 cd C:/Users/51183/WorkBuddy/2026-10-01-15-56-41/english-dictation
 npm install
-npm test                 # 应看到 164/164 passed
+npm test                 # 应看到 166/166 passed
 
 # 2) 看线上健康
 curl https://ting.5208090.xyz/api/health
@@ -613,9 +614,9 @@ ssh -i ~/.ssh/vps_ting root@154.26.232.104 'ls /var/www/t; tail -20 /var/log/ngi
 ```bash
 cd english-dictation
 git status                       # 确认工作区干净/改动符合预期
-npm test && npm run typecheck    # 单测 164；类型
+npm test && npm run typecheck    # 单测 166；类型
 npm run build                    # 生成 dist/（含 index.html、sw.js、assets/index-新hash.js、paper/*）
-# 若改了 daily.html：npx vite preview --port 4173 后 node verify-daily.mjs（85 项）
+# 若改了 daily.html：npx vite preview --port 4173 后 node verify-daily.mjs（96 项）
 
 # ① 先部署 Cloudflare Pages（VPS 脚本要回头从 tingxie 拉资源，必须它先更新）
 source key.env && export CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
@@ -681,7 +682,7 @@ git add -A && git commit -m "..." && git push origin main
 
 **家长：**
 - 同一页面右上角「🔒 家长」→ 输解锁码（4–6 位，30 分钟内免输）。
-- 面板里：今日词表（含认读区说明）、打印按钮（练习纸 / A 卷 / B 卷 / 周末句子 / 全部）、句子答案（仅周末）、按日期翻看（◀ 前一天 / 后一天 ▶ / 日期选择 / 今天）。
+- 面板里：今日词表（含平日认读区 / 周末只加练不计分的回炉词与短语说明）、打印按钮（练习纸 / A 卷 / B 卷 / 周末句子 / 全部；周末练习纸按钮显示回炉/短语数量）、句子答案（仅周末）、按日期翻看（◀ 前一天 / 后一天 ▶ / 日期选择 / 今天）。周末练习纸底部新增加练区：左侧只印中文和首字母提示，右侧英文答案栏沿虚线向后折；孩子先用折好的纸独立写，写完展开核对，错的圈出错处、订正后折回重写；短语可先看写再折回默写。正式听写前把整张练习纸收走。
 - 「听写记录」里能看到每一遍的 A/B 卷照片、孩子自判、核对表（按卷面题号 A·1..n / B·n+1..2n），把 ✓/✗ 改成实际对错后点「保存改判」；状态会显示待核对 / 已核对·无改动 / 已核对·改了 N 处。旧版数据（升级前）只能看不能自动改判。
 - 只读后台：**https://admin.5208090.xyz**，口令默认 `201309`，可看今日/指定日期的有效时长、中断、分段、逐题明细、近 N 天日报、词库队列、近 7 天错词。
 - 孩子每次判完的正式成绩只认第 1 遍（正式遍）；加练不计分但错词仍会进次日优先复习。
@@ -755,7 +756,7 @@ git add -A && git commit -m "..." && git push origin main
 ```bash
 # 本地开发
 cd english-dictation
-npm test                                   # 单测 164
+npm test                                   # 单测 166
 npm run typecheck
 npm run build
 npx vite preview --port 4173               # 配合 verify-*.mjs
@@ -798,7 +799,7 @@ done
 | 旧 SPA 乱敲/岔口 | `src/lib/keyGate.ts`、`src/lib/letterDiff.ts` |
 | 数据库结构 | `migrations/v4.sql … v16.sql` |
 | 部署脚本 | `scripts/deploy-vps.sh`、`.github/workflows/deploy.yml`、`scripts/gen-sw.mjs` |
-| 验收 | `verify-daily.mjs`（每日页，85 项）、`tests/all.test.ts` |
+| 验收 | `verify-daily.mjs`（每日页，96 项）、`tests/all.test.ts` |
 | 线上 nginx | VPS `/etc/nginx/sites-available/t.conf`、`admin.conf` |
 
 ### D. 近期版本记录（时间线）
@@ -809,13 +810,14 @@ done
 - 2026-12-19：首页改为每日听写入口；每日词包、A/B 分卷、防抄设计。
 - 2026-12-20：每日页重写为「一遍制 + 读英文录音 + A/B 卷 + 自己判 + 家长按日期核对改判」；v16 迁移；纸张铺满 A4 + 认读区 + 罚写区；`e29133a`。
 - 2026-12-23：判罚结果表/罚写清单按 A 卷听音写题序排并标 A/B 题号；家长打开/打印前重拉词包，换顺序后打印跟着变；`verify-daily` 85 项；`4acb2b4`。
+- 2026-12-27（**已发布上线**）：周末练习纸底部新增不计分的「回炉词 6 个 + 短语 3 个」加练区，题面中文 + 首字母提示、右侧折叠答案栏自测；周末仍 4 页、工作日仍 3 页；单测 166 条、`verify-daily` 96 项通过。发布顺序：D1 备份 → `wrangler pages deploy dist`（Functions bundle + 静态包）→ `bash scripts/deploy-vps.sh`；`ting.` / `t.` / `tingxie.` 的 `paper/daily.html` 实测 88,688 字节且哈希一致，`t` 与 `tingxie` 的 `/api/daily-pack` 均返回周末 `rework=6 / phrases=3`。这次只更新业务代码和静态页，未改 SPA 源码，所以 `index-CPUYB0Fr.js` 哈希不变。
 - 当前线上包：`index-CPUYB0Fr.js`，`paper/daily.html` 83,881B，两站一致。
 
 ### E. 交接确认清单（接手后逐项打勾）
 
 - [ ] 拿到 Cloudflare 登录与 API Token、GitHub 仓库权限
 - [ ] 拿到 `~/.ssh/vps_ting`（或新密钥加进 VPS）
-- [ ] 本地 `npm install && npm test` 通过（164/164）
+- [ ] 本地 `npm install && npm test` 通过（166/166）
 - [ ] `curl https://ting.5208090.xyz/api/health` 返回 `db:ok, bucket:bound`
 - [ ] 能打开 `ting.5208090.xyz`（看到首页「今日听写练习」卡）与 `admin.5208090.xyz`
 - [ ] 知道家长解锁码；知道后台口令（默认 201309，建议改）

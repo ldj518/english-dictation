@@ -156,6 +156,27 @@ table.gt td{border-bottom:1px solid #eef1f6;padding:6px 4px;vertical-align:top;w
 .pitem .pn{font-weight:800;color:#555;font-size:11px;min-width:14px}
 .pitem .pblank{flex:1}
 .pitem .pcns{font-size:11px;color:#555;display:block;margin-top:.5mm}
+/* 周末练习纸底部：回炉词 + 短语加练；右侧答案栏沿虚线向后折着自测（不计分） */
+.psheet.weekend .pgrid{row-gap:2mm}
+.psheet.weekend .pblock{margin-bottom:1.4mm}
+.pweekend{position:relative;margin-top:2.4mm;padding-top:1.4mm;border-top:1.2px solid #222;break-inside:avoid}
+.pweekend::after{content:"";position:absolute;top:0;right:34mm;bottom:0;border-left:1px dashed #7f8998}
+.pxbanner{display:flex;align-items:baseline;gap:2.4mm;padding-right:35mm;line-height:1.25}
+.pxtitle{font-size:12px;font-weight:800;white-space:nowrap}
+.pxsub{font-size:9px;color:#555;white-space:nowrap}
+.pxrule{font-size:9.3px;line-height:1.42;color:#333;margin:.35mm 0 .25mm;padding-right:35mm}
+.pxrule b{color:#111}
+.pxsec{margin-top:.45mm}
+.pxsech{display:flex;align-items:center;font-size:10.5px;line-height:1.3;font-weight:800;border-left:2.5px solid #222;padding-left:1.4mm;margin-bottom:.15mm}
+.pxsech .pxsect{flex:1}
+.pxaxis{width:34mm;flex:none;text-align:center;font-size:9px;line-height:1.3;font-weight:600;color:#555}
+.pxrow{display:grid;grid-template-columns:5mm 48mm minmax(0,1fr) 34mm;align-items:center;column-gap:1.6mm;min-height:5.35mm;break-inside:avoid}
+.pxno{font-size:9.5px;color:#555;text-align:right;line-height:1.2}
+.pxask{font-size:10.8px;line-height:1.25;color:#111}
+.pxline{display:flex;align-items:flex-end;gap:1.2mm;min-width:0}
+.pxhint{font-size:8.8px;line-height:1.2;color:#2f5fd0;font-weight:700;white-space:nowrap;flex:none}
+.pxwrite{flex:1;border-bottom:1px solid #9aa3b2;height:3.5mm;margin-bottom:.35mm}
+.pxans{font-size:10.4px;font-weight:700;line-height:1.22;color:#111;padding-left:2.4mm;overflow-wrap:anywhere}
 @media print{
   @page{size:A4;margin:10mm 9mm}
   body{background:#fff}
@@ -369,7 +390,7 @@ table.gt td{border-bottom:1px solid #eef1f6;padding:6px 4px;vertical-align:top;w
     <div id="pWords" class="note small" style="margin-top:6px;line-height:1.9"></div>
     <div class="btnrow" id="pBtns"></div>
     <div id="pSentBox" class="note small" style="margin-top:6px"></div>
-    <div class="note small" style="margin-top:8px">每轮两张卷分开打：<b>先给 A 卷（听音写）→ 他拍照交卷 → 你把 A 卷收走 → 再给 B 卷（看中文写）</b>；练习纸有英文，抄完收走。</div>
+    <div class="note small" style="margin-top:8px">每轮两张卷分开打：<b>先给 A 卷（听音写）→ 他拍照交卷 → 你把 A 卷收走 → 再给 B 卷（看中文写）</b>；练习纸（含周末加练答案栏）有英文：先沿虚线折好答案栏再给他写，正式听写前把整张练习纸收走。</div>
   </section>
 
   <div id="printArea" class="printArea"></div>
@@ -424,6 +445,13 @@ function bjToday() { return new Date(Date.now() + 8 * 3600e3).toISOString().slic
 function addDays(day, n) {
   var d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
+}
+/* 周末加练区：每个词只露首字母当提示；答案在右侧可折叠栏里 */
+function pxHintOf(word) {
+  return String(word || '').trim().split(/\s+/).map(function (t) {
+    var m = t.match(/[A-Za-z]/);
+    return m ? m[0] + '…' : '';
+  }).filter(Boolean).join(' ');
 }
 function tsText(ms) { try { return new Date(ms + 8 * 3600e3).toISOString().slice(11, 16); } catch (e) { return ''; } }
 function activeProfileId() {
@@ -1318,11 +1346,16 @@ function renderParentPanel() {
   if (!PACK || !parentMode) return;
   var c = PACK.cur || { attempt: 0, code: '', zhCode: '', study: [] };
   var att = Number(c.attempt || 0);
+  var rework = Array.isArray(PACK.rework) ? PACK.rework : [];
+  var phrases = Array.isArray(PACK.phrases) ? PACK.phrases : [];
   el('pInfo').textContent = PACK.day + ' · ' + (PACK.weekend ? '周末 ' + PACK.n + ' 词' : '平日 ' + PACK.n + ' 词') + (att > 0 ? ' · ' + attShort(att) : '');
   var order = PACK.cur ? curWords() : PACK.words;
   el('pWords').innerHTML = order.map(function (w, i) {
     return '<b>' + (i + 1) + '. ' + esc(w.word) + '</b> ' + esc(w.cn) + (w.sy && w.sy !== w.word ? ' <span style="color:var(--blue)">' + esc(w.sy) + '</span>' : '');
-  }).join('　') + (PACK.review && PACK.review.length ? '<br><span style="color:var(--sub)">今日不考·认读区（' + PACK.review.length + ' 词）：' + PACK.review.map(function (r) { return esc(r.word); }).join(' / ') + '</span>' : '');
+  }).join('　')
+    + (PACK.review && PACK.review.length ? '<br><span style="color:var(--sub)">今日不考·认读区（' + PACK.review.length + ' 词）：' + PACK.review.map(function (r) { return esc(r.word); }).join(' / ') + '</span>' : '')
+    + (rework.length ? '<br><span style="color:var(--sub)">周末回炉词（' + rework.length + ' 个，只加练不计分）：</span>' + rework.map(function (r) { return '<b>' + esc(r.word) + '</b> ' + esc(r.cn); }).join('　') : '')
+    + (phrases.length ? '<br><span style="color:var(--sub)">短语加练（' + phrases.length + ' 个，只加练不计分）：</span>' + phrases.map(function (r) { return '<b>' + esc(r.word) + '</b> ' + esc(r.cn); }).join('　') : '');
 
   var btns = el('pBtns');
   btns.innerHTML = '';
@@ -1333,7 +1366,7 @@ function renderParentPanel() {
     b.onclick = fn;
     btns.appendChild(b);
   };
-  mk('① 打印练习纸（' + PACK.n + ' 词' + (att > 0 ? '·' + attShort(att) : '') + (PACK.review && PACK.review.length ? ' + 认读区' : '') + '）', function () { printArea('learn'); });
+  mk('① 打印练习纸（' + PACK.n + ' 词' + (att > 0 ? '·' + attShort(att) : '') + (PACK.review && PACK.review.length ? ' + 认读区' : '') + (rework.length ? ' + 回炉 ' + rework.length : '') + (phrases.length ? ' + 短语 ' + phrases.length : '') + '）', function () { printArea('learn'); });
   mk('② 打印 A 卷 · 听音写（' + attShort(att) + ' · 码 ' + (c.code || '') + '）', function () { printArea('dictA'); }, true);
   mk('③ 打印 B 卷 · 看中文写（' + attShort(att) + ' · 码 ' + (c.zhCode || '') + '）', function () { printArea('dictB'); }, true);
   if (PACK.weekend && sentenceItems().length) {
@@ -1519,6 +1552,15 @@ el('pvDate').addEventListener('change', function () {
 });
 
 /* ── 打印区 ── */
+/* 周末加练区的一行：左侧只给中文+首字母提示和书写线，英文答案只放右侧折栏 */
+function pxExtraRows(items, cls) {
+  return items.map(function (r, i) {
+    return '<div class="pxrow ' + cls + '"><span class="pxno">' + (i + 1) + '</span>'
+      + '<span class="pxask">' + esc(r.cn || '') + '</span>'
+      + '<div class="pxline"><span class="pxhint">' + esc(pxHintOf(r.word)) + '</span><span class="pxwrite"></span></div>'
+      + '<span class="pxans">' + esc(r.word) + '</span></div>';
+  }).join('');
+}
 function buildPrintArea() {
   if (!PACK) return;
   var n = PACK.n;
@@ -1537,7 +1579,7 @@ function buildPrintArea() {
     return '<div class="pblock"><div class="phead"><b>' + (i + 1) + '. ' + esc(w.word) + '</b>' + sy
       + '<span class="pcn">' + esc(w.cn) + '</span></div>' + forms + lines + '</div>';
   }).join('');
-  out += '<div class="psheet" data-pkind="learn">'
+  out += '<div class="psheet' + (PACK.weekend ? ' weekend' : '') + '" data-pkind="learn">'
     + '<div class="pshead"><span class="pstitle">今日英语练习 · ' + PACK.day + (c.attempt > 0 ? ' · ' + attShort(c.attempt) : '') + '</span>'
     + '<span class="psmeta">' + (PACK.weekend ? '周末 ' : '平日 ') + n + ' 词 · 日期 ______　姓名 ______</span></div>'
     + '<div class="prule"><b>写法：</b>先听手机上每个词 2 遍并跟读、看音节拆开读；再照抄：<b>英文抄 3 遍、中文抄 2 遍</b>；'
@@ -1550,6 +1592,26 @@ function buildPrintArea() {
             + (r.sy && r.sy !== r.word ? '<span class="prSy">' + esc(r.sy) + '</span>' : '')
             + '<span class="prC">' + esc(r.cn) + '</span><span class="prLine"></span></div>';
         }).join('') + '</div>';
+  }
+  if (PACK.weekend) {
+    var pxRework = (Array.isArray(PACK.rework) ? PACK.rework : []).filter(function (r) { return r && r.word; });
+    var pxPhrases = (Array.isArray(PACK.phrases) ? PACK.phrases : []).filter(function (r) { return r && r.word; });
+    if (pxRework.length || pxPhrases.length) {
+      var pxAxis = '答案栏 · 沿虚线折到背面';
+      out += '<div class="pweekend">'
+        + '<div class="pxbanner"><span class="pxtitle">写完再考 · 周末加练区</span><span class="pxsub">只加练，不计入今日 ' + n + ' 词正式听写成绩 / 不改词状态</span></div>'
+        + '<div class="pxrule"><b>用法：</b>右侧答案栏先沿虚线向后折。看中文独立写 → 展开核对：对的 ✓，错的圈出错处、订正后折回重写。短语可先看写再折回默写。</div>';
+      if (pxRework.length) {
+        out += '<div class="pxsec"><div class="pxsech"><span class="pxsect">① 回炉词 · 旧错词优先（' + pxRework.length + ' 个）</span><span class="pxaxis">' + pxAxis + '</span></div>'
+          + pxExtraRows(pxRework, 'pxrw') + '</div>';
+        pxAxis = '答案栏';
+      }
+      if (pxPhrases.length) {
+        out += '<div class="pxsec"><div class="pxsech"><span class="pxsect">② 短语加练 · 固定搭配（' + pxPhrases.length + ' 个）</span><span class="pxaxis">' + pxAxis + '</span></div>'
+          + pxExtraRows(pxPhrases, 'pxph') + '</div>';
+      }
+      out += '</div>';
+    }
   }
   out += '</div>';
 

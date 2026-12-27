@@ -15,9 +15,9 @@
 import { type Env, ok, fail, preflight, dayKey } from './_utils'
 import { WORD_META } from './_wordData'
 import {
-  pickDailyWords, pickReviewWords, isWeekendDay, prevDayOf, makeAttemptOrder,
+  pickDailyWords, pickReviewWords, pickWeekendPractice, isWeekendDay, prevDayOf, makeAttemptOrder,
   DAILY_N_WEEKDAY, DAILY_N_WEEKEND, DAILY_MAX_ATTEMPTS,
-  type CoreWord, type CoreState, type AttemptSpec, type ReviewWord,
+  type CoreWord, type CoreState, type AttemptSpec, type ReviewWord, type WeekendPractice,
 } from './_dailyCore'
 
 const ID_RE = /^[a-zA-Z0-9_-]{1,32}$/
@@ -79,6 +79,29 @@ function parseJson<T>(s: string, fallback: T): T {
   try { const v = JSON.parse(s) as T; return v ?? fallback } catch { return fallback }
 }
 
+/**
+ * daily_packs.review_json 一列两用（不新增迁移）：
+ *   · 平日：数组 [ReviewWord, ...] = 不考的认读区 8 词；
+ *   · 周末：{ version:1, rework:[...], phrases:[...] } = 练习纸底部的加练区。
+ * 上线前已经生成的周末词包是 []，由 ensureWeekendPractice 懒补一次。
+ */
+function parseReviewPayload(raw: string | null | undefined): { review: ReviewWord[]; practice: WeekendPractice | null } {
+  const v = parseJson<unknown>(raw || '', [])
+  if (Array.isArray(v)) return { review: v as ReviewWord[], practice: null }
+  if (v && typeof v === 'object' && (v as { version?: unknown }).version === 1) {
+    const o = v as { rework?: unknown; phrases?: unknown }
+    return {
+      review: [],
+      practice: {
+        version: 1,
+        rework: Array.isArray(o.rework) ? o.rework as ReviewWord[] : [],
+        phrases: Array.isArray(o.phrases) ? o.phrases as ReviewWord[] : [],
+      },
+    }
+  }
+  return { review: [], practice: null }
+}
+
 async function readPack(env: Env, sid: string, day: string): Promise<PackRow | null> {
   return await env.DB.prepare(
     `SELECT student_id, day_key, kind, n, words_json, review_json, created_at, updated_at
@@ -91,6 +114,18 @@ async function readAttempts(env: Env, sid: string, day: string): Promise<Attempt
     `SELECT * FROM daily_attempts WHERE student_id = ? AND day_key = ? ORDER BY attempt ASC`
   ).bind(sid, day).all<AttemptRow>()
   return results || []
+}
+
+/** 云端 word_state 摘要（平日选词、周末回炉共用） */
+async function readWordState(env: Env, sid: string): Promise<Record<string, CoreState>> {
+  const { results: stRows } = await env.DB.prepare(
+    `SELECT word, s, due_day, lapses, master FROM word_state WHERE student_id = ?`
+  ).bind(sid).all<{ word: string; s: number; due_day: string | null; lapses: number; master: number }>()
+  const state: Record<string, CoreState> = {}
+  for (const r of (stRows || [])) {
+    state[r.word] = { S: Number(r.s) || 0, due: r.due_day || '', lapses: Number(r.lapses) || 0, master: Number(r.master) || 0 }
+  }
+  return state
 }
 
 function specOf(a: AttemptRow): AttemptSpec {
@@ -126,13 +161,7 @@ async function createPack(env: Env, sid: string, day: string, now: number): Prom
   const kind = weekend ? 'weekend' : 'weekday'
 
   // 读 word_state 摘要
-  const { results: stRows } = await env.DB.prepare(
-    `SELECT word, s, due_day, lapses, master FROM word_state WHERE student_id = ?`
-  ).bind(sid).all<{ word: string; s: number; due_day: string | null; lapses: number; master: number }>()
-  const state: Record<string, CoreState> = {}
-  for (const r of (stRows || [])) {
-    state[r.word] = { S: Number(r.s) || 0, due: r.due_day || '', lapses: Number(r.lapses) || 0, master: Number(r.master) || 0 }
-  }
+  const state = await readWordState(env, sid)
 
   /*
    * 昨天：
@@ -164,15 +193,17 @@ async function createPack(env: Env, sid: string, day: string, now: number): Prom
   }
 
   const words = pickDailyWords(META, state, day, weekend, extraCarry)
-  // 工作日 5 词练习页只有半页 → 认读区（今天不考，只认读抄 1 遍）把整页铺满；周末 10 词已满页不加
+  // 工作日 5 词：认读区 8 词（只认读、不考、不判分）；周末换成练习纸底部的加练区（也不计分）
   const review: ReviewWord[] = weekend ? [] : pickReviewWords(META, state, words.map(w => w.word), day, 8)
+  const weekendPractice = weekend ? pickWeekendPractice(META, state, words.map(w => w.word), day) : null
+  const reviewJson = JSON.stringify(weekendPractice || review)
 
   try {
     await env.DB.prepare(
       `INSERT INTO daily_packs
          (student_id, day_key, kind, n, words_json, rounds_json, phase, study_at, dictation_at, created_at, updated_at, review_json)
        VALUES (?,?,?,?,?,?,?,?,NULL,?,?,?)`
-    ).bind(sid, day, kind, words.length, JSON.stringify(words), '[]', 'study', now, now, now, JSON.stringify(review)).run()
+    ).bind(sid, day, kind, words.length, JSON.stringify(words), '[]', 'study', now, now, now, reviewJson).run()
   } catch {
     // 并发：别人先建好了 → 直接读
   }
@@ -183,9 +214,32 @@ async function createPack(env: Env, sid: string, day: string, now: number): Prom
   return row
 }
 
+/**
+ * 给上线前已冻结、review_json 还是 [] 的旧周末词包懒补一次加练区。
+ * 只增不计分的练习内容，不动 words / 题序 / 照片 / 成绩；补完即冻结，之后刷新不变。
+ */
+async function ensureWeekendPractice(env: Env, pack: PackRow): Promise<PackRow> {
+  if (pack.kind !== 'weekend') return pack
+  if (parseReviewPayload(pack.review_json).practice) return pack
+  try {
+    const words = parseJson<CoreWord[]>(pack.words_json, [])
+    const state = await readWordState(env, pack.student_id)
+    const practice = pickWeekendPractice(META, state, words.map(w => w.word), pack.day_key)
+    const json = JSON.stringify(practice)
+    try {
+      await env.DB.prepare(
+        `UPDATE daily_packs SET review_json = ?, updated_at = ? WHERE student_id = ? AND day_key = ?`
+      ).bind(json, Date.now(), pack.student_id, pack.day_key).run()
+    } catch { /* 写不回也不挡打印：本次先用内存里的加练区 */ }
+    return { ...pack, review_json: json }
+  } catch {
+    return pack
+  }
+}
+
 function viewOf(pack: PackRow, attempts: AttemptRow[]) {
   const words = parseJson<CoreWord[]>(pack.words_json, [])
-  const review = parseJson<ReviewWord[]>(pack.review_json || '[]', [])
+  const { review, practice } = parseReviewPayload(pack.review_json)
   const n = Number(pack.n)
   const latest = attempts[attempts.length - 1] || null
   const a0 = attempts.find(a => a.attempt === 0)
@@ -214,6 +268,8 @@ function viewOf(pack: PackRow, attempts: AttemptRow[]) {
     n,
     words,
     review,
+    rework: practice ? practice.rework : [],
+    phrases: practice ? practice.phrases : [],
     cur,
     attempts: attempts.map(a => ({
       attempt: a.attempt, code: a.code, zhCode: a.zh_code, phase: a.phase,
@@ -240,6 +296,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     const now = Date.now()
     let pack = await readPack(env, sid, day)
     if (!pack) pack = await createPack(env, sid, day, now)
+    pack = await ensureWeekendPractice(env, pack)
     let attempts = await readAttempts(env, sid, day)
     if (!attempts.length) {
       await insertAttempt(env, sid, day, Number(pack.n), 0, null, now)
@@ -263,6 +320,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
     let pack = await readPack(env, sid, day)
     if (!pack) pack = await createPack(env, sid, day, now)
+    pack = await ensureWeekendPractice(env, pack)
     const attempts = await readAttempts(env, sid, day)
     const latest = attempts[attempts.length - 1] || null
     if (!latest) {

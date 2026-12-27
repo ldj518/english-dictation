@@ -43,7 +43,7 @@ import { composeToday, fillMissingAudio, NAIL_CAP } from '../src/lib/todayPlan'
 import { breaksOf, type BreakRow } from '../src/lib/breaks'
 import { BASE_WORDS_ORDER } from '../src/lib/data'
 import { gradePaper as gradeSheet, normAns, PENALTY_WRONG, PENALTY_ILLEGIBLE, NEAT_LOW } from '../functions/api/_gradeCore'
-import { pickDailyWords, pickReviewWords, makeAttemptOrder, gradeSelfMarks, isWeekendDay, addDays, shuffleIdx, SELF_PENALTY_WRONG, type CoreWord, type AttemptSpec } from '../functions/api/_dailyCore'
+import { pickDailyWords, pickReviewWords, pickWeekendPractice, makeAttemptOrder, gradeSelfMarks, isWeekendDay, addDays, shuffleIdx, SELF_PENALTY_WRONG, WEEKEND_REWORK_N, WEEKEND_PHRASE_N, type CoreWord, type AttemptSpec } from '../functions/api/_dailyCore'
 import type { Progress } from '../src/types'
 import wordsJson from '../src/data/words.json'
 
@@ -2968,4 +2968,75 @@ t('认读区：不考今天的词、只选学过的范围词；错词库优先�
   const r2 = pickReviewWords(meta, state, ['today1'], '2026-12-21', 5)
   x.eq(r.map(w => w.word).join(','), r2.map(w => w.word).join(','), '同一天两次选出来一样')
   x.eq(r.find(w => w.word === 'w3')!.cn, '中', '带中文')
+})
+
+t('周末加练区：6 个回炉词先旧错词后弱词，排除今日词/范围外/已毕业；3 个短语不重复', (x: T) => {
+  const meta: Record<string, Omit<CoreWord, 'word'>> = {}
+  const state: Record<string, { S: number; due: string; lapses: number; master: number }> = {}
+  const learn = (w: string, unit: string, S: number, lapses: number, due: string, master = 0) => {
+    meta[w] = { cn: '中:' + w, unit, sy: w }
+    state[w] = { S, lapses, due, master }
+  }
+  // 回炉候选：旧错词 3 个 + 学过的弱词 5 个（补 3 个）；另有今天的词/范围外/已毕业/已掌握不能进
+  learn('w1', 'unit05', 1, 5, '2026-12-21')
+  learn('w2', 'unit05', 2, 2, '2026-12-21')
+  learn('w3', 'unit06', 3, 1, '2026-12-21')
+  for (let i = 4; i <= 8; i++) learn('w' + i, 'unit0' + ((i % 6) + 1), i, 0, '2026-12-22')
+  learn('today1', 'unit06', 1, 9, '2026-12-20')
+  learn('out', 'unit07', 1, 9, '2026-12-20')
+  learn('graduated', 'unit06', 1, 10, '2026-12-20', 2)
+  learn('todayPhrase', 'unit06', 1, 0, '2026-12-20')
+  // 已学短语：look forward to 本身是错词 → 进回炉区，短语区不能再选它
+  learn('look forward to', 'unit01', 2, 7, '2026-12-21')
+  learn('take part in', 'unit01', 35, 0, '2026-12-30')
+  learn('get together', 'unit05', 35, 0, '2026-12-30')
+  learn('be careful with', 'unit06', 35, 0, '2026-12-30')
+  learn('take notes', 'unit06', 35, 0, '2026-12-30')
+  learn('make progress', 'unit02', 35, 0, '2026-12-30')
+  learn('give sb a lift', 'unit06', 35, 0, '2026-12-30') // 占位写法不进短语
+  learn('Central Park', 'unit01', 35, 0, '2026-12-30')     // 专名不进短语
+
+  const today = ['today1', 'take notes', 'todayPhrase']
+  const r = pickWeekendPractice(meta, state, today, '2026-12-27')
+  x.eq(WEEKEND_REWORK_N, 6, '回炉默认 6 个')
+  x.eq(WEEKEND_PHRASE_N, 3, '短语默认 3 个')
+  x.eq(r.version, 1, '周末加练存成版本 1')
+  x.eq(r.rework.length, 6, '回炉词 6 个')
+  x.eq(r.rework.slice(0, 4).map(o => o.word), ['look forward to', 'w1', 'w2', 'w3'], '旧错词按 lapses 多→少排最前')
+  x.ck(r.rework.slice(4).every(o => (state[o.word]?.lapses || 0) === 0), '旧错词不足 6 个用学过的弱词补足')
+  x.ck(r.rework.every(o => !!meta[o.word] && /^unit0[1-6]$/.test(meta[o.word].unit)), '回炉词都在教学范围 unit01–06')
+  x.ck(r.rework.every(o => !today.includes(o.word)), '今天已经要练/要考的词不回炉')
+  x.ck(!r.rework.some(o => o.word === 'graduated'), '已毕业（master=2）不拉回炉')
+  x.ck(!r.rework.some(o => o.word === 'out'), '范围外的错词不进来')
+  x.eq(r.rework[0].cn, '中:look forward to', '带中文提示')
+  x.ck(r.rework.every(o => !!o.cn), '每个回炉词都有中文提示')
+
+  x.eq(r.phrases.length, 3, '短语 3 个')
+  x.ck(r.phrases.every(o => !r.rework.some(w => w.word === o.word)), '短语不与回炉区重复')
+  x.ck(r.phrases.every(o => !today.includes(o.word)), '短语不选今天的词（包括今天已有的短语）')
+  x.ck(!r.phrases.some(o => o.word === 'give sb a lift' || o.word === 'Central Park'), '占位写法/专名不进短语区')
+  x.ck(r.phrases.every(o => /\s/.test(o.word) && !!state[o.word] && !!o.cn), '短语只从已学过的词里抽，并带中文')
+
+  const again = pickWeekendPractice(meta, state, today, '2026-12-27')
+  x.eq(again, r, '同一天同一份词状态选出来固定不变')
+})
+
+t('周末加练区：已学短语不够时才用今天自带短语补位；无历史也不硬凑新词', (x: T) => {
+  const meta: Record<string, Omit<CoreWord, 'word'>> = {}
+  for (const w of ['look forward to', 'be careful with', 'Central Park', 'todayword']) {
+    meta[w] = { cn: '中:' + w, unit: 'unit06', sy: w }
+  }
+  const onlyToday = pickWeekendPractice(meta, {}, ['look forward to', 'be careful with', 'Central Park', 'todayword'], '2026-12-27')
+  x.eq(onlyToday.rework.length, 0, '没有学过任何旧词：回炉区为空，不拿范围外内容凑数')
+  x.eq(onlyToday.phrases.map(o => o.word), ['look forward to', 'be careful with'], '只补今天词包里自带的可用短语，专名与单词不进')
+
+  // 学过 1 个短语 + 今天自带 2 个可用短语 → 先补已学，再用今天的补满 3 个
+  const state = { 'get together': { S: 10, due: '2026-12-30', lapses: 0, master: 0 } }
+  meta['get together'] = { cn: '中:get together', unit: 'unit05', sy: 'get together' }
+  // 只看短语区（reworkN=0，否则唯一学过的 get together 会先被回炉区选走）
+  const mixed = pickWeekendPractice(meta, state, ['look forward to', 'be careful with', 'todayword'], '2026-12-27', 0, WEEKEND_PHRASE_N)
+  x.eq(mixed.rework.length, 0, 'reworkN=0 时不出回炉词')
+  x.ck(mixed.phrases.some(o => o.word === 'get together'), '已学短语优先于今天自带短语')
+  x.eq(mixed.phrases.length, 3, '已学不够时用今天自带短语补满')
+  x.ck(!mixed.phrases.some(o => o.word === 'todayword'), '单词不是短语')
 })

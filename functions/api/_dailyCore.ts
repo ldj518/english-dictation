@@ -9,6 +9,8 @@
  *   · 词从哪来：昨天没做完 / 昨天写错的先占位；周末再从旧单元的错词里抽 2 个回炉；
  *     剩下的用当前学校单元（U6）没学过的词补，再补 5 单元、1–4 单元。
  *   · 之前的单元不每天铺开，只走「错词占位 / 周末回炉」，避免 385 个到期词永远清不完。
+ *   · 周末练习纸底部另有不计分的「加练区」：6 个旧错词回炉 + 3 个已学短语，
+ *     由 pickWeekendPractice 选出，只打印/自测，不写 word_state，不进 A/B 卷。
  *
  * 本文件全是纯函数（rng 可注入），有单测；不碰 D1。
  */
@@ -20,6 +22,10 @@ export const DAILY_N_WEEKDAY = 5
 export const DAILY_N_WEEKEND = 10
 /** 一天最多加练 2 遍（attempt 1、2）；attempt 0 是正式遍 */
 export const DAILY_MAX_ATTEMPTS = 2
+/** 周末练习纸：今日 10 词之外的「回炉词」上限（旧错词优先，不足用已学弱词补） */
+export const WEEKEND_REWORK_N = 6
+/** 周末练习纸：固定搭配「短语加练」上限（只从已学过的常用短语里抽，不额外教新短语） */
+export const WEEKEND_PHRASE_N = 3
 
 /** 自判「写错 / 看不清 / 空白」统一罚 5 遍（2026-12-20 去掉大模型后只看 ✓/✗） */
 export const SELF_PENALTY_WRONG = 5
@@ -314,6 +320,158 @@ export function mapDailyGrade(words: CoreWord[], listen: number[], zh: number[],
 /* ── 练习页「今日不考 · 认读区」（工作日 5 词时把页面铺满） ── */
 
 export interface ReviewWord { word: string; cn: string; sy?: string }
+
+/** 周末练习纸底部的加练区（不计入 10 词正式听写；存 daily_packs.review_json） */
+export interface WeekendPractice {
+  version: 1
+  rework: ReviewWord[]
+  phrases: ReviewWord[]
+}
+
+/**
+ * 短语加练候选池：只挑词库里已学过、能整块背写的常用固定搭配。
+ * 顺序大致由短到长、由常用到稍难；真正抽词时还要同时满足「state 里学过、
+ * 不是今天的词、没被回炉区选走」。不在这里的短语不会因为排版被硬塞进来。
+ */
+const PHRASE_PRACTICE_POOL = [
+  'look forward to', 'take part in', 'right now', 'stay in', 'feel like',
+  'get together', 'be careful with', 'take notes', 'make progress', 'clean up',
+  'hang up', 'pack up', 'go shopping', 'write down', 'think of',
+  'agree with', 'try on', 'meet up', 'run after', 'come out',
+  'go away', 'hold on', 'work on', 'call back', 'in a hurry',
+  'at the start', 'because of', 'at first', 'at the end', 'in the end',
+]
+
+/** 可作短语加练的条目：多词、全小写、不含 sb/sth/one's/省略号这类占位写法或专名 */
+function usablePracticePhrase(w: string): boolean {
+  return /\s/.test(w) && /^[a-z]/.test(w) && !/[A-Z]/.test(w)
+    && !(/\b(?:sb|sth)\b|\.\.\.|one's/.test(w))
+}
+
+function reviewWordOf(meta: Record<string, Omit<CoreWord, 'word'>>, w: string): ReviewWord {
+  const m = meta[w]
+  const out: ReviewWord = { word: w, cn: m.cn }
+  if (m.sy) out.sy = m.sy
+  return out
+}
+
+/**
+ * 周末加练区选词（纯函数，不写库、不计分）：
+ *   回炉词：先选学过的旧错词（lapses>0、未掌握），错得越多/越弱/越到期越靠前；
+ *           错词不足 6 个时，用已学但还没掌握的弱词补足；
+ *           今天这 10 个词永远排除，避免「回炉」变相变成多抄今天的词。
+ *   短语：  已学过的常用固定搭配里按需+当天稳定轮换抽，排除今天和回炉区；
+ *           已学短语不足时，才用今天词包里本来就有的短语（当天再强化一次）；
+ *           没有合适候选就少给或不给，宁可没有也不凑范围外内容。
+ *   同一天、同一份 state 选出的结果固定；跨天会换一批。
+ */
+export function pickWeekendPractice(
+  meta: Record<string, Omit<CoreWord, 'word'>>,
+  state: Record<string, CoreState>,
+  todayWords: string[],
+  day: string,
+  reworkN = WEEKEND_REWORK_N,
+  phraseN = WEEKEND_PHRASE_N,
+): WeekendPractice {
+  const today = new Set(todayWords)
+  const inScope = (w: string) => {
+    const m = meta[w]
+    return !!m && TEACH_UNIT_IDS.includes(m.unit)
+  }
+  const learned = Object.keys(state).filter(w => inScope(w) && !today.has(w))
+  const wantRework = Math.max(0, reworkN)
+  const wantPhrases = Math.max(0, phraseN)
+
+  // ① 旧错词：lapses 次数是主序，低 S / 已到期 / 当天稳定哈希只作细化
+  const errorScore = (w: string): number => {
+    const st = state[w] || {}
+    const s = Number(st.S) || 0
+    const lapses = Math.min(40, Number(st.lapses) || 0)
+    const overdue = st.due && st.due <= day ? 1 : 0
+    return lapses * 10 + Math.max(0, 32 - s) * 0.4 + overdue * 8
+      + hash01(day + '|rework|' + w) * 10
+  }
+  const errors = learned
+    .filter(w => (Number(state[w].lapses) || 0) > 0 && state[w].master !== 2)
+    .sort((a, b) => errorScore(b) - errorScore(a) || a.localeCompare(b))
+
+  const reworkWords: string[] = []
+  for (const w of errors) {
+    if (reworkWords.length >= wantRework) break
+    reworkWords.push(w)
+  }
+
+  // ② 旧错词不够：补「学过但弱」的词（S 低、过期更久优先；已掌握的毕业词不拉回来）
+  if (reworkWords.length < wantRework) {
+    const picked = new Set(reworkWords)
+    const weakScore = (w: string): number => {
+      const st = state[w] || {}
+      const s = Number(st.S) || 0
+      return Math.max(0, 32 - s) + (st.due && st.due <= day ? 8 : 0)
+        + hash01(day + '|rework-fill|' + w) * 10
+    }
+    const fill = learned
+      .filter(w => !picked.has(w) && state[w].master !== 2)
+      .sort((a, b) => weakScore(b) - weakScore(a) || a.localeCompare(b))
+    for (const w of fill) {
+      if (reworkWords.length >= wantRework) break
+      reworkWords.push(w)
+      picked.add(w)
+    }
+  }
+
+  const rework = reworkWords.map(w => reviewWordOf(meta, w))
+
+  // ③ 短语：回炉区和今天的词都不重复
+  const blocked = new Set<string>([...todayWords, ...reworkWords])
+  const phraseScore = (w: string): number => {
+    const st = state[w] || {}
+    const s = Number(st.S) || 0
+    const lapses = Number(st.lapses) || 0
+    return (lapses > 0 ? 50 + Math.min(lapses, 20) * 3 : 0)
+      + Math.max(0, 32 - s) * 0.3
+      + (st.master === 2 ? -100 : 0)
+      + hash01(day + '|phrase|' + w) * 40
+  }
+  const chosenPhrases: string[] = []
+  const learnedPool = PHRASE_PRACTICE_POOL
+    .filter(w => !!state[w] && inScope(w) && !blocked.has(w))
+    .sort((a, b) => phraseScore(b) - phraseScore(a) || a.localeCompare(b))
+  for (const w of learnedPool) {
+    if (chosenPhrases.length >= wantPhrases) break
+    chosenPhrases.push(w)
+  }
+
+  // 候选池之外的已学短语（仍要过可用性过滤），兜底补足
+  if (chosenPhrases.length < wantPhrases) {
+    const chosen = new Set(chosenPhrases)
+    const more = Object.keys(state)
+      .filter(w => !!state[w] && inScope(w) && !blocked.has(w) && !chosen.has(w) && usablePracticePhrase(w))
+      .sort((a, b) => phraseScore(b) - phraseScore(a) || a.localeCompare(b))
+    for (const w of more) {
+      if (chosenPhrases.length >= wantPhrases) break
+      chosenPhrases.push(w)
+      chosen.add(w)
+    }
+  }
+
+  // 已学短语还不足：今天词包里自带的短语当天再强化一次（只补空位）
+  if (chosenPhrases.length < wantPhrases) {
+    const chosen = new Set(chosenPhrases)
+    for (const w of todayWords) {
+      if (chosenPhrases.length >= wantPhrases) break
+      if (chosen.has(w) || !meta[w] || !usablePracticePhrase(w)) continue
+      chosenPhrases.push(w)
+      chosen.add(w)
+    }
+  }
+
+  return {
+    version: 1,
+    rework,
+    phrases: chosenPhrases.map(w => reviewWordOf(meta, w)),
+  }
+}
 
 /**
  * 选 8 个「今天不考、只认读抄一遍」的词：

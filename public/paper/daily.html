@@ -157,9 +157,10 @@ table.gt td{border-bottom:1px solid #eef1f6;padding:6px 4px;vertical-align:top;w
 .pitem .pblank{flex:1}
 .pitem .pcns{font-size:11px;color:#555;display:block;margin-top:.5mm}
 /* 周末练习纸底部：回炉词 + 短语加练；右侧答案栏沿虚线向后折着自测（不计分） */
-.psheet.weekend .pgrid{row-gap:2mm}
-.psheet.weekend .pblock{margin-bottom:1.4mm}
-.pweekend{position:relative;margin-top:2.4mm;padding-top:1.4mm;border-top:1.2px solid #222;break-inside:avoid}
+.psheet.weekend .prule{margin-bottom:1.8mm}
+.psheet.weekend .pgrid{row-gap:1mm}
+.psheet.weekend .pblock{margin-bottom:.5mm}
+.pweekend{position:relative;margin-top:2mm;padding-top:1.2mm;border-top:1.2px solid #222;break-inside:avoid}
 .pweekend::after{content:"";position:absolute;top:0;right:34mm;bottom:0;border-left:1px dashed #7f8998}
 .pxbanner{display:flex;align-items:baseline;gap:2.4mm;padding-right:35mm;line-height:1.25}
 .pxtitle{font-size:12px;font-weight:800;white-space:nowrap}
@@ -170,13 +171,15 @@ table.gt td{border-bottom:1px solid #eef1f6;padding:6px 4px;vertical-align:top;w
 .pxsech{display:flex;align-items:center;font-size:10.5px;line-height:1.3;font-weight:800;border-left:2.5px solid #222;padding-left:1.4mm;margin-bottom:.15mm}
 .pxsech .pxsect{flex:1}
 .pxaxis{width:34mm;flex:none;text-align:center;font-size:9px;line-height:1.3;font-weight:600;color:#555}
-.pxrow{display:grid;grid-template-columns:5mm 48mm minmax(0,1fr) 34mm;align-items:center;column-gap:1.6mm;min-height:5.35mm;break-inside:avoid}
+.pxrow{display:grid;grid-template-columns:5mm 74mm minmax(0,1fr) 34mm;align-items:center;column-gap:1.6mm;min-height:5.05mm;break-inside:avoid}
 .pxno{font-size:9.5px;color:#555;text-align:right;line-height:1.2}
-.pxask{font-size:10.8px;line-height:1.25;color:#111}
+.pxask{font-size:10.4px;line-height:1.22;color:#111}
+.pxask.pxlong{font-size:9.2px}
 .pxline{display:flex;align-items:flex-end;gap:1.2mm;min-width:0}
 .pxhint{font-size:8.8px;line-height:1.2;color:#2f5fd0;font-weight:700;white-space:nowrap;flex:none}
 .pxwrite{flex:1;border-bottom:1px solid #9aa3b2;height:3.5mm;margin-bottom:.35mm}
 .pxans{font-size:10.4px;font-weight:700;line-height:1.22;color:#111;padding-left:2.4mm;overflow-wrap:anywhere}
+.pxans.pxlong{font-size:9.2px}
 @media print{
   @page{size:A4;margin:10mm 9mm}
   body{background:#fff}
@@ -1555,10 +1558,11 @@ el('pvDate').addEventListener('change', function () {
 /* 周末加练区的一行：左侧只给中文+首字母提示和书写线，英文答案只放右侧折栏 */
 function pxExtraRows(items, cls) {
   return items.map(function (r, i) {
+    var ask = String(r.cn || ''), ans = String(r.word || '');
     return '<div class="pxrow ' + cls + '"><span class="pxno">' + (i + 1) + '</span>'
-      + '<span class="pxask">' + esc(r.cn || '') + '</span>'
+      + '<span class="pxask' + (ask.length > 26 ? ' pxlong' : '') + '">' + esc(ask) + '</span>'
       + '<div class="pxline"><span class="pxhint">' + esc(pxHintOf(r.word)) + '</span><span class="pxwrite"></span></div>'
-      + '<span class="pxans">' + esc(r.word) + '</span></div>';
+      + '<span class="pxans' + (ans.length > 19 ? ' pxlong' : '') + '">' + esc(ans) + '</span></div>';
   }).join('');
 }
 function buildPrintArea() {

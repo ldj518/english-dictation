@@ -49,7 +49,7 @@
   - GitHub 收到 `main` 的 push 会自动跑 Actions → 构建 → 部署到 Cloudflare Pages（只更新 `tingxie.` 那套）。
   - **VPS 不会自动更新**，必须手动执行 `bash scripts/deploy-vps.sh`。
   - 每次发完都要核对两个站点的 `index.html` 引用的是**同一个** `assets/index-xxxx.js`，且 `paper/daily.html` 字节数一致。
-- **现在线上的最新状态**（2026-12-27 发布，含同日缓存修复）：SPA 包 `assets/index-j52VtNqs.js` + `assets/index-CzQ2JMf1.css`；Service Worker 版本 `6639eb1006`（注册地址带 `?v=j52VtNqs&r=20261227-cachefix`）；`paper/daily.html` 88,688 字节（`ting.` / `t.` / `tingxie.` 三入口内容一致，SHA-256 `E514B296791AC059…`）；周末练习纸已上线「回炉词 6 个 + 短语 3 个」不计分加练区；数据库仍为 v16，无新迁移（D1 发布前备份在仓库外 `../_backup/d1-2026-12-27-1327-before-weekend-print.sql`）。
+- **现在线上的最新状态**（2026-12-27 发布，含缓存修复与真实词包一页版收紧）：SPA 包 `assets/index-j52VtNqs.js` + `assets/index-CzQ2JMf1.css`；Service Worker 版本 `3b0eddf501`（注册地址带 `?v=j52VtNqs&r=20261227-cachefix`）；`paper/daily.html` 88,927 字节（`ting.` / `t.` / `tingxie.` 三入口内容一致，SHA-256 `77832009E95315C4…`）；周末练习纸已上线「回炉词 6 个 + 短语 3 个」不计分加练区，真实词包渲染确认练习纸一张、周末整套 4 页；数据库仍为 v16，无新迁移（D1 发布前备份在仓库外 `../_backup/d1-2026-12-27-1327-before-weekend-print.sql`）。
 
 ---
 
@@ -177,7 +177,7 @@
 | 运行时/兼容日期 | 2026-10-01 |
 | 绑定（生产 + 预览环境相同） | D1：`DB`；R2：`BUCKET` |
 | 环境变量 | 控制台 `vars` 目前为空列表（Pages 的 Secret 类绑定不在 `vars` 里，是否需要配置 `VISION_*` 以控制台为准） |
-| 最近一次部署 | 2026-12-27（本机 `wrangler pages deploy dist` 上传静态包 + Functions bundle，同日缓存修复再发一次；生产接口已返回 `rework=6 / phrases=3`；SPA `index-j52VtNqs.js`、SW `6639eb1006`；部署 ID 以 Cloudflare Deployments 列表为准） |
+| 最近一次部署 | 2026-12-27（本机 `wrangler pages deploy dist` 上传静态包 + Functions bundle；同日先后修缓存、再用真实词包收紧周末练习纸为一页；生产接口 `rework=6 / phrases=3`；SPA `index-j52VtNqs.js`、SW `3b0eddf501`；部署 ID 以 Cloudflare Deployments 列表为准） |
 | 构建/部署方式 | ① GitHub Actions：push `main` 自动 `npm ci → npm run build → wrangler pages deploy dist --project-name=english-dictation --branch=main`；② 本地手动：`source key.env && npx wrangler pages deploy dist --project-name=english-dictation --branch=main` |
 
 **重要特性 / 坑**：
@@ -478,7 +478,7 @@ npm run build
 | `renderParentPanel()` | 家长面板：今日词表（`curWords()` 按 `study` 序）+ 平日认读区 / 周末回炉词与短语加练（明示只加练不计分）；打印按钮（练习纸 / A 卷 / B 卷 / 周末句子 / 全部；周末练习纸按钮标出回炉/短语数量）；句子答案；日期选择；`loadReview()` |
 | `refreshPack()` | **家长入口打开时、每次点打印前**重拉 `GET /api/daily-pack` 覆盖 `PACK`（解决「孩子在另一台设备换顺序后家长页还是旧序」）；若遍次/码变了会重新渲染面板 |
 | `renderReview()` / `loadReview()` | 按日期取 `/api/daily-grade` + `/api/reading`：录音回放（`/api/daily-media?...&word=`）、每遍照片（`slot=a/b`）、逐题核对表（A 卷按 `a.listen` 排、B 卷按 `a.zh` 排，题号与打印一致）、孩子自判 ✓/✗、家长改判按钮与「保存改判」→ `POST audit`；`canAudit===false`（升级前旧数据）只读 |
-| `buildPrintArea()` / `printArea(part)` | 生成 4 类纸：`learn`（`study` 序练习纸：工作日 5 词 + 认读区 8 词；周末 10 词两栏 + `pxExtraRows` 生成的回炉区 6 词和短语区 3 条，题面只印中文+首字母提示，英文答案在右侧 `pxans` 折叠栏，配使用说明）、`dictA`（题号 1..n + 罚写区：5 词 10 行 / 10 词 8 行；5 词时放大 `.smalln`）、`dictB`（`zh` 序中文题 n+1..2n + 罚写区）、`sent`（仅周末：5 句选词填空）。`printArea` 先 `refreshPack()` 再生成，然后给 `body` 加 `printing print-<part>` 调 `window.print()`；页数：平日 3 页 / 周末 4 页（10 词 + 加练区仍在同一张练习纸；周末仅收紧块间距，书写行高不变）。正式 A/B 卷仍**不印英文答案**（B 卷只有中文）；只有周末练习纸的折叠答案栏印了加练答案。 |
+| `buildPrintArea()` / `printArea(part)` | 生成 4 类纸：`learn`（`study` 序练习纸：工作日 5 词 + 认读区 8 词；周末 10 词两栏 + `pxExtraRows` 生成的回炉区 6 词和短语区 3 条，题面只印中文+首字母提示，英文答案在右侧 `pxans` 折叠栏，配使用说明）、`dictA`（题号 1..n + 罚写区：5 词 10 行 / 10 词 8 行；5 词时放大 `.smalln`）、`dictB`（`zh` 序中文题 n+1..2n + 罚写区）、`sent`（仅周末：5 句选词填空）。`printArea` 先 `refreshPack()` 再生成，然后给 `body` 加 `printing print-<part>` 调 `window.print()`；页数：平日 3 页 / 周末 4 页（10 词 + 加练区仍在同一张练习纸）。**周末一页版防溢出**：真实词包常有 3 个词带「变形」行，且回炉词中文释义可达 24 字、英文答案可达 22 字符；周末专属 `.psheet.weekend` 把主词块间距收紧（书写行高不变），加练区提示列加宽到 74mm、行高 5.05mm，题面 >26 字套 `.pxask.pxlong`、答案 >19 字符套 `.pxans.pxlong` 自动缩字。2026-12-27 用线上真实 `p1` 词包在 Chrome 实打，练习纸内容底 279.1mm（原 291mm 溢出）；改动后务必同时跑 mock 压测与真实/长释义词包 PDF 页数。正式 A/B 卷仍**不印英文答案**（B 卷只有中文）；只有周末练习纸的折叠答案栏印了加练答案。 |
 | `routeByState()` | 刷新恢复：`phase==='study'`→学；`phase==='done' && self`→结果；`hasB`→自判；`hasA`→听写 B 卷；否则 A 卷 |
 
 **版面规则（防抄）**：A 卷只有题号和四线格、右上角 `今日码 = code`；B 卷带中文、右上角 `zhCode`（两码不同，`makeAttemptOrder` 保证本遍与上一遍的码不重复）；A 卷交照片后要求交给家长收走再做 B 卷；结果页/自判页不显示未判的答案给抄袭留空；练习纸明示「先抄 3 英 2 中」但那是学习环节，与听写卷分开。
@@ -527,7 +527,7 @@ npm run build
 - 浏览器验收（Puppeteer + 本机 Chrome，`BASE=http://127.0.0.1:4173`，先 `npx vite preview --port 4173`）：
   | 脚本 | 项数 | 验什么 / 注意 |
   |---|---|---|
-| `verify-daily.mjs` | 96 | **每日听写全流程**（周末 10 词 + 工作日 5 词）：mock 所有 API/音频；验学习时长、录音上传、A/B 分卷、自判默认空白、结果表按 A 卷题序、罚写清单同序、加练换序后结果表跟变、家长打开/打印前重拉词包、家长重排后练习纸/B 卷跟着变、改判、日期翻页；周末练习纸另验 6 回炉词 + 3 短语、题面只印中文+首字母提示、右侧折叠答案栏、不计分且不进 A/B 卷，工作日不出现加练区；打印 4/3 页 PDF。**只改 daily.html 文案/结构后要同步这里的断言** |
+| `verify-daily.mjs` | 97 | **每日听写全流程**（周末 10 词 + 工作日 5 词）：mock 所有 API/音频；验学习时长、录音上传、A/B 分卷、自判默认空白、结果表按 A 卷题序、罚写清单同序、加练换序后结果表跟变、家长打开/打印前重拉词包、家长重排后练习纸/B 卷跟着变、改判、日期翻页；周末练习纸另验 6 回炉词 + 3 短语、题面只印中文+首字母提示、右侧折叠答案栏、不计分且不进 A/B 卷，工作日不出现加练区；**压测 fixture 周末 3 个词带变形行 + 一条 22 字符长答案，验 `.pxans.pxlong` 自动缩字**；打印 4/3 页 PDF。**只改 daily.html 文案/结构后要同步这里的断言** |
   | `verify-today-spell.mjs`(53) / `verify-blocks-stuck.mjs`(50) | 旧 `/today` 拼写与分段逻辑；要 4173 预览 | 日期敏感脚本会平移 Date（blocks 钉 12-03） |
   | `verify-reteach.mjs`(16) | 重教通道 | 4173 |
   | `verify-paper-u6.mjs`(71) | U6 页 + `/api/paper-grade` | 4173 |
@@ -618,7 +618,7 @@ cd english-dictation
 git status                       # 确认工作区干净/改动符合预期
 npm test && npm run typecheck    # 单测 166；类型
 npm run build                    # 生成 dist/（含 index.html、sw.js、assets/index-新hash.js、paper/*）
-# 若改了 daily.html：npx vite preview --port 4173 后 node verify-daily.mjs（96 项）
+# 若改了 daily.html：npx vite preview --port 4173 后 node verify-daily.mjs（97 项）
 
 # ① 先部署 Cloudflare Pages（VPS 脚本要回头从 tingxie 拉资源，必须它先更新）
 source key.env && export CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
@@ -697,7 +697,8 @@ git add -A && git commit -m "..." && git push origin main
 |---|---|---|
 | 页面打不开 / 证书报警 | `curl -I https://ting.5208090.xyz`、`ssh ... 'certbot certificates; nginx -t'` | 证书过期：`certbot renew` 后 reload nginx；nginx 配置错改回再 reload |
 | 首页是旧版 / 点入口没反应 | 两站 `index.html` 引用的 js 哈希是否一致；浏览器 SW 缓存 | 重跑 `deploy-vps.sh`；确认发版走了 Pages 先、VPS 后；若服务端已是新版但设备仍旧，见下一行 |
-| 已发版但手机/电脑仍显示旧练习纸（打印没有周末加练区） | 服务端：`curl.exe -sS -L https://t.5208090.xyz/paper/daily.html \| wc -c` 应为 88,688；线上首页应引用 `index-j52VtNqs.js`，`sw.js` 的 `VERSION` 应为 `6639eb1006`。设备端 DevTools → Application → Service Workers / Cache Storage 看旧 SW 与 `shell-*` | 服务端旧：先部署 Pages 再跑 `deploy-vps.sh`。服务端新但设备旧：多为旧 SW 的 `shell-8cdeceb3a3` 或浏览器 HTTP 缓存；完全关闭该站点标签后重开，电脑 Ctrl+F5，手机用无痕/隐私窗口或清除 `t.5208090.xyz` 的网站数据。新 SW 激活会删旧 `shell-*`；`t` 的 `/paper/` 已 no-cache，以后无需手动清 |
+| 已发版但手机/电脑仍显示旧练习纸（打印没有周末加练区） | 服务端：`curl.exe -sS -L https://t.5208090.xyz/paper/daily.html \| wc -c` 应为 88,927；线上首页应引用 `index-j52VtNqs.js`，`sw.js` 的 `VERSION` 应为 `3b0eddf501`。设备端 DevTools → Application → Service Workers / Cache Storage 看旧 SW 与 `shell-*` | 服务端旧：先部署 Pages 再跑 `deploy-vps.sh`。服务端新但设备旧：多为旧 SW 的 `shell-8cdeceb3a3` / `shell-6639eb1006` 或浏览器 HTTP 缓存；完全关闭该站点标签后重开，电脑 Ctrl+F5，手机用无痕/隐私窗口或清除 `t.5208090.xyz` 的网站数据。新 SW 激活会删旧 `shell-*`；`t` 的 `/paper/` 已 no-cache，以后无需手动清 |
+| 打印练习纸变成两页（周末） | 看是否真实词包：多个词有「变形」行、回炉中文释义长换行会往下顶；`verify-daily.mjs` 的 mock 页数不够代表真实数据 | 2026-12-27 已用真实 `p1` 词包在线上 Chrome 复现并收紧：练习纸内容止于 279.1mm，整套 4 页。若以后再出现，先保存 `daily-pack` 真实 JSON 复现，不要先删加练区；检查周末专属间距、提示列宽与 `.pxlong` 是否被改坏 |
 | 微信/手机没声音 | 打开 `verify-audio-match` 思路核对 `manifest.json` 里词有 `file`、文件在 `/var/www/t/audio/words` 和 R2 `words/`；看是不是用了系统 TTS | 补文件 + 重部署；代码里必须用 `q.file`/`AUDIO_MAP[word]`，不要按词名重查；每日页不走 `VITE_AUDIO_BASE` |
 | 听写页白屏/报错 | 浏览器控制台；`curl https://ting.5208090.xyz/api/daily-pack?...` | 看 Functions 日志（Cloudflare 控制台 → Pages → Functions 日志）或 `wrangler tail`；常见是 D1 绑定/迁移未执行 |
 | `/api/health` 返回 `db:error` 或 500 | Pages 绑定 `DB` 是否指向 `english-dictation-db`；新迁移是否执行 | Cloudflare 控制台检查绑定；补跑迁移 |
@@ -802,7 +803,7 @@ done
 | 旧 SPA 乱敲/岔口 | `src/lib/keyGate.ts`、`src/lib/letterDiff.ts` |
 | 数据库结构 | `migrations/v4.sql … v16.sql` |
 | 部署脚本 | `scripts/deploy-vps.sh`、`.github/workflows/deploy.yml`、`scripts/gen-sw.mjs` |
-| 验收 | `verify-daily.mjs`（每日页，96 项）、`tests/all.test.ts` |
+| 验收 | `verify-daily.mjs`（每日页，97 项）、`tests/all.test.ts` |
 | 线上 nginx | VPS `/etc/nginx/sites-available/t.conf`、`admin.conf` |
 
 ### D. 近期版本记录（时间线）
@@ -815,7 +816,8 @@ done
 - 2026-12-23：判罚结果表/罚写清单按 A 卷听音写题序排并标 A/B 题号；家长打开/打印前重拉词包，换顺序后打印跟着变；`verify-daily` 85 项；`4acb2b4`。
 - 2026-12-27（**已发布上线**）：周末练习纸底部新增不计分的「回炉词 6 个 + 短语 3 个」加练区，题面中文 + 首字母提示、右侧折叠答案栏自测；周末仍 4 页、工作日仍 3 页；单测 166 条、`verify-daily` 96 项通过。发布顺序：D1 备份 → `wrangler pages deploy dist`（Functions bundle + 静态包）→ `bash scripts/deploy-vps.sh`；`ting.` / `t.` / `tingxie.` 的 `paper/daily.html` 实测 88,688 字节且哈希一致，`t` 与 `tingxie` 的 `/api/daily-pack` 均返回周末 `rework=6 / phrases=3`。这次只更新业务代码和静态页，未改 SPA 源码，所以 `index-CPUYB0Fr.js` 哈希不变。
 - 2026-12-27 同日缓存修复（**已发布上线**）：旧 SW 版本只按 SPA 资源文件名计算，首次发布 SPA 没变导致版本仍是 `8cdeceb3a3`，旧 `shell-*` 缓存不清；弱网超过 3.5 秒时 networkFirst 会回退到旧练习纸。另 VPS 的 `/paper/daily.html` 此前无 `Cache-Control`。修复：`gen-sw.mjs` 改为内容指纹（新 SW `6639eb1006`）、`src/lib/sw.ts` 注册 URL 加修订号（新 SPA `index-j52VtNqs.js` 含 `r=20261227-cachefix`）、Pages `_headers` 与 VPS nginx 对 `/paper/*` 返回 no-cache。发布后用全新 Chrome profile 实测：active SW URL 含 `r=20261227-cachefix`，caches 只有 `shell-6639eb1006` 和 `audio-v1`，无旧 `shell-8cdeceb3a3`；`t` / `ting` / `tingxie` 的 index、SW、daily 均一致。旧设备缓存需按第 11 节强制更新一次。
-- 当前线上包：`index-j52VtNqs.js`，SW `6639eb1006`，`paper/daily.html` 88,688B，三入口一致。
+- 2026-12-27 同日真实词包一页版修复（**已发布上线**）：家长反馈周末练习纸打印变两张。用线上当天真实 `p1` 词包在 Chrome 复现为 5 页（练习纸占 2 页，主词内容底 221.7mm，加练区高 67.7mm，合计超出可打印区约 4.8mm）；mock 只有 1 个词带变形行、回炉中文都短，未暴露。修复：周末专属收紧主词块间距（不变书写行高）、加练区提示列 48→74mm、行高 5.35→5.05mm、超长提示/答案 `.pxlong` 自动缩字。真词包重打：周末整套 4 页，练习纸内容底 279.1mm，仍有约 8mm 安全余量；`verify-daily` 压测 fixture 同步增加变形行和 22 字符长答案，97 项通过。新文件 88,927B，SHA-256 `77832009E95315C4…`，SW 内容指纹自动变为 `3b0eddf501`。
+- 当前线上包：`index-j52VtNqs.js`，SW `3b0eddf501`，`paper/daily.html` 88,927B，三入口一致。
 
 ### E. 交接确认清单（接手后逐项打勾）
 

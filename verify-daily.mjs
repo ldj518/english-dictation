@@ -32,7 +32,10 @@ const EX = [
 ]
 const mkWord = (i) => ({
   word: ALLW[i], cn: ALLC[i], unit: 'unit06', sy: ALLW[i] + '-x',
+  // 真实词包里常有多个词带变形行（占位比原来只给 nod 一个更多），用它们压测一页排版
   ...(i === 1 ? { f: [{ k: '过去式', v: 'nodded' }, { k: '三单', v: 'nods' }] } : {}),
+  ...(i === 5 ? { f: [{ k: '比较级', v: 'wiser' }, { k: '最高级', v: 'wisest' }] } : {}),
+  ...(i === 6 ? { f: [{ k: '复数', v: 'posters' }] } : {}),
   ...(EX[i] ? { ex: EX[i][0], exc: EX[i][1] } : {}),
 })
 const review8 = [0, 1, 2, 3, 4, 5, 6, 7].map(i => ({ word: 'oldword' + i, cn: '旧词' + i, sy: 'old-word' + i }))
@@ -43,7 +46,8 @@ const weekendRework = [
   { word: 'freezing', cn: '极冷的；冰冻的', sy: 'freez-ing' },
   { word: 'tiring', cn: '令人疲惫的', sy: 'tir-ing' },
   { word: 'duckling', cn: '小鸭', sy: 'duck-ling' },
-  { word: 'grain', cn: '谷物', sy: 'grain' },
+  // 长短语（22 字符）走右侧答案栏的自动缩字 class；真实数据里旧错词可能是这类多词条目
+  { word: "take one's breath away", cn: '令人惊叹；让人叹绝', sy: "take one's breath away" },
 ]
 const weekendPhrases = [
   { word: 'look forward to', cn: '盼望', sy: 'look forward to' },
@@ -585,6 +589,7 @@ try {
     rwQ: [...s.querySelectorAll('.pxrw .pxask')].map(x => x.textContent),
     rwH: [...s.querySelectorAll('.pxrw .pxhint')].map(x => x.textContent),
     rwA: [...s.querySelectorAll('.pxrw .pxans')].map(x => x.textContent),
+    rwLong: s.querySelectorAll('.pxrw .pxans.pxlong').length,
     phQ: [...s.querySelectorAll('.pxph .pxask')].map(x => x.textContent),
     phH: [...s.querySelectorAll('.pxph .pxhint')].map(x => x.textContent),
     phA: [...s.querySelectorAll('.pxph .pxans')].map(x => x.textContent),
@@ -595,7 +600,8 @@ try {
   ok(learn.plines === 50 && ALLW.every(w => learn.text.includes(w)), '练习纸 10 词×5 行=50 行，10 词全在')
   ok(learn.rw === 6 && learn.ph === 3 && /写完再考 · 周末加练区/.test(learn.text) && /不计入今日 10 词正式听写成绩/.test(learn.text), `周末练习纸附 6 个回炉词 + 3 个短语，明示只加练不计分（${learn.rw}+${learn.ph}）`)
   ok(learn.rwQ.join('|') === weekendRework.map(r => r.cn).join('|') && learn.rwA.join('|') === weekendRework.map(r => r.word).join('|'), '回炉区 6 行：左列只印中文提示，英文答案在右侧独立栏')
-  ok(learn.rwQ.every((s, i) => !s.includes(weekendRework[i].word)) && learn.rwH.join(' ') === weekendRework.map(r => r.word[0] + '…').join(' '), `回炉题面不直接露答案，只给首字母提示（${learn.rwH.join(' ')}）`)
+  ok(learn.rwQ.every((s, i) => !s.includes(weekendRework[i].word)) && learn.rwH.join(' ') === weekendRework.map(r => r.word.split(' ').map(x => x[0] + '…').join(' ')).join(' '), `回炉题面不直接露答案，只给每个词首字母提示（${learn.rwH.join(' / ')}）`)
+  ok(learn.rwLong === 1, '超长英文答案（>19 字符）自动套用缩小字号 class，不换行、不挤出第二页')
   ok(learn.phQ.join('|') === weekendPhrases.map(r => r.cn).join('|') && learn.phA.join('|') === weekendPhrases.map(r => r.word).join('|'), '短语区 3 行：中文提示 + 右侧英文答案')
   ok(learn.phH.join(' ') === weekendPhrases.map(r => r.word.split(' ').map(x => x[0] + '…').join(' ')).join(' '), `短语只露每个词的首字母提示（${learn.phH.join(' / ')}）`)
   ok(/右侧答案栏先沿虚线向后折/.test(learn.text) && /沿虚线折到背面/.test(learn.text) && /对的 ✓/.test(learn.text) && /订正后折回重写/.test(learn.text) && /短语可先看写再折回默写/.test(learn.text), '印有折叠答案栏用法：先折好 → 独立写 → 展开核对 → 错的订正再折回重写')
